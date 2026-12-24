@@ -54,9 +54,9 @@ pub fn jmap(keys: Vec<str>, vals: Vec<str>) -> str {
     let out = "{"
     for i in 0..keys.len() {
         if i > 0u64 { out.push(",") }
-        out.push(jstr(keys[i].clone()))
+        out.push(jstr(keys[i]))
         out.push(":")
-        out.push(vals[i].clone())
+        out.push(vals[i])
     }
     out.push("}")
     out
@@ -64,7 +64,7 @@ pub fn jmap(keys: Vec<str>, vals: Vec<str>) -> str {
 
 pub fn jexpr(e: Expr) -> str {
     match e {
-        .And { lhs, rhs } => { let items: Vec<str> = Vec.new(); items.push("and".clone()); items.push(jstr("and".clone())); items.push(jexpr(lhs)); items.push(jexpr(rhs)); let out = "["; for i in 0..items.len() { if i>0u64 {out.push(",")}; if i==0u64 { out.push(jstr("and".clone())) } else { out.push(items[i].clone()) } }; out.push("]"); out }
+        .And { lhs, rhs } => { let items: Vec<str> = Vec.new(); items.push("and".clone()); items.push(jstr("and".clone())); items.push(jexpr(lhs)); items.push(jexpr(rhs)); let out = "["; for i in 0..items.len() { if i>0u64 {out.push(",")}; if i==0u64 { out.push(jstr("and".clone())) } else { out.push(items[i]) } }; out.push("]"); out }
         .Assert { condition, message, .. } => {
             let out = "[\"assert\","
             out.push(jexpr(condition))
@@ -108,14 +108,14 @@ pub fn jexpr(e: Expr) -> str {
         },
         .FormatString { parts, .. } => {
             let out = "[\"format\""
-            if parts.len() > 0u64 { out.push(","); out.push(jstr(parts[0].text.clone())) }
+            if parts.len() > 0u64 { out.push(","); out.push(jstr(parts[0].text)) }
             for i in 1..parts.len() {
-                match parts[i].expr.clone() {
+                match parts[i].expr {
                     .Some(x) => { out.push(","); out.push(jexpr(x)) },
                     .None => (),
                 }
                 out.push(",")
-                out.push(jstr(parts[i].text.clone()))
+                out.push(jstr(parts[i].text))
             }
             out.push("]")
             out
@@ -143,43 +143,43 @@ pub fn jexpr(e: Expr) -> str {
 pub fn jparam(p: Param) -> str {
     let keys: Vec<str> = Vec.new()
     let vals: Vec<str> = Vec.new()
-    keys.push("default".clone()); vals.push(match p.default.clone() { .Some(d) => jexpr(d), .None => "null".clone() })
+    keys.push("default".clone()); vals.push(match p.default { .Some(d) => jexpr(d), .None => "null".clone() })
     keys.push("export".clone()); vals.push(jbool(p.export))
     keys.push("flag".clone()); vals.push(jbool(p.flag))
-    keys.push("help".clone()); vals.push(jopt_str(p.help.clone()))
+    keys.push("help".clone()); vals.push(jopt_str(p.help))
     let kind = match p.kind { .Singular => "singular".clone(), .Plus => "plus".clone(), .Star => "star".clone() }
     keys.push("kind".clone()); vals.push(jstr(kind))
-    keys.push("long".clone()); vals.push(jopt_str(p.long.clone()))
-    keys.push("max".clone()); vals.push(jopt_u64(p.max.clone()))
-    keys.push("min".clone()); vals.push(jopt_u64(p.min.clone()))
+    keys.push("long".clone()); vals.push(jopt_str(p.long))
+    keys.push("max".clone()); vals.push(jopt_u64(p.max))
+    keys.push("min".clone()); vals.push(jopt_u64(p.min))
     keys.push("multiple".clone()); vals.push(jbool(p.multiple))
-    keys.push("name".clone()); vals.push(jstr(p.name.clone()))
+    keys.push("name".clone()); vals.push(jstr(p.name))
     if p.patterns.len() == 0u64 {
         keys.push("pattern".clone()); vals.push("null".clone())
     } else {
         let items: Vec<str> = Vec.new()
-        for pat in p.patterns.clone() { items.push(jstr(pat)) }
+        for pat in p.patterns { items.push(jstr(pat)) }
         keys.push("pattern".clone()); vals.push(jarray(items))
     }
     keys.push("short".clone());
-    match p.short.clone() { .Some(s) => vals.push(jstr(s)), .None => vals.push("null".clone()) }
-    keys.push("value".clone()); vals.push(match p.value_expr.clone() { .Some(x) => jexpr(x), .None => "null".clone() })
+    match p.short { .Some(s) => vals.push(jstr(s)), .None => vals.push("null".clone()) }
+    keys.push("value".clone()); vals.push(match p.value_expr { .Some(x) => jexpr(x), .None => "null".clone() })
     jmap(keys, vals)
 }
 
 pub fn jdep(d: Dependency) -> str {
     let args: Vec<str> = Vec.new()
     let star_idx: Option<u64> = .None
-    for a in d.args.clone() {
+    for a in d.args {
         if a.starred && star_idx is .None { star_idx = .Some(args.len()) }
-        args.push(jexpr(a.expr.clone()))
+        args.push(jexpr(a.expr))
     }
     // Mapped dependency star position uses argument index.
     if star_idx is .None && d.starred && args.len() > 0u64 { star_idx = .Some(0u64) }
     let keys: Vec<str> = Vec.new()
     let vals: Vec<str> = Vec.new()
     keys.push("arguments".clone()); vals.push(jarray(args))
-    keys.push("recipe".clone()); vals.push(jstr(join_path_components(d.target.clone(), "::".clone())))
+    keys.push("recipe".clone()); vals.push(jstr(join_path_components(d.target, "::".clone())))
     keys.push("star".clone()); vals.push(jopt_u64(star_idx))
     jmap(keys, vals)
 }
@@ -196,15 +196,35 @@ pub fn jsignal_rank(name: str) -> u64 {
     else { 4u64 }
 }
 
+priv fn jarg_param(p: Param, pname: str) -> str {
+    let keys: Vec<str> = Vec.new()
+    let vals: Vec<str> = Vec.new()
+    keys.push("help".clone()); vals.push(jopt_str(p.help))
+    keys.push("long".clone()); vals.push(jopt_str(p.long))
+    keys.push("max".clone()); vals.push(jopt_u64(p.max))
+    keys.push("min".clone()); vals.push(jopt_u64(p.min))
+    keys.push("name".clone()); vals.push(jstr(pname))
+    if p.patterns.len() == 0u64 {
+        keys.push("pattern".clone()); vals.push("null".clone())
+    } else {
+        let items: Vec<str> = Vec.new()
+        for pat in p.patterns { items.push(jstr(pat)) }
+        keys.push("pattern".clone()); vals.push(jarray(items))
+    }
+    keys.push("short".clone()); vals.push(match p.short { .Some(s) => jstr(s), .None => "null".clone() })
+    keys.push("value".clone()); vals.push(match p.value_expr { .Some(x) => jexpr(x), .None => "null".clone() })
+    "{\"arg\":${jmap(keys, vals)}}"
+}
+
 pub fn jattr(a: Attr, recipe: Recipe) -> str {
-    let name = a.name.clone()
-    if jattr_unit(name.clone()) {
+    let name = a.name
+    if jattr_unit(name) {
         return jstr(name)
     }
     if name == "continue" {
         let sigs: Vec<str> = Vec.new()
-        for e in a.positional.clone() {
-            match e.clone() {
+        for e in a.positional {
+            match e {
                 .Str { value, .. } => sigs.push(value.clone()),
                 _ => (),
             }
@@ -214,7 +234,7 @@ pub fn jattr(a: Attr, recipe: Recipe) -> str {
         while i < sigs.len() {
             let key = sigs[i].clone()
             let j = i
-            while j > 0u64 && jsignal_rank(sigs[j - 1u64].clone()) > jsignal_rank(key.clone()) {
+            while j > 0u64 && jsignal_rank(sigs[j - 1u64]) > jsignal_rank(key) {
                 sigs[j] = sigs[j - 1u64].clone()
                 j -= 1u64
             }
@@ -223,96 +243,82 @@ pub fn jattr(a: Attr, recipe: Recipe) -> str {
         }
         let items: Vec<str> = Vec.new()
         for s in sigs { items.push(jstr(s)) }
-        return "{\"continue\":${jarray(items)}}".clone()
+        return "{\"continue\":${jarray(items)}}"
     }
     if name == "metadata" {
         let items: Vec<str> = Vec.new()
-        for e in a.positional.clone() {
-            match e.clone() {
+        for e in a.positional {
+            match e {
                 .Str { value, .. } => items.push(jstr(value)),
-                _ => items.push(jexpr(e.clone())),
+                _ => items.push(jexpr(e)),
             }
         }
-        return "{\"metadata\":${jarray(items)}}".clone()
+        return "{\"metadata\":${jarray(items)}}"
     }
     if name == "doc" || name == "confirm" || name == "timestamp" {
-        let val = if a.positional.len() > 0u64 { jexpr(a.positional[0].clone()) } else { "null".clone() }
-        return "{\"${name}\":${val}}".clone()
+        let val = if a.positional.len() > 0u64 { jexpr(a.positional[0]) } else { "null".clone() }
+        return "{\"${name}\":${val}}"
     }
     if name == "working-directory" || name == "extension" || name == "group" {
-        let val = if a.positional.len() > 0u64 { jexpr(a.positional[0].clone()) } else { "null".clone() }
-        return "{\"${name}\":${val}}".clone()
+        let val = if a.positional.len() > 0u64 { jexpr(a.positional[0]) } else { "null".clone() }
+        return "{\"${name}\":${val}}"
     }
     if name == "env" {
         let items: Vec<str> = Vec.new()
-        for e in a.positional.clone() { items.push(jexpr(e)) }
-        return "{\"env\":${jarray(items)}}".clone()
+        for e in a.positional { items.push(jexpr(e)) }
+        return "{\"env\":${jarray(items)}}"
     }
     if name == "dotenv" {
         let path = "null".clone()
-        for kw in a.keywords.clone() {
+        for kw in a.keywords {
             if kw.name == "path" {
                 match kw.value { .Some(e) => path = jexpr(e), .None => () }
             }
         }
-        return "{\"dotenv\":{\"path\":${path}}}".clone()
+        return "{\"dotenv\":{\"path\":${path}}}"
     }
     if name == "cache" {
         let envv = "null".clone()
         let extra = "null".clone()
         let inputs = "null".clone()
         let outputs = "null".clone()
-        for kw in a.keywords.clone() {
+        for kw in a.keywords {
             let jv = match kw.value { .Some(e) => jexpr(e), .None => "null".clone() }
             if kw.name == "environment" { envv = jv }
             else if kw.name == "extra" { extra = jv }
             else if kw.name == "inputs" { inputs = jv }
             else if kw.name == "outputs" { outputs = jv }
         }
-        return "{\"cache\":{\"environment\":${envv},\"extra\":${extra},\"inputs\":${inputs},\"outputs\":${outputs}}}".clone()
+        return "{\"cache\":{\"environment\":${envv},\"extra\":${extra},\"inputs\":${inputs},\"outputs\":${outputs}}}"
     }
     if name == "arg" {
         let pname = if a.positional.len() > 0u64 {
-            match a.positional[0].clone() { .Str { value, .. } => value, _ => "".clone() }
-        } else { "".clone() }
-        let p = match find_param_index(recipe.params.clone(), pname.clone()) {
-            idx => if idx >= 0i64 { recipe.params[idx.to_u64()].clone() } else { dummy_param() },
+            match a.positional[0] { .Str { value, .. } => value, _ => "" }
+        } else { "" }
+        let idx = find_param_index(recipe.params, pname)
+        if idx >= 0i64 {
+            return jarg_param(recipe.params[idx.to_u64()], pname)
         }
-        let keys: Vec<str> = Vec.new()
-        let vals: Vec<str> = Vec.new()
-        keys.push("help".clone()); vals.push(jopt_str(p.help.clone()))
-        keys.push("long".clone()); vals.push(jopt_str(p.long.clone()))
-        keys.push("max".clone()); vals.push(jopt_u64(p.max.clone()))
-        keys.push("min".clone()); vals.push(jopt_u64(p.min.clone()))
-        keys.push("name".clone()); vals.push(jstr(pname))
-        if p.patterns.len() == 0u64 {
-            keys.push("pattern".clone()); vals.push("null".clone())
-        } else {
-            let items: Vec<str> = Vec.new()
-            for pat in p.patterns.clone() { items.push(jstr(pat)) }
-            keys.push("pattern".clone()); vals.push(jarray(items))
-        }
-        keys.push("short".clone()); vals.push(match p.short.clone() { .Some(s) => jstr(s), .None => "null".clone() })
-        keys.push("value".clone()); vals.push(match p.value_expr.clone() { .Some(x) => jexpr(x), .None => "null".clone() })
-        return "{\"arg\":${jmap(keys, vals)}}".clone()
+        let dp = dummy_param()
+        return jarg_param(dp, pname)
     }
     if name == "script" {
-        if a.positional.len() == 0u64 { return "{\"script\":null}".clone() }
+        if a.positional.len() == 0u64 { return "{\"script\":null}" }
         let items: Vec<str> = Vec.new()
-        for e in a.positional.clone() {
+        for e in a.positional {
             match e { .Str { value, .. } => items.push(jstr(value)), _ => items.push(jexpr(e)) }
         }
-        let cmd = if a.positional.len() > 0u64 { match a.positional[0].clone() { .Str { value, .. } => value, _ => "".clone() } } else { "".clone() }
+        let cmd = match a.positional[0] { .Str { value, .. } => value, _ => "" }
         let args: Vec<str> = Vec.new()
         for i in 1..a.positional.len() {
-            match a.positional[i].clone() { .Str { value, .. } => args.push(jstr(value)), _ => args.push(jexpr(a.positional[i].clone())) }
+            match a.positional[i] { .Str { value, .. } => args.push(jstr(value)), _ => args.push(jexpr(a.positional[i])) }
         }
-        return "{\"script\":{\"command\":${jstr(cmd)},\"arguments\":${jarray(args)}}}".clone()
+        return "{\"script\":{\"command\":${jstr(cmd)},\"arguments\":${jarray(args)}}}"
     }
     // Fallback: unit-like or argument string representation.
     if a.positional.len() == 0u64 && a.keywords.len() == 0u64 { return jstr(name) }
-    let val = if a.positional.len() > 0u64 { jexpr(a.positional[0].clone()) } else { "null".clone() }
-    "{\"${name}\":${val}}".clone()
+    let val = if a.positional.len() > 0u64 { jexpr(a.positional[0]) } else { "null".clone() }
+    "{\"${name}\":${val}}"
 }
 
 pub fn dummy_param() -> Param {
@@ -321,9 +327,9 @@ pub fn dummy_param() -> Param {
 
 pub fn jrecipe(r: Recipe, jf: Justfile) -> str {
     let attrs: Vec<str> = Vec.new()
-    for a in r.attributes.clone() { attrs.push(jattr(a.clone(), r.clone())) }
+    for a in r.attributes { attrs.push(jattr(a, r)) }
     let body: Vec<str> = Vec.new()
-    for line in r.body.clone() {
+    for line in r.body {
         let frags: Vec<str> = Vec.new()
         for f in line.fragments {
             match f {
@@ -338,21 +344,23 @@ pub fn jrecipe(r: Recipe, jf: Justfile) -> str {
         body.push(jarray(frags))
     }
     let deps: Vec<str> = Vec.new()
-    for d in r.deps.clone() { deps.push(jdep(d)) }
+    for d in r.deps { deps.push(jdep(d)) }
     let params: Vec<str> = Vec.new()
-    for p in r.params.clone() { params.push(jparam(p)) }
-    let doc = json_recipe_doc(r.clone())
-    let namepath_list: Vec<str> = Vec.new()
-    for c in jf.module_path.clone() { namepath_list.push(c.clone()) }
-    namepath_list.push(r.name.clone())
+    for p in r.params { params.push(jparam(p)) }
+    let doc = json_recipe_doc(r)
+    let namepath = if jf.module_path.len() == 0u64 {
+        r.name.clone()
+    } else {
+        "${join_path_components(jf.module_path, "::".clone())}::${r.name}"
+    }
     let keys: Vec<str> = Vec.new()
     let vals: Vec<str> = Vec.new()
     keys.push("attributes".clone()); vals.push(jarray(attrs))
     keys.push("body".clone()); vals.push(jarray(body))
     keys.push("dependencies".clone()); vals.push(jarray(deps))
     keys.push("doc".clone()); vals.push(jopt_str(doc))
-    keys.push("name".clone()); vals.push(jstr(r.name.clone()))
-    keys.push("namepath".clone()); vals.push(jstr(join_path_components(namepath_list, "::".clone())))
+    keys.push("name".clone()); vals.push(jstr(r.name))
+    keys.push("namepath".clone()); vals.push(jstr(namepath))
     keys.push("parameters".clone()); vals.push(jarray(params))
     keys.push("priors".clone()); vals.push(u64_str(r.priors))
     keys.push("private".clone()); vals.push(jbool(r.private || r.name.byte(0u64) == 95u8))
@@ -362,11 +370,11 @@ pub fn jrecipe(r: Recipe, jf: Justfile) -> str {
 }
 
 pub fn json_recipe_doc(r: Recipe) -> Option<str> {
-    for a in r.attributes.clone() {
+    for a in r.attributes {
         if a.name == "doc" {
             if a.positional.len() > 0u64 {
-                match a.positional[0].clone() {
-                    .Str { value, .. } => return .Some(value),
+                match a.positional[0] {
+                    .Str { value, .. } => return .Some(value.clone()),
                     _ => return .None,
                 }
             }
@@ -378,28 +386,26 @@ pub fn json_recipe_doc(r: Recipe) -> Option<str> {
 
 pub fn jalias(a: Alias, root: Justfile, module_path: Vec<str>) -> str {
     let attrs: Vec<str> = Vec.new()
-    for at in a.attributes.clone() { attrs.push(jattr(at, dummy_recipe())) }
+    let dr = dummy_recipe()
+    for at in a.attributes { attrs.push(jattr(at, dr)) }
     let keys: Vec<str> = Vec.new()
     let vals: Vec<str> = Vec.new()
     keys.push("attributes".clone()); vals.push(jarray(attrs))
-    keys.push("name".clone()); vals.push(jstr(a.name.clone()))
-    keys.push("target".clone()); vals.push(jstr(join_path_components(a.target.clone(), "::".clone())))
+    keys.push("name".clone()); vals.push(jstr(a.name))
+    keys.push("target".clone()); vals.push(jstr(join_path_components(a.target, "::".clone())))
     let _ = root
     let _ = module_path
     jmap(keys, vals)
 }
 
 pub fn jassignment(a: Assignment) -> str {
-    let attrs: Vec<str> = Vec.new()
-    for at in a.attributes.clone() { attrs.push(jattr(at, dummy_recipe())) }
-    let _ = attrs
     let keys: Vec<str> = Vec.new()
     let vals: Vec<str> = Vec.new()
     keys.push("eager".clone()); vals.push(jbool(a.eager))
     keys.push("export".clone()); vals.push(jbool(a.export))
-    keys.push("name".clone()); vals.push(jstr(a.name.clone()))
+    keys.push("name".clone()); vals.push(jstr(a.name))
     keys.push("private".clone()); vals.push(jbool(a.private || a.name.byte(0u64) == 95u8))
-    keys.push("value".clone()); vals.push(jexpr(a.value.clone()))
+    keys.push("value".clone()); vals.push(jexpr(a.value))
     jmap(keys, vals)
 }
 
@@ -407,15 +413,15 @@ pub fn jinterp(parts: Vec<str>) -> str {
     if parts.len() == 0u64 { return "null".clone() }
     let cmd = parts[0].clone()
     let args: Vec<str> = Vec.new()
-    for i in 1..parts.len() { args.push(jstr(parts[i].clone())) }
-    "{\"command\":${jstr(cmd)},\"arguments\":${jarray(args)}}".clone()
+    for i in 1..parts.len() { args.push(jstr(parts[i])) }
+    "{\"command\":${jstr(cmd)},\"arguments\":${jarray(args)}}"
 }
 
 pub fn jdotenv_val(list: Option<Vec<str>>) -> str {
     match list {
         .Some(v) => {
             if v.len() == 0u64 { return "null".clone() }
-            if v.len() == 1u64 { return jstr(v[0].clone()) }
+            if v.len() == 1u64 { return jstr(v[0]) }
             let items: Vec<str> = Vec.new()
             for x in v { items.push(jstr(x)) }
             jarray(items)
@@ -425,7 +431,7 @@ pub fn jdotenv_val(list: Option<Vec<str>>) -> str {
 }
 
 pub fn jsettings(jf: Justfile) -> str {
-    let s = jf.settings.clone()
+    let s = jf.settings
     let keys: Vec<str> = Vec.new()
     let vals: Vec<str> = Vec.new()
     keys.push("allow_duplicate_recipes".clone()); vals.push(jbool(s.allow_duplicate_recipes))
@@ -433,15 +439,15 @@ pub fn jsettings(jf: Justfile) -> str {
     keys.push("default_list".clone()); vals.push(jbool(s.default_list))
     keys.push("default_script".clone()); vals.push(jbool(s.default_script))
     let dc: Vec<str> = Vec.new()
-    match s.dotenv_command_list.clone() {
+    match s.dotenv_command_list {
         .Some(v) => { for x in v { dc.push(jstr(x)) } },
         .None => (),
     }
     keys.push("dotenv_command".clone()); vals.push(jarray(dc))
-    keys.push("dotenv_filename".clone()); vals.push(jdotenv_val(s.dotenv_filename_list.clone()))
+    keys.push("dotenv_filename".clone()); vals.push(jdotenv_val(s.dotenv_filename_list))
     keys.push("dotenv_load".clone()); vals.push(jbool(s.dotenv_load))
     keys.push("dotenv_override".clone()); vals.push(jbool(s.dotenv_override))
-    keys.push("dotenv_path".clone()); vals.push(jdotenv_val(s.dotenv_path_list.clone()))
+    keys.push("dotenv_path".clone()); vals.push(jdotenv_val(s.dotenv_path_list))
     keys.push("dotenv_required".clone()); vals.push(jbool(s.dotenv_required))
     let dry = if s.dry_run == "recipes" { "recipes".clone() } else { "all".clone() }
     keys.push("dry_run".clone()); vals.push(jstr(dry))
@@ -449,7 +455,7 @@ pub fn jsettings(jf: Justfile) -> str {
     keys.push("fallback".clone()); vals.push(jbool(s.fallback))
     keys.push("guards".clone()); vals.push(jbool(s.guards))
     keys.push("ignore_comments".clone()); vals.push(jbool(s.ignore_comments))
-    keys.push("indentation".clone()); vals.push(jopt_str(s.indentation.clone()))
+    keys.push("indentation".clone()); vals.push(jopt_str(s.indentation))
     keys.push("lazy".clone()); vals.push(jbool(s.lazy))
     keys.push("lists".clone()); vals.push(jbool(s.lists))
     keys.push("no_cd".clone()); vals.push(jbool(s.no_cd))
@@ -457,23 +463,23 @@ pub fn jsettings(jf: Justfile) -> str {
     keys.push("positional_arguments".clone()); vals.push(jbool(s.positional_arguments))
     keys.push("quiet".clone()); vals.push(jbool(s.quiet))
     keys.push("script_interpreter".clone());
-    match s.script_interpreter_evaluated.clone() { .Some(parts) => vals.push(jinterp(parts)), .None => vals.push("null".clone()) }
+    match s.script_interpreter_evaluated { .Some(parts) => vals.push(jinterp(parts)), .None => vals.push("null".clone()) }
     keys.push("shell".clone());
-    match s.shell_evaluated.clone() { .Some(parts) => vals.push(jinterp(parts)), .None => vals.push("null".clone()) }
-    keys.push("tempdir".clone()); vals.push(jopt_str(s.tempdir_evaluated.clone()))
+    match s.shell_evaluated { .Some(parts) => vals.push(jinterp(parts)), .None => vals.push("null".clone()) }
+    keys.push("tempdir".clone()); vals.push(jopt_str(s.tempdir_evaluated))
     keys.push("unstable".clone()); vals.push(jbool(s.unstable))
     keys.push("windows_powershell".clone()); vals.push(jbool(s.windows_powershell))
     keys.push("windows_shell".clone()); vals.push("null".clone())
-    keys.push("working_directory".clone()); vals.push(jopt_str(s.working_directory_evaluated.clone()))
+    keys.push("working_directory".clone()); vals.push(jopt_str(s.working_directory_evaluated))
     jmap(keys, vals)
 }
 
 pub fn jmodule_doc(m: Module, jf: Justfile) -> Option<str> {
-    for a in m.attributes.clone() {
+    for a in m.attributes {
         if a.name == "doc" {
             if a.positional.len() > 0u64 {
-                match a.positional[0].clone() {
-                    .Str { value, .. } => return .Some(value),
+                match a.positional[0] {
+                    .Str { value, .. } => return .Some(value.clone()),
                     _ => return .None,
                 }
             }
@@ -486,10 +492,10 @@ pub fn jmodule_doc(m: Module, jf: Justfile) -> Option<str> {
 
 pub fn jmodule_groups(m: Module) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    for a in m.attributes.clone() {
+    for a in m.attributes {
         if a.name == "group" {
-            for e in a.positional.clone() {
-                match e.clone() {
+            for e in a.positional {
+                match e {
                     .Str { value, .. } => out.push(value.clone()),
                     _ => (),
                 }
@@ -499,60 +505,109 @@ pub fn jmodule_groups(m: Module) -> Vec<str> {
     out
 }
 
-pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
-    // Aliases (recipe aliases only; module aliases are skipped in JSON).
-    let alias_names: Vec<str> = Vec.new()
-    let alias_vals: Vec<str> = Vec.new()
-    for a in jf.aliases.clone() {
-        if resolve_recipe_target(jf.clone(), Vec.new(), a.target.clone(), 0u64) is .None { continue }
-        let existing = -1i64
-        for i in 0..alias_names.len() { if alias_names[i] == a.name { existing = i.to_i64() } }
-        let jv = jalias(a.clone(), jf.clone(), jf.module_path.clone())
-        if existing >= 0i64 { alias_vals[existing.to_u64()] = jv }
-        else { alias_names.push(a.name.clone()); alias_vals.push(jv) }
+priv fn jdefault_recipe_name(jf: Justfile) -> Option<str> {
+    for r in jf.recipes {
+        if has_attr(r.attributes, "default") { return .Some(r.name.clone()) }
     }
+    let found = false
+    let best_line = 0u64
+    let best_name = ""
+    for r in jf.recipes {
+        if r.source_path != jf.path { continue }
+        if !found || r.line < best_line {
+            found = true
+            best_line = r.line
+            best_name = r.name.clone()
+        }
+    }
+    if found { .Some(best_name) } else { .None }
+}
+
+priv fn jalias_target_resolves(
+    jf: Justfile,
+    target: Vec<str>,
+    depth: u64,
+    recipe_idx: Map<str, u64>,
+    alias_idx: Map<str, u64>,
+) -> bool {
+    if depth > 8u64 || target.len() == 0u64 { return false }
+    if target.len() != 1u64 {
+        return resolve_recipe_target(jf, Vec.new(), target, depth) is .Some(_)
+    }
+    let name = target[0]
+    if recipe_idx.lookup_str(name) is .Some(_) { return true }
+    if alias_idx.lookup_str(name) is .Some(ix) {
+        let a = jf.aliases[ix]
+        return jalias_target_resolves(jf, a.target, depth + 1u64, recipe_idx, alias_idx)
+    }
+    false
+}
+
+pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
     // Assignments (unique names, later preferred).
     let assign_names: Vec<str> = Vec.new()
     let assign_vals: Vec<str> = Vec.new()
-    for a in jf.assignments.clone() {
-        let existing = -1i64
-        for i in 0..assign_names.len() { if assign_names[i] == a.name { existing = i.to_i64() } }
-        let jv = jassignment(a.clone())
-        if existing >= 0i64 { assign_vals[existing.to_u64()] = jv }
-        else { assign_names.push(a.name.clone()); assign_vals.push(jv) }
+    let assign_idx: Map<str, u64> = Map.new()
+    for a in jf.assignments {
+        let jv = jassignment(a)
+        if assign_idx.lookup_str(a.name) is .Some(ix) { assign_vals[ix] = jv } else {
+            let ix = assign_names.len()
+            assign_idx.insert(a.name.clone(), ix)
+            assign_names.push(a.name.clone())
+            assign_vals.push(jv)
+        }
     }
     // Recipes.
     let recipe_names: Vec<str> = Vec.new()
     let recipe_vals: Vec<str> = Vec.new()
-    for r in jf.recipes.clone() {
-        let existing = -1i64
-        for i in 0..recipe_names.len() { if recipe_names[i] == r.name { existing = i.to_i64() } }
-        let jv = jrecipe(r.clone(), jf.clone())
-        if existing >= 0i64 { recipe_vals[existing.to_u64()] = jv }
-        else { recipe_names.push(r.name.clone()); recipe_vals.push(jv) }
+    let recipe_idx: Map<str, u64> = Map.new()
+    for r in jf.recipes {
+        let jv = jrecipe(r, jf)
+        if recipe_idx.lookup_str(r.name) is .Some(ix) { recipe_vals[ix] = jv } else {
+            let ix = recipe_names.len()
+            recipe_idx.insert(r.name.clone(), ix)
+            recipe_names.push(r.name.clone())
+            recipe_vals.push(jv)
+        }
+    }
+    // Aliases (recipe aliases only; module aliases are skipped in JSON).
+    let alias_first: Map<str, u64> = Map.new()
+    for i in 0..jf.aliases.len() {
+        let a = jf.aliases[i]
+        if alias_first.lookup_str(a.name) is .None { alias_first.insert(a.name.clone(), i) }
+    }
+    let alias_names: Vec<str> = Vec.new()
+    let alias_vals: Vec<str> = Vec.new()
+    let alias_idx: Map<str, u64> = Map.new()
+    for a in jf.aliases {
+        if !jalias_target_resolves(jf, a.target, 0u64, recipe_idx, alias_first) { continue }
+        let jv = jalias(a, jf, jf.module_path)
+        if alias_idx.lookup_str(a.name) is .Some(ix) { alias_vals[ix] = jv } else {
+            let ix = alias_names.len()
+            alias_idx.insert(a.name.clone(), ix)
+            alias_names.push(a.name.clone())
+            alias_vals.push(jv)
+        }
     }
     // Modules.
     let mod_names: Vec<str> = Vec.new()
     let mod_vals: Vec<str> = Vec.new()
-    for m in jf.modules.clone() {
-        match m.loaded.clone() {
-            .Some(child) => {
-                let cdoc = jmodule_doc(m.clone(), child.clone())
-                let cgroups = jmodule_groups(m.clone())
-                let jv = jmodule(child, cdoc, cgroups)
-                mod_names.push(m.name.clone())
-                mod_vals.push(jv)
-            },
-            .None => (),
+    for m in jf.modules {
+        if m.loaded is .Some(child) {
+            let cdoc = jmodule_doc(m, child)
+            let cgroups = jmodule_groups(m)
+            let jv = jmodule(child, cdoc, cgroups)
+            mod_names.push(m.name.clone())
+            mod_vals.push(jv)
         }
     }
     // Unexports sorted.
     let ux: Vec<str> = Vec.new()
-    for u in jf.unexports.clone() { ux.push(u.clone()) }
+    for u in jf.unexports { ux.push(u.clone()) }
     ux.sort()
     let ux_json: Vec<str> = Vec.new()
     for u in ux { ux_json.push(jstr(u)) }
-    let first = match default_recipe_for(jf.clone()) { .Some(r) => jopt_str(.Some(r.name.clone())), .None => "null".clone() }
+    let first = match jdefault_recipe_name(jf) { .Some(name) => jopt_str(.Some(name)), .None => "null".clone() }
     let grp: Vec<str> = Vec.new()
     for g in groups { grp.push(jstr(g)) }
     let keys: Vec<str> = Vec.new()
@@ -562,11 +617,11 @@ pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
     keys.push("doc".clone()); vals.push(jopt_str(module_doc))
     keys.push("first".clone()); vals.push(first)
     keys.push("groups".clone()); vals.push(jarray(grp))
-    keys.push("module_path".clone()); vals.push(jstr(join_path_components(jf.module_path.clone(), "::".clone())))
+    keys.push("module_path".clone()); vals.push(jstr(join_path_components(jf.module_path, "::".clone())))
     keys.push("modules".clone()); vals.push(jmap(mod_names, mod_vals))
     keys.push("recipes".clone()); vals.push(jmap(recipe_names, recipe_vals))
-    keys.push("settings".clone()); vals.push(jsettings(jf.clone()))
-    keys.push("source".clone()); vals.push(jstr(jf.path.clone()))
+    keys.push("settings".clone()); vals.push(jsettings(jf))
+    keys.push("source".clone()); vals.push(jstr(jf.path))
     keys.push("unexports".clone()); vals.push(jarray(ux_json))
     keys.push("warnings".clone()); vals.push("[]".clone())
     jmap(keys, vals)
@@ -575,7 +630,7 @@ pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
 pub fn json_dump_text(root: Justfile, modules: Vec<ModuleData>, cfg: Config) -> str {
     let _ = modules
     let _ = cfg
-    let out = jmodule(root.clone(), root.doc.clone(), Vec.new())
+    let out = jmodule(root, root.doc, Vec.new())
     out.push("\n")
     out
 }
