@@ -1,0 +1,9 @@
+/// `blood-just`: a pure-Blood, zero-unsafe, zero-FFI implementation of `just` (casey/just),
+/// conformant with just 1.60.0.
+Package {
+    name: "just"
+    version: "0.1.0"
+    entry: "just.main"
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    deps: [Dep { name: "regex", source: .Blood }]
+}

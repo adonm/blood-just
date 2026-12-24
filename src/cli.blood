@@ -1,0 +1,344 @@
+/// Command-line parsing for `just`, including JUST_* environment defaults.
+namespace just
+
+pub fn env_bool(name: str) -> bool needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(v) => {
+            let l = ascii_lower(trim(v))
+            !(l == "" || l == "0" || l == "false" || l == "no" || l == "off")
+        },
+        .None => false,
+    }
+}
+
+pub fn valid_override_component(s: str) -> bool {
+    if s.len() == 0u64 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let is_alpha = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
+        let is_digit = b >= 48u8 && b <= 57u8
+        if i == 0u64 {
+            if !is_alpha { return false }
+        } else {
+            if !(is_alpha || is_digit || b == 45u8) { return false }
+        }
+    }
+    true
+}
+
+pub fn valid_override_path(path: str) -> bool {
+    if path.len() == 0u64 { return false }
+    let parts = path.split("::")
+    for part in parts {
+        if !valid_override_component(part.clone()) { return false }
+    }
+    true
+}
+
+pub fn parse_cli(raw: Vec<str>) -> Config needs { std.sys.Env } fails { JustError } {
+    let cfg = Config {}
+    // Environment defaults.
+    match std.sys.Env.var("JUST_JUSTFILE") { .Some(v) => cfg.justfile = .Some(v), .None => () }
+    match std.sys.Env.var("JUST_WORKING_DIRECTORY") { .Some(v) => cfg.working_directory = .Some(v), .None => () }
+    match std.sys.Env.var("JUST_CEILING") { .Some(v) => cfg.ceiling = .Some(v), .None => () }
+    match std.sys.Env.var("JUST_SHELL") { .Some(v) => cfg.shell = .Some(v), .None => () }
+    match std.sys.Env.var("JUST_COLOR") { .Some(v) => cfg.color = v, .None => () }
+    match std.sys.Env.var("JUST_LIST_HEADING") { .Some(v) => cfg.list_heading = v, .None => () }
+    match std.sys.Env.var("JUST_LIST_PREFIX") { .Some(v) => cfg.list_prefix = v, .None => () }
+    match std.sys.Env.var("JUST_TIMESTAMP_FORMAT") { .Some(v) => cfg.timestamp_format = v, .None => () }
+    match std.sys.Env.var("JUST_JUSTFILE_NAME") { .Some(v) => { let names: Vec<str> = Vec.new(); for part in std.text.split(v, ",") { names.push(part.clone()) }; cfg.justfile_names = .Some(names) }, .None => () }
+    match std.sys.Env.var("JUST_GROUP") { .Some(v) => cfg.groups_filter.push(v), .None => () }
+    match std.sys.Env.var("JUST_CHOOSER") { .Some(v) => cfg.chooser = .Some(v), .None => () }
+    match std.sys.Env.var("JUST_GLOBAL_FALLBACK_JUSTFILE") { .Some(v) => cfg.global_fallback_justfile = .Some(v), .None => () }
+    match std.sys.Env.var("JUST_DOTENV_FILENAME") { .Some(v) => cfg.dotenv_filename_args.push(v), .None => () }
+    match std.sys.Env.var("JUST_DOTENV_PATH") { .Some(v) => cfg.dotenv_path_args.push(v), .None => () }
+    match std.sys.Env.var("JUST_DOTENV_COMMAND") { .Some(v) => cfg.dotenv_command_args.push(v), .None => () }
+    match std.sys.Env.var("JUST_DUMP_FORMAT") { .Some(v) => cfg.dump_format = v, .None => () }
+    match std.sys.Env.var("JUST_EVALUATE_FORMAT") { .Some(v) => cfg.evaluate_format = v, .None => () }
+    match std.sys.Env.var("JUST_ALIAS_STYLE") { .Some(v) => cfg.alias_style = v, .None => () }
+    if env_bool("JUST_DRY_RUN") { cfg.dry_run = true }
+    if env_bool("JUST_UNSTABLE") { cfg.unstable = true }
+    if env_bool("JUST_QUIET") { cfg.quiet = true }
+    if env_bool("JUST_UNSORTED") { cfg.unsorted = true }
+    if env_bool("JUST_YES") { cfg.yes = true }
+    if env_bool("JUST_ALLOW_MISSING") { cfg.allow_missing = true }
+    if env_bool("JUST_DEFAULT_LIST") { cfg.default_list_cli = true }
+    if env_bool("JUST_EXPLAIN") { cfg.explain = true }
+    match std.sys.Env.var("JUST_INDENTATION") { .Some(v) => cfg.indentation = .Some(v), .None => () }
+    if env_bool("JUST_TIMESTAMP") { cfg.timestamp = true }
+    if env_bool("JUST_TIME") { cfg.time = true }
+    if env_bool("JUST_TIME") { }
+    if env_bool("JUST_LIST_SUBMODULES") { cfg.list_submodules = true }
+    if env_bool("JUST_NO_DOTENV") { cfg.no_dotenv = true }
+    if env_bool("JUST_NO_DEPS") { cfg.no_dependencies = true }
+    if env_bool("JUST_ONE") { cfg.one = true }
+    if env_bool("JUST_INCLUDE_PRIVATE") { cfg.include_private = true }
+    if env_bool("JUST_COMPLETE_ALIASES") { cfg.complete_aliases = true }
+    match std.sys.Env.var("JUST_TEMPDIR") { .Some(v) => cfg.tempdir_arg = .Some(v), .None => () }
+
+    let i = 0u64
+    let trailing = false
+    while i < raw.len() {
+        let arg = raw[i].clone()
+        if trailing {
+            cfg.positional.push(arg)
+            i += 1u64
+            continue
+        }
+        if arg == "--" {
+            i += 1u64
+            while i < raw.len() { cfg.positional.push(raw[i].clone()); i += 1u64 }
+            break
+        }
+        if arg.len() > 2u64 && arg.byte(0u64) == 45u8 && arg.byte(1u64) == 45u8 {
+            // Long option, possibly with =value.
+            let body = arg[2u64..arg.len()].clone()
+            let name = ""
+            let inline: Option<str> = .None
+            match str_index_of(body.clone(), "=") {
+                .Some(eq) => {
+                    name = body[0u64..eq].clone()
+                    inline = .Some(body[eq + 1u64..body.len()].clone())
+                },
+                .None => name = body.clone(),
+            }
+            i = parse_long(mut cfg, raw, i, name, inline)?
+            if cfg.subcommand == "command" { break }
+            continue
+        }
+        if arg.len() >= 2u64 && arg.byte(0u64) == 45u8 {
+            i = parse_short(mut cfg, raw, i, arg)?
+            continue
+        }
+        // Positional: after a recipe argument, everything is positional; for subcommands,
+        // options may still follow positional values.
+        cfg.positional.push(arg)
+        if cfg.subcommand == "run" { trailing = true }
+        i += 1u64
+    }
+    if cfg.check && cfg.subcommand != "fmt" && cfg.subcommand != "fmt-files" {
+        fail err_runtime("the following required arguments were not provided:\n  <--fmt|--fmt-files <FILE>...>\n\nFor more information, try '--help'.")
+    }
+    if cfg.subcommand == "completions" && cfg.positional.len() > 0u64 {
+        fail err_runtime("the argument '--completions <SHELL>' cannot be used with '[ARGUMENTS]...'\n\nUsage: just --shell <SHELL> --completions <SHELL> [ARGUMENTS]...\n\nFor more information, try '--help'.")
+    }
+    cfg
+}
+
+pub fn need_value(raw: Vec<str>, i: u64, inline: Option<str>, opt: str) -> (str, u64) fails { JustError } {
+    match inline {
+        .Some(v) => return (v.clone(), i + 1u64),
+        .None => {
+            if i + 1u64 >= raw.len() {
+                fail err_runtime("a value is required for `--$opt` but none was supplied")
+            }
+            return (raw[i + 1u64].clone(), i + 2u64)
+        },
+    }
+}
+
+pub fn parse_long(mut cfg: Config, raw: Vec<str>, i: u64, name: str, inline: Option<str>) -> (u64) fails { JustError } {
+    if name == "version" {
+        cfg.subcommand = "version".clone()
+        return i + 1u64
+    }
+    if name == "help" {
+        cfg.subcommand = "help".clone()
+        return i + 1u64
+    }
+    if name == "allow-missing" { cfg.allow_missing = true; return i + 1u64 }
+    if name == "check" { cfg.check = true; return i + 1u64 }
+    if name == "clear-shell-args" { cfg.clear_shell_args = true; return i + 1u64 }
+    if name == "default-list" { cfg.default_list_cli = true; return i + 1u64 }
+    if name == "dry-run" { cfg.dry_run = true; return i + 1u64 }
+    if name == "explain" { cfg.explain = true; return i + 1u64 }
+    if name == "global-justfile" { cfg.global_justfile = true; return i + 1u64 }
+    if name == "highlight" { cfg.highlight = true; return i + 1u64 }
+    if name == "no-highlight" { cfg.highlight = false; return i + 1u64 }
+    if name == "include-private" { cfg.include_private = true; return i + 1u64 }
+    if name == "list-submodules" { cfg.list_submodules = true; return i + 1u64 }
+    if name == "no-aliases" { cfg.no_aliases = true; return i + 1u64 }
+    if name == "no-cache" { cfg.no_cache = true; return i + 1u64 }
+    if name == "no-deps" { cfg.no_dependencies = true; return i + 1u64 }
+    if name == "no-dotenv" { cfg.no_dotenv = true; return i + 1u64 }
+    if name == "one" { cfg.one = true; return i + 1u64 }
+    if name == "quiet" { cfg.quiet = true; return i + 1u64 }
+    if name == "yes" { cfg.yes = true; return i + 1u64 }
+    if name == "unsorted" { cfg.unsorted = true; return i + 1u64 }
+    if name == "unstable" { cfg.unstable = true; return i + 1u64 }
+    if name == "timestamp" { cfg.timestamp = true; return i + 1u64 }
+    if name == "time" { cfg.time = true; return i + 1u64 }
+    if name == "verbose" { cfg.verbosity += 1u64; return i + 1u64 }
+    if name == "complete-aliases" { cfg.complete_aliases = true; return i + 1u64 }
+    if name == "list" { set_subcommand(mut cfg, "list")?; return i + 1u64 }
+    if name == "summary" { set_subcommand(mut cfg, "summary")?; return i + 1u64 }
+    if name == "dump" { set_subcommand(mut cfg, "dump")?; return i + 1u64 }
+    if name == "json" { set_subcommand(mut cfg, "dump")?; cfg.dump_format = "json".clone(); return i + 1u64 }
+    if name == "evaluate" || name == "eval" { set_subcommand(mut cfg, "evaluate")?; return i + 1u64 }
+    if name == "variables" { set_subcommand(mut cfg, "variables")?; return i + 1u64 }
+    if name == "groups" { set_subcommand(mut cfg, "groups")?; return i + 1u64 }
+    if name == "summary" { set_subcommand(mut cfg, "summary")?; return i + 1u64 }
+    if name == "show" { set_subcommand(mut cfg, "show")?; return i + 1u64 }
+    if name == "usage" { set_subcommand(mut cfg, "usage")?; return i + 1u64 }
+    if name == "init" || name == "initialize" { set_subcommand(mut cfg, "init")?; return i + 1u64 }
+    if name == "edit" { set_subcommand(mut cfg, "edit")?; return i + 1u64 }
+    if name == "fmt" || name == "format" { set_subcommand(mut cfg, "fmt")?; return i + 1u64 }
+    if name == "choose" { set_subcommand(mut cfg, "choose")?; return i + 1u64 }
+    if name == "man" { set_subcommand(mut cfg, "man")?; return i + 1u64 }
+    if name == "changelog" { set_subcommand(mut cfg, "changelog")?; return i + 1u64 }
+    if name == "completions" {
+        set_subcommand(mut cfg, "completions")?
+        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        cfg.subcommand_args.push(v)
+        return ni
+    }
+    if name == "request" {
+        set_subcommand(mut cfg, "request")?
+        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        cfg.request_json = v
+        return ni
+    }
+    if name == "shell-command" { cfg.shell_command = true; return i + 1u64 }
+    if name == "command" {
+        set_subcommand(mut cfg, "command")?
+        // Everything remaining is the command.
+        let j = i + 1u64
+        if j >= raw.len() && inline is .None {
+            fail err_runtime("a value is required for '--command <COMMAND>...' but none was supplied\n\nFor more information, try '--help'.")
+        }
+        if inline is .Some(v) { cfg.command.push(v.clone()) }
+        while j < raw.len() {
+            cfg.command.push(raw[j].clone())
+            j += 1u64
+        }
+        return j
+    }
+    if name == "fmt-files" || name == "format-files" {
+        set_subcommand(mut cfg, "fmt-files")?
+        let j = i + 1u64
+        if inline is .Some(v) { cfg.fmt_files.push(v.clone()) }
+        while j < raw.len() && raw[j].byte(0u64) != 45u8 {
+            cfg.fmt_files.push(raw[j].clone())
+            j += 1u64
+        }
+        return j
+    }
+    if name == "set" {
+        // Two values: VARIABLE VALUE
+        let (var, ni) = need_value(raw, i, inline, name.clone())?
+        if ni >= raw.len() {
+            fail err_runtime("a value is required for `--set` but none was supplied")
+        }
+        cfg.overrides.push((var, raw[ni].clone()))
+        return ni + 1u64
+    }
+    // Options with one value.
+    if name == "justfile" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.justfile = .Some(v); return ni }
+    if name == "working-directory" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.working_directory = .Some(v); return ni }
+    if name == "ceiling" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.ceiling = .Some(v); return ni }
+    if name == "justfile-name" {
+        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        let names: Vec<str> = match cfg.justfile_names { .Some(ns) => ns.clone(), .None => Vec.new() }
+        for p in std.text.split(v, ",") { names.push(p.clone()) }
+        cfg.justfile_names = .Some(names)
+        return ni
+    }
+    if name == "global-fallback-justfile" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.global_fallback_justfile = .Some(v); return ni }
+    if name == "shell" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.shell = .Some(v); return ni }
+    if name == "shell-arg" { let (v, ni) = need_value(raw, i, inline, name.clone())?; let existing: Vec<str> = match cfg.shell_args.clone() { .Some(sa) => sa, .None => Vec.new() }; existing.push(v); cfg.shell_args = .Some(existing); return ni }
+    if name == "color" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.color = v; return ni }
+    if name == "command-color" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.command_color = .Some(v); return ni }
+    if name == "chooser" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.chooser = .Some(v); return ni }
+    if name == "alias-style" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.alias_style = v; return ni }
+    if name == "dotenv-filename" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dotenv_filename_args.push(v); return ni }
+    if name == "dotenv-path" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dotenv_path_args.push(v); return ni }
+    if name == "dotenv-command" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dotenv_command_args.push(v); return ni }
+    if name == "dump-format" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dump_format = v; return ni }
+    if name == "evaluate-format" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.evaluate_format = v; return ni }
+    if name == "group" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.groups_filter.push(v); return ni }
+    if name == "indentation" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.indentation = .Some(v); return ni }
+    if name == "jobs" {
+        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        if v == "0" {
+            fail err_runtime("invalid value '0' for '--jobs <N>': number would be zero for non-zero type\n\nFor more information, try '--help'.")
+        }
+        let parsed: Option<u64> = try { .Some(std.text.parse_u64(v.clone())?) } catch { e => .None }
+        match parsed { .Some(n) => cfg.jobs = .Some(n), .None => () }
+        return ni
+    }
+    if name == "list-heading" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.list_heading = v; return ni }
+    if name == "list-prefix" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.list_prefix = v; return ni }
+    if name == "tempdir" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.tempdir_arg = .Some(v); return ni }
+    if name == "timestamp-format" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.timestamp_format = v; return ni }
+    if name == "cygpath" { let (v, ni) = need_value(raw, i, inline, name.clone())?; let _ = v; return ni }
+    if name == "clean" {
+        set_subcommand(mut cfg, "clean")?
+        let j = i + 1u64
+        while j < raw.len() && raw[j].byte(0u64) != 45u8 {
+            cfg.subcommand_args.push(raw[j].clone())
+            j += 1u64
+        }
+        return j
+    }
+    if name == "no-aliases" { cfg.no_aliases = true; return i + 1u64 }
+    fail err_runtime("unexpected argument '--$name' found")
+}
+
+pub fn parse_short(mut cfg: Config, raw: Vec<str>, i: u64, arg: str) -> (u64) fails { JustError } {
+    let cluster = arg[1u64..arg.len()].clone()
+    let ci = 0u64
+    while ci < cluster.len() {
+        let c = cluster[ci..ci + 1u64].clone()
+        if c == "q" { cfg.quiet = true }
+        else if c == "n" { cfg.dry_run = true }
+        else if c == "u" { cfg.unsorted = true }
+        else if c == "g" { cfg.global_justfile = true }
+        else if c == "v" { cfg.verbosity += 1u64 }
+        else if c == "l" { set_subcommand(mut cfg, "list")? }
+        else if c == "s" { set_subcommand(mut cfg, "show")? }
+        else if c == "e" { set_subcommand(mut cfg, "edit")? }
+        else if c == "V" { cfg.subcommand = "version".clone(); return i + 1u64 }
+        else if c == "h" { cfg.subcommand = "help".clone(); return i + 1u64 }
+        else if c == "f" || c == "d" || c == "F" || c == "E" || c == "c" {
+            let rest = if ci + 1u64 < cluster.len() { cluster[ci + 1u64..cluster.len()].clone() } else { "".clone() }
+            let value = ""
+            let next_i = 0u64
+            if rest.len() > 0u64 {
+                value = rest.clone()
+                next_i = i + 1u64
+            } else {
+                if i + 1u64 >= raw.len() {
+                    fail err_runtime("a value is required for `-$c` but none was supplied")
+                }
+                value = raw[i + 1u64].clone()
+                next_i = i + 2u64
+            }
+            if c == "f" { cfg.justfile = .Some(value) }
+            else if c == "d" { cfg.working_directory = .Some(value) }
+            else if c == "F" { cfg.dotenv_filename_args.push(value) }
+            else if c == "E" { cfg.dotenv_path_args.push(value) }
+            else if c == "c" {
+                set_subcommand(mut cfg, "command")?
+                cfg.command.push(value.clone())
+                let j = next_i
+                while j < raw.len() { cfg.command.push(raw[j].clone()); j += 1u64 }
+                return j
+            }
+            return next_i
+        }
+        else {
+            fail err_runtime("unexpected argument '-$c' found")
+        }
+        ci += 1u64
+    }
+    i + 1u64
+}
+
+pub fn set_subcommand(mut cfg: Config, name: str) -> () fails { JustError } {
+    if cfg.subcommand == "run" {
+        cfg.subcommand = name.clone()
+        return
+    }
+    if cfg.subcommand == name { return }
+    fail err_runtime("the argument `--${cfg.subcommand}` cannot be used with `--$name`")
+}

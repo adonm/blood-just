@@ -1,0 +1,106 @@
+/// Markdown justfile tangling (```just fenced code blocks).
+namespace just
+
+pub fn is_markdown_path(path: str) -> bool {
+    let base = ascii_lower(path_basename(path.clone()))
+    if base.len() < 3u64 { return false }
+    let n = base.len()
+    base.byte(n - 3u64) == 46u8 && base.byte(n - 2u64) == 109u8 && base.byte(n - 1u64) == 100u8
+}
+
+pub fn md_trim_end_ws(s: str) -> str {
+    let end = s.len()
+    while end > 0u64 {
+        let b = s.byte(end - 1u64)
+        if b == 32u8 || b == 9u8 || b == 13u8 { end -= 1u64 } else { break }
+    }
+    if end == s.len() { return s.clone() }
+    s[0u64..end].clone()
+}
+
+pub fn md_first_word(rest: str) -> str {
+    let i = 0u64
+    while i < rest.len() {
+        let b = rest.byte(i)
+        if b == 32u8 || b == 9u8 || b == 13u8 { i += 1u64 } else { break }
+    }
+    let start = i
+    while i < rest.len() {
+        let b = rest.byte(i)
+        if b == 32u8 || b == 9u8 || b == 13u8 { break }
+        i += 1u64
+    }
+    if i == start { return "" }
+    rest[start..i].clone()
+}
+
+pub fn tangle_markdown(md: str) -> str {
+    let out = ""
+    let pos = 0u64
+    let in_fence = false
+    let keep = false
+    let fence_char = 0u8
+    let fence_len = 0u64
+    while pos < md.len() {
+        let start = pos
+        let j = pos
+        while j < md.len() && md.byte(j) != 10u8 { j += 1u64 }
+        let has_nl = j < md.len()
+        let line = md[start..j].clone()
+        if !in_fence {
+            let c = if line.len() > 0u64 { line.byte(0u64) } else { 0u8 }
+            let opens = false
+            if c == 96u8 || c == 126u8 {
+                let n = 0u64
+                while n < line.len() && line.byte(n) == c { n += 1u64 }
+                if n >= 3u64 {
+                    let rest = if n < line.len() { line[n..line.len()].clone() } else { "".clone() }
+                    let info_ok = !(c == 96u8 && contains_byte(rest.clone(), 96u8))
+                    if info_ok {
+                        in_fence = true
+                        fence_char = c
+                        fence_len = n
+                        keep = md_first_word(rest) == "just"
+                        opens = true
+                    }
+                }
+            }
+            let _ = opens
+            out.push("\n")
+        } else {
+            let close = false
+            if line.len() > 0u64 && line.byte(0u64) == fence_char {
+                let n = 0u64
+                while n < line.len() && line.byte(n) == fence_char { n += 1u64 }
+                if n >= fence_len {
+                    let rest = if n < line.len() { line[n..line.len()].clone() } else { "".clone() }
+                    if md_trim_end_ws(rest).len() == 0u64 { close = true }
+                }
+            }
+            if close {
+                in_fence = false
+                keep = false
+                out.push("\n")
+            } else if keep {
+                let content = if line.len() > 0u64 && line.byte(line.len() - 1u64) == 13u8 { line[0u64..line.len() - 1u64].clone() } else { line.clone() }
+                out.push(content)
+                out.push("\n")
+            } else {
+                out.push("\n")
+            }
+        }
+        pos = if has_nl { j + 1u64 } else { j }
+    }
+    out
+}
+
+pub fn tangle_to_temp(md_path: str, working_dir: str, invn: str) -> SearchInfo needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { JustError } {
+    let md = fs_read_text(md_path)?
+    let source = tangle_markdown(md)
+    let pid = std.sys.Process.pid()
+    let dir = path_join(std.sys.temp_dir(), "blood-just-md-$pid")
+    fs_make_dir_all(dir.clone())?
+    let tmp_jf = path_join(dir, "justfile".clone())
+    fs_write_text(tmp_jf.clone(), source)?
+    SearchInfo { justfile: tmp_jf, working_directory: working_dir.clone(), invocation_directory: invn.clone(), stdin_temp: dir }
+}

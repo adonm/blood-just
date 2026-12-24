@@ -1,0 +1,1907 @@
+/// Recipe resolution, invocation parsing, parameter binding, dependency execution and recipes.
+namespace just
+
+pub struct Invocation {
+    module_path: Vec<str>,
+    recipe: Recipe,
+    args: Vec<Value>,
+    display: str,
+}
+
+
+pub fn find_module_child(jf: Justfile, name: str) -> Option<Justfile> {
+    for m in jf.modules {
+        if m.name == name {
+            match m.loaded {
+                .Some(child) => return .Some(child.clone()),
+                .None => return .None,
+            }
+        }
+    }
+    .None
+}
+
+pub fn find_module_decl(jf: Justfile, name: str) -> Option<Module> {
+    let fallback: Option<Module> = .None
+    for m in jf.modules {
+        if m.name == name {
+            if m.loaded is .Some(_) { return .Some(m.clone()) }
+            if fallback is .None { fallback = .Some(m.clone()) }
+        }
+    }
+    fallback
+}
+
+pub fn find_recipe_named(jf: Justfile, name: str) -> Option<Recipe> {
+    let best: Option<Recipe> = .None
+    for r in jf.recipes {
+        if r.name == name {
+            match best.clone() {
+                .None => best = .Some(r.clone()),
+                .Some(b) => if r.file_depth <= b.file_depth { best = .Some(r.clone()) },
+            }
+        }
+    }
+    best
+}
+
+pub fn find_alias_named(jf: Justfile, name: str) -> Option<Alias> {
+    for a in jf.aliases {
+        if a.name == name { return .Some(a.clone()) }
+    }
+    .None
+}
+
+pub fn sub_jf(root: Justfile, path: Vec<str>) -> Option<Justfile> {
+    let cur = root.clone()
+    for comp in path {
+        match find_module_child(cur.clone(), comp.clone()) {
+            .Some(child) => cur = child,
+            .None => return .None,
+        }
+    }
+    .Some(cur)
+}
+
+pub fn resolve_module_path(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<Vec<str>> {
+    if depth > 8u64 { return .None }
+    let cur_path = base_path.clone()
+    let cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => return .None }
+    for comp in comps {
+        match find_module_child(cur.clone(), comp.clone()) {
+            .Some(child) => {
+                cur_path.push(comp.clone())
+                cur = child
+            },
+            .None => {
+                match find_alias_named(cur.clone(), comp.clone()) {
+                    .Some(a) => {
+                        match resolve_module_path(root.clone(), cur_path.clone(), a.target.clone(), depth + 1u64) {
+                            .Some(p) => {
+                                cur_path = p.clone()
+                                cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => return .None }
+                            },
+                            .None => return .None,
+                        }
+                    },
+                    .None => return .None,
+                }
+            },
+        }
+    }
+    .Some(cur_path)
+}
+
+pub fn resolve_recipe_target(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<(Vec<str>, Recipe)> {
+    if depth > 8u64 || comps.len() == 0u64 { return .None }
+    let cur = match sub_jf(root.clone(), base_path.clone()) { .Some(j) => j, .None => return .None }
+    if comps.len() == 1u64 {
+        let name = comps[0].clone()
+        match find_recipe_named(cur.clone(), name.clone()) {
+            .Some(r) => return .Some((base_path.clone(), r)),
+            .None => (),
+        }
+        match find_alias_named(cur.clone(), name.clone()) {
+            .Some(a) => {
+                // Alias targets a recipe relative to the alias's module.
+                return resolve_recipe_target(root.clone(), base_path.clone(), a.target.clone(), depth + 1u64)
+            },
+            .None => return .None,
+        }
+    }
+    let first = comps[0].clone()
+    let rest: Vec<str> = Vec.new()
+    for i in 1..comps.len() { rest.push(comps[i].clone()) }
+    match find_module_child(cur.clone(), first.clone()) {
+        .Some(child) => {
+            let np = base_path.clone()
+            np.push(first.clone())
+            match resolve_recipe_target(root.clone(), np, rest.clone(), depth + 1u64) {
+                .Some(x) => return .Some(x),
+                .None => (),
+            }
+        },
+        .None => (),
+    }
+    match find_alias_named(cur.clone(), first.clone()) {
+        .Some(a) => {
+            match resolve_module_path(root.clone(), base_path.clone(), a.target.clone(), depth + 1u64) {
+                .Some(np) => return resolve_recipe_target(root.clone(), np, rest.clone(), depth + 1u64),
+                .None => (),
+            }
+        },
+        .None => (),
+    }
+    .None
+}
+
+pub fn default_recipe_for(jf: Justfile) -> Option<Recipe> {
+    // A [default] recipe wins; otherwise the recipe in the module's own source file with the
+    // smallest line number.
+    for i in 0..jf.recipes.len() {
+        let r = jf.recipes[i].clone()
+        if has_attr(r.attributes.clone(), "default") { return .Some(r.clone()) }
+    }
+    let best: Option<Recipe> = .None
+    for i in 0..jf.recipes.len() {
+        let r = jf.recipes[i].clone()
+        if r.source_path != jf.path { continue }
+        match best.clone() {
+            .None => best = .Some(r.clone()),
+            .Some(b) => if r.line < b.line { best = .Some(r.clone()) },
+        }
+    }
+    best
+}
+
+pub fn validate_default_recipe(r: Recipe) -> () fails { JustError } {
+    let min = min_arguments(r.clone())
+    if min > 0u64 {
+        let word = if min == 1u64 { "1 argument" } else { "${min} arguments" }
+        let msg = "recipe `"
+        msg.push(r.name.clone())
+        msg.push("` cannot be used as default recipe since it requires at least ")
+        msg.push(word)
+        fail err_runtime(msg)
+    }
+    ()
+}
+
+pub fn is_required(p: Param) -> bool {
+    if p.default is .Some(_) { return false }
+    if p.flag { return false }
+    if p.kind == .Star {
+        match p.min {
+            .Some(m) => if m > 0u64 { return true },
+            .None => return false,
+        }
+    }
+    true
+}
+
+pub fn min_arguments(r: Recipe) -> u64 {
+    let n = 0u64
+    for p in r.params {
+        if is_required(p.clone()) { n += 1u64 }
+    }
+    n
+}
+
+pub fn max_arguments(r: Recipe, lists: bool) -> u64 {
+    let variadic = for p in r.params.clone() {
+        if p.kind != .Singular { break true }
+    } else { false }
+    if !lists && variadic { return 1000000u64 }
+    r.params.len()
+}
+
+pub fn contains_colon(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == 58u8 { return true }
+    }
+    false
+}
+
+pub fn is_valid_module_component(s: str) -> bool {
+    if s.len() == 0u64 { return false }
+    if !is_ident_start(s.byte(0u64)) { return false }
+    for i in 1..s.len() {
+        if !is_ident_continue(s.byte(i)) { return false }
+    }
+    true
+}
+
+pub fn split_module_path(s: str) -> Vec<str> {
+    let parts: Vec<str> = Vec.new()
+    let cur = ""
+    let i = 0u64
+    while i < s.len() {
+        if s.byte(i) == 58u8 && i + 1u64 < s.len() && s.byte(i + 1u64) == 58u8 {
+            parts.push(cur.clone())
+            cur.clear()
+            i += 2u64
+        } else {
+            cur.push_byte(s.byte(i))
+            i += 1u64
+        }
+    }
+    parts.push(cur)
+    parts
+}
+
+pub fn parse_invocations(root: Justfile, cfg: Config, args: Vec<str>) -> Vec<Invocation> fails { JustError } {
+    let out: Vec<Invocation> = Vec.new()
+    let pos = 0u64
+    if args.len() == 0u64 {
+        let inv = invoke_default(root.clone(), Vec.new())?
+        out.push(inv)
+        return out
+    }
+    while pos < args.len() {
+        let (inv, np) = parse_one_invocation(root.clone(), cfg.clone(), args.clone(), pos)?
+        out.push(inv)
+        pos = np
+    }
+    out
+}
+
+pub fn invoke_default(root: Justfile, module_path: Vec<str>) -> Invocation fails { JustError } {
+    let jf = match sub_jf(root.clone(), module_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+    match default_recipe_for(jf.clone()) {
+        .Some(r) => {
+            validate_default_recipe(r.clone())?
+            let args: Vec<Value> = Vec.new()
+            for p in r.params.clone() { args.push(Value.empty()) }
+            Invocation { module_path: module_path.clone(), recipe: r, args, display: "" }
+        },
+        .None => {
+            if jf.recipes.len() == 0u64 {
+                fail err_runtime("justfile contains no recipes")
+            }
+            fail err_runtime("justfile contains no default recipe")
+        },
+    }
+}
+
+pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u64) -> (Invocation, u64) fails { JustError } {
+    let first = args[pos].clone()
+    let module_path: Vec<str> = Vec.new()
+    let recipe: Option<Recipe> = .None
+    let consumed = 0u64
+    let display = ""
+    if contains_colon(first.clone()) {
+        let last_arg = pos + 1u64 == args.len()
+        let raw = first.clone()
+        if last_arg && endswith(raw.clone(), "::") {
+            raw = raw[0u64..raw.len() - 2u64].clone()
+        }
+        let comps = split_module_path(raw.clone())
+        let valid = raw.len() > 0u64 && !startswith(raw.clone(), ":") && !endswith(raw.clone(), ":") && !contains_substr(raw.clone(), ":::")
+        let valid2 = valid
+        for c in comps.clone() { if !is_valid_module_component(c.clone()) { valid2 = false } }
+        if !valid2 {
+            fail err_runtime("justfile does not contain recipe `$first`")
+        }
+        match check_absent_path(root.clone(), comps.clone()) {
+            .Some(full) => fail err_runtime("optional module `$full` is absent"),
+            .None => (),
+        }
+        let cur = root.clone()
+        let cur_path: Vec<str> = Vec.new()
+        let idx = 0u64
+        while idx < comps.len() {
+            let comp = comps[idx].clone()
+            let is_last = idx + 1u64 == comps.len()
+            match find_module_decl(cur.clone(), comp.clone()) {
+                .Some(m) => {
+                    match m.loaded.clone() {
+                        .Some(child) => {
+                            cur_path.push(comp.clone())
+                            cur = child.clone()
+                            idx += 1u64
+                            continue
+                        },
+                        .None => {
+                            let fullc = cur_path.clone()
+                            fullc.push(comp.clone())
+                            let fp = join_path_components(fullc, "::".clone())
+                            fail err_runtime("optional module `$fp` is absent")
+                        },
+                    }
+                },
+                .None => (),
+            }
+            match find_alias_named(cur.clone(), comp.clone()) {
+                .Some(al) => {
+                    match resolve_module_path(root.clone(), cur_path.clone(), al.target.clone(), 0u64) {
+                        .Some(np) => {
+                            cur_path = np.clone()
+                            cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+                            idx += 1u64
+                            continue
+                        },
+                        .None => (),
+                    }
+                },
+                .None => (),
+            }
+            match find_recipe_named(cur.clone(), comp.clone()) {
+                .Some(r) => {
+                    if !is_last {
+                        let parts = cur_path.clone()
+                        parts.push(comp.clone())
+                        let pth = join_path_components(parts, "::".clone())
+                        fail err_runtime("expected submodule at `$pth` but found recipe")
+                    }
+                    module_path = cur_path.clone()
+                    recipe = .Some(r)
+                    consumed = 1u64
+                    display = first.clone()
+                    break
+                },
+                .None => (),
+            }
+            match find_alias_named(cur.clone(), comp.clone()) {
+                .Some(al) => {
+                    match resolve_recipe_target(root.clone(), cur_path.clone(), al.target.clone(), 0u64) {
+                        .Some((mp, r)) => {
+                            if !is_last {
+                                let parts = cur_path.clone()
+                                parts.push(comp.clone())
+                                let pth = join_path_components(parts, "::".clone())
+                                fail err_runtime("expected submodule at `$pth` but found recipe")
+                            }
+                            module_path = mp.clone()
+                            recipe = .Some(r)
+                            consumed = 1u64
+                            display = first.clone()
+                            break
+                        },
+                        .None => (),
+                    }
+                },
+                .None => (),
+            }
+            if !is_last {
+                let parts = cur_path.clone()
+                parts.push(comp.clone())
+                let pth = join_path_components(parts, "::".clone())
+                let sug = suggestion_submodule(cur.clone(), comp.clone())
+                let msg = "justfile does not contain submodule `$pth`"
+                append_suggestion(mut msg, sug)
+                fail err_runtime(msg)
+            } else {
+                let parts = cur_path.clone()
+                parts.push(comp.clone())
+                let full = join_path_components(parts, "::".clone())
+                let sug = suggestion_recipe(cur.clone(), comp.clone())
+                let msg = "justfile does not contain recipe `$full`"
+                append_suggestion(mut msg, sug)
+                fail err_runtime(msg)
+            }
+        }
+        if recipe is .None {
+            let inv = invoke_default(root.clone(), cur_path.clone())?
+            module_path = inv.module_path.clone()
+            recipe = .Some(inv.recipe.clone())
+            consumed = 1u64
+            display = join_path_components(append_path(cur_path.clone(), inv.recipe.name.clone()), "::".clone())
+        }
+    } else {
+        // Space-separated module path and recipe resolution.
+        let cur_path: Vec<str> = Vec.new()
+        let cur = root.clone()
+        let i = pos
+        let resolved = false
+        while i < args.len() {
+            let a = args[i].clone()
+            if contains_colon(a.clone()) {
+                if consumed == 0u64 {
+                    fail err_runtime("justfile does not contain recipe `$a`")
+                }
+                break
+            }
+            let m = find_module_decl(cur.clone(), a.clone())
+            match m {
+                .Some(decl) => {
+                    match decl.loaded {
+                        .Some(child) => {
+                            cur_path.push(a.clone())
+                            cur = child.clone()
+                            consumed += 1u64
+                            i += 1u64
+                            continue
+                        },
+                        .None => {
+                            let full = join_path_components(append_path(cur_path.clone(), a.clone()), "::".clone())
+                            fail err_runtime("optional module `$full` is absent")
+                        },
+                    }
+                },
+                .None => (),
+            }
+            let al = find_alias_named(cur.clone(), a.clone())
+            match al {
+                .Some(alias) => {
+                    match resolve_module_path(root.clone(), cur_path.clone(), alias.target.clone(), 0u64) {
+                        .Some(np) => {
+                            cur_path = np.clone()
+                            cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+                            consumed += 1u64
+                            i += 1u64
+                            continue
+                        },
+                        .None => {
+                            match resolve_recipe_target(root.clone(), cur_path.clone(), alias.target.clone(), 0u64) {
+                                .Some((mp, r)) => {
+                                    let dm = disabled_alias_modules(root.clone(), cur_path.clone(), alias.clone())
+                                    if dm.len() > 0u64 { fail disabled_alias_error(alias.name.clone(), dm) }
+                                    module_path = mp
+                                    recipe = .Some(r)
+                                    consumed += 1u64
+                                    resolved = true
+                                    break
+                                },
+                                .None => {
+                                    let dm = disabled_alias_modules(root.clone(), cur_path.clone(), alias.clone())
+                                    if dm.len() > 0u64 { fail disabled_alias_error(alias.name.clone(), dm) }
+                                    let pp = join_path_components(cur_path.clone(), "::".clone())
+                                    let pathstr = if cur_path.len() == 0u64 { a.clone() } else { "${pp}::$a" }
+                                    let sug = suggestion_recipe(cur.clone(), a.clone())
+                                    let msg = "justfile does not contain recipe `$pathstr`"
+                                    append_suggestion(mut msg, sug)
+                                    fail err_runtime(msg)
+                                },
+                            }
+                        },
+                    }
+                },
+                .None => (),
+            }
+            match find_recipe_named(cur.clone(), a.clone()) {
+                .Some(r) => {
+                    let dm = disabled_recipe_modules(root.clone(), cur_path.clone(), r.clone(), Vec.new())
+                    if dm.len() > 0u64 { fail disabled_recipe_error(r.name.clone(), dm) }
+                    module_path = cur_path.clone()
+                    recipe = .Some(r)
+                    consumed += 1u64
+                    resolved = true
+                    break
+                },
+                .None => {
+                    let parts = cur_path.clone()
+                    parts.push(a.clone())
+                    let joined = join_path_components(parts, " ".clone())
+                    let sug = suggestion_recipe(cur.clone(), a.clone())
+                    let msg = "justfile does not contain recipe `$joined`"
+                    append_suggestion(mut msg, sug)
+                    fail err_runtime(msg)
+                },
+            }
+        }
+        if !resolved {
+            let inv = invoke_default(root.clone(), cur_path.clone())?
+            consumed = args.len() - pos
+            return (inv, pos + consumed)
+        }
+        display = join_path_components(append_path(cur_path.clone(), recipe_name_of(recipe)), " ".clone())
+    }
+    let r = match recipe { .Some(x) => x, .None => fail err_runtime("justfile contains no default recipe") }
+    let dm = disabled_recipe_modules(root.clone(), module_path.clone(), r.clone(), Vec.new())
+    if dm.len() > 0u64 { fail disabled_recipe_error(r.name.clone(), dm) }
+    let (arg_groups, newpos) = parse_recipe_args(root.clone(), cfg.clone(), module_path.clone(), r.clone(), args.clone(), pos + consumed)?
+    let inv = Invocation { module_path, recipe: r, args: arg_groups, display }
+    (inv, newpos)
+}
+
+pub fn append_suggestion(mut msg: str, sug: Option<str>) -> () {
+    match sug {
+        .Some(s) => { msg.push("\n"); msg.push(s) },
+        .None => (),
+    }
+    ()
+}
+
+pub fn lev_distance(a: str, b: str) -> u64 {
+    let la = a.len()
+    let lb = b.len()
+    let prev: Vec<u64> = Vec.new()
+    for j in 0..=lb { prev.push(j) }
+    for i in 1..=la {
+        let cur: Vec<u64> = Vec.new()
+        cur.push(i)
+        for j in 1..=lb {
+            let cost = if a.byte(i - 1u64) == b.byte(j - 1u64) { 0u64 } else { 1u64 }
+            let del = prev[j] + 1u64
+            let ins = cur[j - 1u64] + 1u64
+            let sub = prev[j - 1u64] + cost
+            let m1 = if del < ins { del } else { ins }
+            let m2 = if m1 < sub { m1 } else { sub }
+            cur.push(m2)
+        }
+        prev = cur
+    }
+    prev[lb]
+}
+
+pub fn suggestion_recipe(jf: Justfile, input: str) -> Option<str> {
+    let best: Option<str> = .None
+    let bestd = 3u64
+    for r in jf.recipes.clone() {
+        if r.private || r.name.byte(0u64) == 95u8 { continue }
+        let d = lev_distance(input.clone(), r.name.clone())
+        if d < bestd {
+            bestd = d
+            let s = "Did you mean `"
+            s.push(r.name.clone())
+            s.push("`?")
+            best = .Some(s)
+        }
+    }
+    for a in jf.aliases.clone() {
+        if a.private || a.name.byte(0u64) == 95u8 { continue }
+        let d = lev_distance(input.clone(), a.name.clone())
+        if d < bestd {
+            bestd = d
+            let tgt = join_path_components(a.target.clone(), "::".clone())
+            let s = "Did you mean `"
+            s.push(a.name.clone())
+            s.push("`, an alias for `")
+            s.push(tgt)
+            s.push("`?")
+            best = .Some(s)
+        }
+    }
+    best
+}
+
+pub fn suggestion_submodule(jf: Justfile, input: str) -> Option<str> {
+    let best: Option<str> = .None
+    let bestd = 3u64
+    for m in jf.modules.clone() {
+        if m.loaded is .None { continue }
+        let d = lev_distance(input.clone(), m.name.clone())
+        if d < bestd {
+            bestd = d
+            let s = "Did you mean `"
+            s.push(m.name.clone())
+            s.push("`?")
+            best = .Some(s)
+        }
+    }
+    best
+}
+
+pub fn recipe_name_of(r: Option<Recipe>) -> str {
+    match r {
+        .Some(x) => x.name.clone(),
+        .None => "".clone(),
+    }
+}
+
+pub fn switch_display(long: bool, name: str) -> str {
+    if long { "--$name" } else { "-$name" }
+}
+
+pub fn parse_recipe_args(
+    root: Justfile,
+    cfg: Config,
+    module_path: Vec<str>,
+    recipe: Recipe,
+    args: Vec<str>,
+    start: u64,
+) -> (Vec<Value>, u64) fails { JustError } {
+    let params = recipe.params.clone()
+    let groups: Vec<Value> = Vec.new()
+    for p in params.clone() { groups.push(Value.empty()) }
+    let has_options = false
+    for p in params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { has_options = true }
+    }
+    let end_of_options = !has_options
+    let i = start
+    let positional_index = 0u64
+    let positional_accepted = 0u64
+    let positional: Vec<u64> = Vec.new()
+    for pi in 0..params.len() {
+        let p = params[pi]
+        if p.long is .None && p.short is .None { positional.push(pi) }
+    }
+    while i < args.len() {
+        let a = args[i].clone()
+        if !end_of_options && a == "--" {
+            end_of_options = true
+            i += 1u64
+            continue
+        }
+        if !end_of_options && a.len() > 0u64 && a.byte(0u64) == 45u8 && a != "-" {
+            let long_switch = true
+            let name = ""
+            let attached: Option<str> = .None
+            if a.len() >= 2u64 && a.byte(1u64) == 45u8 {
+                let body = a[2u64..a.len()].clone()
+                match str_index_of(body.clone(), "=") {
+                    .Some(eq) => {
+                        name = body[0u64..eq].clone()
+                        attached = .Some(body[eq + 1u64..body.len()].clone())
+                    },
+                    .None => name = body.clone(),
+                }
+                long_switch = true
+            } else {
+                let body = a[1u64..a.len()].clone()
+                match str_index_of(body.clone(), "=") {
+                    .Some(eq) => {
+                        name = body[0u64..eq].clone()
+                        attached = .Some(body[eq + 1u64..body.len()].clone())
+                    },
+                    .None => name = body.clone(),
+                }
+                long_switch = false
+            }
+            if name.len() == 0u64 {
+                fail err_runtime("argument `$a` is not a valid option")
+            }
+            let count = if long_switch { 1u64 } else { name.len() }
+            let si = 0u64
+            while si < count {
+                let sw = if long_switch { name.clone() } else { name[si..si + 1u64].clone() }
+                let val_for_sw: Option<str> = if si + 1u64 == count { attached.clone() } else { Option.None }
+                let is_last = si + 1u64 == count
+                let found: i64 = -1i64
+                for pi in 0..params.len() {
+                    let p = params[pi]
+                    if long_switch {
+                        if p.long is .Some(l) && l.clone() == sw { found = pi.to_i64() }
+                    } else {
+                        if p.short is .Some(s) && s.clone() == sw { found = pi.to_i64() }
+                    }
+                }
+                let disp = switch_display(long_switch, sw.clone())
+                if found < 0i64 {
+                    if sw == "h" || sw == "help" {
+                        if val_for_sw is .Some(_) {
+                            fail err_runtime("recipe `${recipe.name}` flag `$disp` does not take value")
+                        }
+                        let help = usage_recipe_detailed(root.clone(), module_path.clone(), recipe.clone(), cfg.clone(), " ".clone())
+                        fail JustError { kind: .Runtime, message: "", help_text: help, exit_code: 0u8, print_message: false }
+                    }
+                    if long_switch {
+                        fail err_runtime("recipe `${recipe.name}` does not have option `$disp`")
+                    }
+                    fail err_runtime("recipe `${recipe.name}` does not have option `$disp`")
+                }
+                let pi = found.to_u64()
+                let p = params[pi]
+                let value = ""
+                if p.flag || p.value_expr is .Some(_) {
+                    if val_for_sw is .Some(_) {
+                        fail err_runtime("recipe `${recipe.name}` flag `$disp` does not take value")
+                    }
+                    value = "true".clone()
+                } else if !is_last {
+                    fail err_runtime("recipe `${recipe.name}` option `$disp` takes a value and so must be last when combined with other options")
+                } else if val_for_sw is .Some(v) {
+                    value = v.clone()
+                } else {
+                    if i + 1u64 >= args.len() {
+                        fail err_runtime("recipe `${recipe.name}` option `$disp` missing value")
+                    }
+                    i += 1u64
+                    value = args[i].clone()
+                }
+                if groups[pi].elements.len() > 0u64 && p.kind == .Singular && !p.multiple {
+                    fail err_runtime("recipe `${recipe.name}` option `$disp` cannot be passed more than once")
+                }
+                let g = groups[pi].clone()
+                let newel: Vec<str> = Vec.new()
+                for e in g.elements.clone() { newel.push(e.clone()) }
+                newel.push(value)
+                groups[pi] = Value { elements: newel }
+                si += 1u64
+            }
+            i += 1u64
+            continue
+        }
+        if positional_index >= positional.len() {
+            break
+        }
+        let pi = positional[positional_index]
+        let p = params[pi]
+        let g = groups[pi].clone()
+        let newel: Vec<str> = Vec.new()
+        for e in g.elements.clone() { newel.push(e.clone()) }
+        newel.push(a.clone())
+        groups[pi] = Value { elements: newel }
+        if p.kind == .Singular { positional_index += 1u64 }
+        positional_accepted += 1u64
+        i += 1u64
+    }
+    // Required arguments.
+    let missing_positional = 0u64
+    let minpos = 0u64
+    let maxpos = 0u64
+    let variadic_pos = false
+    for pi in 0..params.len() {
+        let p = params[pi]
+        let is_opt = p.long is .Some(_) || p.short is .Some(_)
+        if is_opt { continue }
+        maxpos += 1u64
+        if is_required(p.clone()) { minpos += 1u64 }
+        if p.kind != .Singular { variadic_pos = true }
+    }
+    if variadic_pos { maxpos = 1000000u64 }
+    for pi in 0..params.len() {
+        let p = params[pi]
+        if groups[pi].elements.len() > 0u64 { continue }
+        if p.default is .Some(_) { continue }
+        if p.kind == .Star { continue }
+        if p.flag { continue }
+        let is_opt = p.long is .Some(_) || p.short is .Some(_)
+        if is_opt {
+            let disp = if p.long is .Some(l) { switch_display(true, l.clone()) } else { switch_display(false, p.short.clone() ?? "") }
+            fail err_runtime("recipe `${recipe.name}` requires option `$disp`")
+        }
+        missing_positional += 1u64
+    }
+    if missing_positional > 0u64 {
+        let msg = "recipe `${recipe.name}` got ${count_positional(positional_accepted)} but "
+        if minpos == maxpos {
+            if maxpos < positional_accepted { msg.push("only ") }
+            msg.push("takes $maxpos")
+        } else if positional_accepted < minpos {
+            msg.push("takes at least $minpos")
+        } else {
+            msg.push("takes at most $maxpos")
+        }
+        msg.push("\nusage:\n    ")
+        msg.push(usage_header_error(root.clone(), module_path.clone(), recipe.clone()))
+        fail err_runtime(msg)
+    }
+    // Pattern checks for CLI arguments (value expressions are checked when parameters are bound).
+    for pi in 0..params.len() {
+        let p = params[pi]
+        if p.patterns.len() == 0u64 || p.value_expr is .Some(_) { continue }
+        for el in groups[pi].elements.clone() {
+            if !patterns_match(p.patterns.clone(), el.clone()) {
+                let pats = or_patterns(p.patterns.clone())
+                fail err_runtime("argument `$el` passed to recipe `${recipe.name}` parameter `${p.name}` does not match pattern $pats")
+            }
+        }
+    }
+    (groups, i)
+}
+
+pub fn or_patterns(pats: Vec<str>) -> str {
+    let out = ""
+    let i = 0u64
+    for p in pats {
+        if i > 0u64 {
+            if i + 1u64 == pats.len() { out.push(" or ") } else { out.push(", ") }
+        }
+        out.push("`")
+        out.push(p)
+        out.push("`")
+        i += 1u64
+    }
+    out
+}
+
+pub fn patterns_match(pats: Vec<str>, value: str) -> bool {
+    if pats.len() == 0u64 { return true }
+    for p in pats {
+        let res: Result<regex.Matcher, regex.Refused> = try { .Ok(regex.Matcher.compile(p.clone(), regex.CompileOptions {})?) } catch { r => .Err(r) }
+        match res {
+            .Ok(m) => if m.matches(value.clone()) { return true },
+            .Err(_) => (),
+        }
+    }
+    false
+}
+
+pub fn count_positional(n: u64) -> str {
+    if n == 1u64 { return "1 positional argument" }
+    "$n positional arguments"
+}
+
+pub fn attr_find(attrs: Vec<Attr>, name: str) -> Option<Attr> {
+    for a in attrs {
+        if a.name == name { return .Some(a.clone()) }
+    }
+    .None
+}
+
+pub fn attr_pos_expr(a: Attr, i: u64) -> Option<Expr> {
+    if a.positional.len() > i { return .Some(a.positional[i].clone()) }
+    .None
+}
+
+pub fn eval_attr_string(a: Attr, i: u64, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if a.positional.len() > i {
+        let e = a.positional[i].clone()
+        let v = eval_expr(e, jf, scope, st)?
+        return v.join()
+    }
+    "".clone()
+}
+
+pub fn line_sigils(line: BodyLine, settings: Settings) -> (bool, bool, bool, u64) {
+    let quiet = false
+    let infallible = false
+    let guard = false
+    let count = 0u64
+    if line.fragments.len() == 0u64 { return (quiet, infallible, guard, count) }
+    match line.fragments[0] {
+        .Text { text } => {
+            let i = 0u64
+            while i < text.len() {
+                let b = text.byte(i)
+                if b == 64u8 && !quiet { quiet = true }
+                else if b == 45u8 && !infallible { infallible = true }
+                else if b == 63u8 && settings.guards && !guard { guard = true }
+                else { break }
+                i += 1u64
+            }
+            (quiet, infallible, guard, i)
+        },
+        _ => (quiet, infallible, guard, count),
+    }
+}
+
+pub fn line_is_comment(line: BodyLine) -> bool {
+    if line.fragments.len() == 0u64 { return false }
+    match line.fragments[0] {
+        .Text { text } => startswith(text.clone(), "#"),
+        _ => false,
+    }
+}
+
+pub fn line_is_continuation(line: BodyLine) -> bool {
+    if line.fragments.len() == 0u64 { return false }
+    match line.fragments[line.fragments.len() - 1u64] {
+        .Text { text } => endswith(text.clone(), "\\"),
+        _ => false,
+    }
+}
+
+pub fn signal_name(sig: i32) -> str {
+    if sig == 1i32 { return "SIGHUP" }
+    if sig == 2i32 { return "SIGINT" }
+    if sig == 3i32 { return "SIGQUIT" }
+    if sig == 9i32 { return "SIGKILL" }
+    if sig == 13i32 { return "SIGPIPE" }
+    if sig == 15i32 { return "SIGTERM" }
+    let s = "SIG"
+    std.text.push_u64(mut s, sig.to_u64())
+    s
+}
+
+pub fn stdout_write(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out(s)?; true } catch { e => false }
+}
+
+pub fn stderr_write(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { e => false }
+}
+
+pub fn eval_recipe_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    eval_line(line, jf, scope, st, continued)?
+}
+
+pub fn run_invocations(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    cfg: Config,
+    search: SearchInfo,
+    invocations: Vec<Invocation>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let ran: Vec<str> = Vec.new()
+    for inv in invocations {
+        let idx = find_module(modules.clone(), inv.module_path.clone())
+        if idx < 0i64 {
+            let ip = join_path_components(inv.module_path.clone(), "::".clone())
+            fail err_runtime("unknown module `$ip`")
+        }
+        let stack: Vec<str> = Vec.new()
+        let t0 = std.time.wall_ns()
+        run_recipe(root.clone(), modules.clone(), cfg.clone(), search.clone(), idx, inv.recipe.clone(), inv.args.clone(), false, stack, mut ran)?
+        if cfg.time {
+            let dt = std.time.wall_ns() - t0
+            let ms = if dt < 0i64 { 0u64 } else { (dt / 1000000i64).to_u64() }
+            let name = if inv.display.len() > 0u64 { inv.display.clone() } else { inv.recipe.name.clone() }
+            let secs = u64_str(ms / 1000u64)
+            let frac = ms % 1000u64
+            let frac_s = u64_str(frac)
+            let padded = "000"
+            let flen = frac_s.len()
+            let frac3 = padded[0u64..3u64 - flen].clone()
+            frac3.push(frac_s)
+            stderr_write("---> $name completed in ${secs}.${frac3}s\n")
+        }
+    }
+    ()
+}
+
+pub fn run_recipe(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    cfg: Config,
+    search: SearchInfo,
+    module_idx: i64,
+    recipe: Recipe,
+    args: Vec<Value>,
+    is_dependency: bool,
+    stack: Vec<str>,
+    mut ran: Vec<str>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let md = modules[module_idx.to_u64()].clone()
+    let jf = md.jf.clone()
+    let mpstr = join_path_components(md.path.clone(), "::".clone())
+    let key = if md.path.len() == 0u64 { recipe.name.clone() } else { "${mpstr}::${recipe.name}" }
+    let ran_key = key.clone()
+    ran_key.push("|")
+    for av in args.clone() { ran_key.push(show_value(av.clone())); ran_key.push("\u{1f}") }
+    if name_in_list(ran.clone(), ran_key.clone()) { return () }
+    for s in stack.clone() {
+        if s == key {
+            // circular dependency
+            if stack[stack.len() - 1u64] == key {
+                fail err_runtime("recipe `${recipe.name}` depends on itself")
+            }
+            let cyc: Vec<str> = Vec.new()
+            let start = 0u64
+            for i in 0..stack.len() { if stack[i] == key { start = i } }
+            for i in start..stack.len() { cyc.push(stack[i].clone()) }
+            cyc.push(key.clone())
+            let joined = join_path_components(cyc, " -> ".clone())
+            fail err_runtime("recipe `${recipe.name}` has circular dependency `${joined}`")
+        }
+    }
+    let next_stack = stack.clone()
+    next_stack.push(key.clone())
+
+    if cfg.verbosity >= 2u64 && !cfg.quiet {
+        let label = if md.path.len() == 0u64 { recipe.name.clone() } else { join_path_components(append_path(md.path.clone(), recipe.name.clone()), "::".clone()) }
+        let header = "===> running recipe `"
+        header.push(label)
+        header.push("`...")
+        if color_enabled(cfg.clone()) {
+            let line = "\x1b[1;36m"
+            line.push(header)
+            line.push("\x1b[0m")
+            stderr_write(line)
+            stderr_write("\n")
+        } else {
+            stderr_write(header)
+            stderr_write("\n")
+        }
+    }
+
+    let workdir = module_workdir(jf.clone())
+    let ex = make_extra(.Some(recipe.name.clone()), jf.clone(), search.clone(), default_env(), md.dotenv.clone(), cfg.overrides.clone(), workdir.clone(), recipe.source_path.clone())
+    let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false, in_params: true }
+    st.ex.is_dependency = is_dependency
+
+    // Bind parameters in order (defaults may reference earlier parameters).
+    let params = recipe.params.clone()
+    if args.len() != params.len() {
+        fail err_runtime("internal: arguments do not match parameter count")
+    }
+    let scope = md.scope.clone()
+    // Recipe [env] attributes are evaluated before parameter defaults.
+    for a in recipe.attributes.clone() {
+        if a.name != "env" { continue }
+        if a.positional.len() < 2u64 { continue }
+        let keyv = eval_expr(a.positional[0].clone(), jf.clone(), scope.clone(), st.clone())?
+        if keyv.elements.len() != 1u64 {
+            let lt = line_text_for(recipe.source_path.clone(), a.line, jf.clone())
+            let msg = "list value ${show_value(keyv.clone())} used as `env` attribute name"
+            fail err_compile(msg, recipe.source_path.clone(), a.line + 1u64, a.col + 1u64, a.name.len(), lt)
+        }
+        let key = keyv.elements[0].clone()
+        let valv = eval_expr(a.positional[1].clone(), jf.clone(), scope.clone(), st.clone())?
+        if valv.elements.len() == 0u64 {
+            scope.recipe_unsets.push(key.clone())
+        } else {
+            scope.recipe_env.push((key.clone(), valv.join()))
+        }
+    }
+    let positional: Vec<str> = Vec.new()
+    for pi in 0..params.len() {
+        let p = params[pi].clone()
+        let argument = args[pi].clone()
+        let value: Value = if argument.elements.len() == 0u64 {
+            match p.default {
+                .Some(d) => eval_expr(d, jf.clone(), scope.clone(), st.clone())?,
+                .None => {
+                    if p.kind == .Star || p.flag { Value.empty() }
+                    else {
+                        fail err_runtime("recipe `${recipe.name}` parameter `${p.name}` requires at least one element but received empty list")
+                    }
+                },
+            }
+        } else {
+            if p.value_expr is .Some(_) && !is_dependency {
+                match p.value_expr.clone() {
+                    .Some(ve) => {
+                        let ev = eval_expr(ve, jf.clone(), scope.clone(), st.clone())?
+                        let repeated: Vec<str> = Vec.new()
+                        let times = argument.elements.len()
+                        let ti = 0u64
+                        while ti < times {
+                            for el in ev.elements.clone() { repeated.push(el.clone()) }
+                            ti += 1u64
+                        }
+                        Value { elements: repeated }
+                    },
+                    .None => argument,
+                }
+            } else {
+                argument
+            }
+        }
+        // min/max counts
+        let found = value.elements.len()
+        match p.min {
+            .Some(m) => if found < m {
+                if found == 1u64 {
+                    fail err_runtime("recipe `${recipe.name}` parameter `${p.name}` got 1 value but takes at least $m")
+                }
+                fail err_runtime("recipe `${recipe.name}` parameter `${p.name}` got $found values but takes at least $m")
+            },
+            .None => (),
+        }
+        match p.max {
+            .Some(m) => if found > m {
+                if found == 1u64 {
+                    fail err_runtime("recipe `${recipe.name}` parameter `${p.name}` got 1 value but takes at most $m")
+                }
+                fail err_runtime("recipe `${recipe.name}` parameter `${p.name}` got $found values but takes at most $m")
+            },
+            .None => (),
+        }
+        if p.patterns.len() > 0u64 {
+            for el in value.elements.clone() {
+                if !patterns_match(p.patterns.clone(), el.clone()) {
+                    let pats = or_patterns(p.patterns.clone())
+                    fail err_runtime("argument `$el` passed to recipe `${recipe.name}` parameter `${p.name}` does not match pattern $pats")
+                }
+            }
+        }
+        if p.kind != .Singular || p.multiple {
+            for el in value.elements.clone() { positional.push(el.clone()) }
+        } else {
+            positional.push(value.join())
+        }
+        let bound: Value = if jf.settings.lists { value } else { Value.one(value.join()) }
+        scope_bind_local(mut scope, p.name.clone(), bound)
+        if (p.export || jf.settings.export) && value.elements.len() > 0u64 {
+            scope.env.push((p.name.clone(), value.join()))
+            ()
+        }
+    }
+    st.in_params = false
+    // Recipe [dotenv(path=...)] attribute.
+    match attr_find(recipe.attributes.clone(), "dotenv") {
+        .Some(da) => {
+            if !cfg.no_dotenv {
+                let path_expr: Option<Expr> = .None
+                for kw in da.keywords.clone() {
+                    if kw.name == "path" {
+                        match kw.value { .Some(e) => path_expr = .Some(e.clone()), .None => () }
+                    }
+                }
+                match path_expr {
+                    .Some(pe) => {
+                        let pv = eval_expr(pe, jf.clone(), scope.clone(), st.clone())?
+                        if pv.elements.len() != 1u64 {
+                            let msg = "list value ${show_value(pv.clone())} used as a `[dotenv]` attribute path"
+                            let lt = source_line(jf.text.clone(), da.line + 1u64)
+                            fail err_compile(msg, jf.path.clone(), da.line + 1u64, da.col + 1u64, da.name.len(), lt)
+                        }
+                        let rel = pv.elements[0].clone()
+                        let full = path_join(module_workdir(jf.clone()), rel)
+                        let text = fs_read_text(full.clone())?
+                        let parsed = parse_dotenv_text(full.clone(), text, jf.settings.dotenv_override, default_env(), "failed to parse dotenv file `${full}`: ".clone())?
+                        st.ex.dotenv = merge_dotenv(st.ex.dotenv.clone(), parsed)
+                    },
+                    .None => (),
+                }
+            }
+        },
+        .None => (),
+    }
+    // Confirm.
+    let confirm_attr = attr_find(recipe.attributes.clone(), "confirm")
+    if confirm_attr is .Some(ca) && !cfg.yes {
+        let prompt = if ca.positional.len() > 0u64 {
+            let p = eval_attr_string(ca.clone(), 0u64, jf.clone(), scope.clone(), st.clone())?
+            p.push(" ")
+            p
+        } else {
+            "Run recipe `${recipe.name}`? ".clone()
+        }
+        stderr_write(prompt.clone())
+        let b = std.bytes.Bytes.new()
+        let _ = try { std.sys.Stdio.read_in(mut b)? } catch { e => 0u64 }
+        let line = ascii_lower(trim(std.text.from_utf8_lossy(b.view_of())))
+        if line != "y" && line != "yes" {
+            fail err_runtime("recipe `${recipe.name}` was not confirmed")
+        }
+    }
+    if cfg.explain {
+        match recipe_doc(recipe.clone()) {
+            .Some(doc) => {
+                let line = "#### "
+                line.push(doc)
+                line.push("\n")
+                stderr_write(line)
+            },
+            .None => (),
+        }
+    }
+    let priors = recipe.priors
+    run_dependencies(root.clone(), modules.clone(), cfg.clone(), search.clone(), jf.clone(), recipe.clone(), scope.clone(), st.clone(), recipe.deps.clone(), 0u64, priors, next_stack.clone(), mut ran)?
+    run_recipe_body(jf.clone(), md.clone(), cfg.clone(), search.clone(), recipe.clone(), scope.clone(), positional.clone(), st.clone(), next_stack.clone())?
+    let total_deps = recipe.deps.len()
+    let fresh_ran: Vec<str> = Vec.new()
+    run_dependencies(root.clone(), modules.clone(), cfg.clone(), search.clone(), jf.clone(), recipe.clone(), scope.clone(), st.clone(), recipe.deps.clone(), priors, total_deps, next_stack.clone(), mut fresh_ran)?
+    ran.push(ran_key.clone())
+    ()
+}
+
+pub fn run_dependencies(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    cfg: Config,
+    search: SearchInfo,
+    jf: Justfile,
+    recipe: Recipe,
+    scope: Scope,
+    st: EvalState,
+    deps: Vec<Dependency>,
+    from: u64,
+    to: u64,
+    stack: Vec<str>,
+    mut ran: Vec<str>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if cfg.no_dependencies { return }
+    let di = from
+    while di < to && di < deps.len() {
+        let dep = deps[di].clone()
+        let target = resolve_recipe_target(root.clone(), jf.module_path.clone(), dep.target.clone(), 0u64)
+        let (dep_mp, dep_recipe) = match target {
+            .Some(t) => t,
+            .None => {
+                let name = join_path_components(dep.target.clone(), "::".clone())
+                fail err_runtime("recipe `${recipe.name}` has unknown dependency `$name`")
+            },
+        }
+        // Dependency argument count check.
+        {
+            let found = dep.args.len()
+            let mn = min_arguments(dep_recipe.clone())
+            let mx = max_arguments(dep_recipe.clone(), jf.settings.lists)
+            if found < mn || found > mx {
+                let takes = ""
+                if mn == mx {
+                    takes = attr_count_word(mn)
+                } else if found < mn {
+                    takes = "at least "
+                    takes.push(attr_count_word(mn))
+                } else {
+                    takes = "at most "
+                    takes.push(attr_count_word(mx))
+                }
+                let msg = "dependency `${join_path_components(dep.target.clone(), "::".clone())}` got "
+                msg.push(attr_count_word(found))
+                msg.push(" but takes ")
+                msg.push(takes)
+                let lastc = dep.target[dep.target.len() - 1u64].clone()
+                let lt = line_text_for(jf.path.clone(), dep.line, jf.clone())
+                fail err_compile(msg, jf.path.clone(), dep.line + 1u64, dep.col + 1u64, lastc.len(), lt)
+            }
+        }
+        // Evaluate dependency arguments into Values.
+        let evaled: Vec<Value> = Vec.new()
+        for a in dep.args.clone() {
+            evaled.push(eval_expr(a.expr.clone(), jf.clone(), scope.clone(), st.clone())?)
+        }
+        // Group arguments by parameter groups (matching just's group_arguments).
+        let groups: Vec<Value> = Vec.new()
+        let rest = 0u64
+        for p in dep_recipe.params.clone() {
+            if p.kind != .Singular && !jf.settings.lists {
+                let elements: Vec<str> = Vec.new()
+                let ri = rest
+                while ri < evaled.len() {
+                    if jf.settings.lists {
+                        for el in evaled[ri].elements.clone() { elements.push(el.clone()) }
+                    } else {
+                        elements.push(evaled[ri].join())
+                    }
+                    ri += 1u64
+                }
+                groups.push(Value { elements })
+                rest = evaled.len()
+            } else if rest < evaled.len() {
+                groups.push(evaled[rest].clone())
+                rest += 1u64
+            } else {
+                groups.push(Value.empty())
+            }
+        }
+        // Starred dependency argument: splat a list value across invocations.
+        let star_idx: i64 = -1i64
+        for ai in 0..dep.args.len() {
+            if dep.args[ai].starred { star_idx = ai.to_i64() }
+        }
+        if dep.starred && star_idx >= 0i64 {
+            // find which parameter group holds the starred argument: simple mapping by arg index
+            let si = star_idx.to_u64()
+            let elems = if si < groups.len() { groups[si].elements.clone() } else { Vec.new() }
+            for e in elems {
+                let g2: Vec<Value> = Vec.new()
+                for gi in 0..groups.len() {
+                    if gi == si { g2.push(Value.one(e.clone())) } else { g2.push(groups[gi].clone()) }
+                }
+                let idx = find_module(modules.clone(), dep_mp.clone())
+                if idx < 0i64 { fail err_runtime("unknown module") }
+                run_recipe(root.clone(), modules.clone(), cfg.clone(), search.clone(), idx, dep_recipe.clone(), g2, true, stack.clone(), mut ran)?
+            }
+        } else {
+            let idx = find_module(modules.clone(), dep_mp.clone())
+            if idx < 0i64 { fail err_runtime("unknown module") }
+            run_recipe(root.clone(), modules.clone(), cfg.clone(), search.clone(), idx, dep_recipe.clone(), groups, true, stack.clone(), mut ran)?
+        }
+        di += 1u64
+    }
+    ()
+}
+
+pub fn recipe_working_directory(recipe: Recipe, jf: Justfile, scope: Scope, st: EvalState, cfg: Config) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let change = if has_attr(recipe.attributes.clone(), "working-directory") { true }
+        else if has_attr(recipe.attributes.clone(), "no-cd") { false }
+        else { !jf.settings.no_cd }
+    if !change { return .None }
+    let base = module_workdir(jf.clone())
+    match attr_find(recipe.attributes.clone(), "working-directory") {
+        .Some(wa) => {
+            let wv = eval_expr(wa.positional[0].clone(), jf.clone(), scope, st)?
+            if wv.elements.len() != 1u64 {
+                let lt = line_text_for(recipe.source_path.clone(), wa.line, jf.clone())
+                let msg = "list value ${show_value(wv.clone())} used as a `[working-directory]` attribute"
+                fail err_compile(msg, recipe.source_path.clone(), wa.line + 1u64, wa.col + 1u64, wa.name.len(), lt)
+            }
+            .Some(path_join(base, wv.elements[0].clone()))
+        },
+        .None => .Some(base),
+    }
+}
+
+pub fn run_recipe_body(
+    jf: Justfile,
+    md: ModuleData,
+    cfg: Config,
+    search: SearchInfo,
+    recipe: Recipe,
+    scope: Scope,
+    positional: Vec<str>,
+    st: EvalState,
+    stack: Vec<str>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let is_script = recipe.shebang || jf.settings.default_script || has_attr(recipe.attributes.clone(), "script")
+    if is_script && !has_attr(recipe.attributes.clone(), "shell") {
+        return run_script_body(jf, md, cfg, search, recipe, scope, positional, st, stack)?
+    }
+    let settings = jf.settings.clone()
+    let wd = recipe_working_directory(recipe.clone(), jf.clone(), scope.clone(), st.clone(), cfg.clone())?
+    match wd.clone() {
+        .Some(w) => {
+            if w.len() > 0u64 && !fs_is_dir(w.clone()) {
+                let reason = if fs_exists(w.clone()) { "Not a directory".clone() } else { "No such file or directory".clone() }
+                fail err_runtime("recipe `${recipe.name}` could not be run: could not access working directory `$w`: $reason")
+            }
+        },
+        .None => (),
+    }
+    let shell = resolve_shell(jf.clone(), cfg.clone())
+    let skip_recipes = cfg.dry_run
+    let timestamp_fmt = timestamp_for(recipe.clone(), cfg.clone(), jf.clone(), scope.clone(), st.clone())?
+    let lines = recipe.body.clone()
+    let idx = 0u64
+    while idx < lines.len() {
+        let first_line = lines[idx]
+        let comment_line = settings.ignore_comments && line_is_comment(first_line.clone())
+        let sig = line_sigils(first_line.clone(), settings.clone())
+        let quiet_sigil = sig.0
+        let infallible = sig.1
+        let guard_sigil = sig.2
+        let sigil_count = sig.3
+        let evaluated = ""
+        let continued = false
+        let line_number = first_line.number + 1u64
+        let li = idx
+        loop {
+            let line = lines[li].clone()
+            line_number = line.number + 1u64
+            if !comment_line {
+                evaluated.push(eval_line(line.clone(), jf.clone(), scope.clone(), st.clone(), continued)?)
+            }
+            if line_is_continuation(line.clone()) && !comment_line {
+                continued = true
+                // remove trailing backslash
+                evaluated = evaluated[0u64..evaluated.len() - 1u64].clone()
+                li += 1u64
+                if li >= lines.len() { break }
+            } else {
+                li += 1u64
+                break
+            }
+        }
+        idx = li
+        if comment_line { continue }
+        if evaluated.len() < sigil_count { continue }
+        let command = evaluated[sigil_count..evaluated.len()].clone()
+        if command.len() == 0u64 { continue }
+        let no_quiet_attr = has_attr(recipe.attributes.clone(), "no-quiet")
+        let echo = skip_recipes || cfg.verbosity >= 2u64 || timestamp_fmt is .Some(_) || !((quiet_sigil != recipe.quiet) || (settings.quiet && !no_quiet_attr) || cfg.quiet)
+        if echo {
+            if timestamp_fmt is .Some(fmt) {
+                let ts = timestamp_now(fmt)?
+                stderr_write("[$ts] ")
+                stderr_write(command.clone())
+                stderr_write("\n")
+            } else {
+                stderr_write(echo_colored(cfg.clone(), command.clone()))
+                stderr_write("\n")
+            }
+        }
+        if skip_recipes { continue }
+        let env = build_child_env(jf.clone(), scope.clone(), st.clone())
+        let cwd = match wd { .Some(w) => w.clone(), .None => "".clone() }
+        if cfg.quiet {
+            // still run; quiet only suppresses command echo
+        }
+        let cmd_args: Vec<str> = Vec.new()
+        for a in shell.args.clone() { cmd_args.push(a.clone()) }
+        cmd_args.push(command.clone())
+        if settings.positional_arguments || has_attr(recipe.attributes.clone(), "positional-arguments") {
+            cmd_args.push(recipe.name.clone())
+            for p in positional.clone() { cmd_args.push(p.clone()) }
+        }
+        let res = run_inherit(shell.program.clone(), cmd_args, cwd, env, cfg.quiet)
+        if res.io_error {
+            fail err_runtime("recipe `${recipe.name}` could not be run because just could not find the shell `${shell.program}`: ${res.spawn_error}")
+        }
+        if res.signal != 0i32 {
+            if infallible { continue }
+            fail recipe_signal_error(recipe.name.clone(), line_number, res.signal, print_exit_message(recipe.clone(), settings.clone()))
+        }
+        if !res.ok {
+            if guard_sigil {
+                if res.code == 1i32 { return () }
+                fail err_runtime("guard line in recipe `${recipe.name}` on line $line_number returned reserved exit code ${res.code}")
+            }
+            if !infallible {
+                fail recipe_code_error(recipe.name.clone(), line_number, res.code, print_exit_message(recipe.clone(), settings.clone()))
+            }
+        }
+    }
+    ()
+}
+
+pub fn print_exit_message(recipe: Recipe, settings: Settings) -> bool {
+    if has_attr(recipe.attributes.clone(), "exit-message") { return true }
+    if settings.no_exit_message { return false }
+    !has_attr(recipe.attributes.clone(), "no-exit-message")
+}
+
+pub fn recipe_code_error(recipe: str, line: u64, code: i32, print_message: bool) -> JustError {
+    let e = JustError { kind: .Runtime, message: "", exit_code: code_to_u8(code), print_message, has_context: false }
+    let msg = "recipe `"
+    msg.push(recipe)
+    msg.push("` failed")
+    if line > 0u64 {
+        msg.push(" on line ")
+        msg.push(u64_str(line))
+    }
+    msg.push(" with exit code ")
+    msg.push(i64_str(code.to_i64()))
+    e.message = msg
+    e
+}
+
+pub fn recipe_signal_error(recipe: str, line: u64, sig: i32, print_message: bool) -> JustError {
+    let e = JustError { kind: .Runtime, message: "", exit_code: (128i64 + sig.to_i64()).to_u8(), print_message, has_context: false }
+    let msg = "recipe `"
+    msg.push(recipe)
+    msg.push("` was terminated")
+    if line > 0u64 {
+        msg.push(" on line ")
+        msg.push(u64_str(line))
+    }
+    msg.push(" by signal ")
+    msg.push(i64_str(sig.to_i64()))
+    e.message = msg
+    e
+}
+
+pub fn code_to_u8(code: i32) -> u8 {
+    let c = code.to_i64()
+    if c < 0i64 { return 1u8 }
+    (c & 255i64).to_u8()
+}
+
+pub fn timestamp_for(recipe: Recipe, cfg: Config, jf: Justfile, scope: Scope, st: EvalState) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    match attr_find(recipe.attributes.clone(), "timestamp") {
+        .Some(a) => {
+            if a.positional.len() > 0u64 {
+                return .Some(eval_attr_string(a, 0u64, jf, scope, st)?)
+            }
+            return .Some(cfg.timestamp_format.clone())
+        },
+        .None => if cfg.timestamp { .Some(cfg.timestamp_format.clone()) } else { .None },
+    }
+}
+
+pub fn two_digits_u64(n: u64) -> str {
+    let s = ""
+    if n < 10u64 { s.push("0") }
+    s.push(u64_str(n))
+    s
+}
+
+pub fn format_time_custom(ts: std.time.Timestamp, fmt: str, utc: bool) -> str needs { std.sys.Clock } fails { JustError } {
+    if contains_substr(fmt.clone(), "%#") {
+        fail err_runtime("failed to format time with format string `$fmt`")
+    }
+    let offset = 0i64
+    let dt = if utc {
+        std.time.utc(ts)
+    } else {
+        let off = try { std.sys.Clock.zone_offset(ts)? } catch { std.sys.IoError { .. } => 0i64 }
+        offset = off
+        std.time.at_offset(ts, off)
+    }
+    let out = ""
+    let i = 0u64
+    while i < fmt.len() {
+        let b = fmt.byte(i)
+        if b != 37u8 {
+            out.push_byte(b)
+            i += 1u64
+            continue
+        }
+        if i + 1u64 >= fmt.len() {
+            fail err_runtime("failed to parse time format string `$fmt`: bad or unsupported format string")
+        }
+        i += 1u64
+        let c = fmt.byte(i)
+        if c == 46u8 || (c >= 48u8 && c <= 57u8) {
+            let dot = false
+            if c == 46u8 {
+                dot = true
+                i += 1u64
+            }
+            let digits = 9u64
+            if i < fmt.len() && is_digit(fmt.byte(i)) {
+                let ds = ""
+                while i < fmt.len() && is_digit(fmt.byte(i)) {
+                    ds.push_byte(fmt.byte(i))
+                    i += 1u64
+                }
+                let parsed: Option<u64> = try { .Some(std.text.parse_u64(ds.clone())?) } catch { e => .None }
+                match parsed { .Some(n) => digits = n, .None => () }
+            }
+            if i >= fmt.len() || fmt.byte(i) != 102u8 || digits < 1u64 || digits > 9u64 {
+                fail err_runtime("failed to parse time format string `$fmt`: bad or unsupported format string")
+            }
+            if dot { out.push(".") }
+            let ns = dt.time.nano.to_u64()
+            let mut_ns = u64_str(ns)
+            while mut_ns.len() < 9u64 {
+                let padded = "0"
+                padded.push(mut_ns.clone())
+                mut_ns = padded
+            }
+            out.push(mut_ns[0u64..digits].clone())
+            i += 1u64
+            continue
+        }
+        if c == 90u8 {
+            out.push("UTC")
+            i += 1u64
+            continue
+        }
+        if c == 122u8 {
+            let sign = "+"
+            let a = offset
+            if a < 0i64 { sign = "-"; a = -a }
+            out.push(sign)
+            out.push(two_digits_u64((a / 3600i64).to_u64()))
+            out.push(two_digits_u64(((a % 3600i64) / 60i64).to_u64()))
+            i += 1u64
+            continue
+        }
+        let known = c == 89u8 || c == 121u8 || c == 109u8 || c == 100u8 || c == 101u8 || c == 72u8 || c == 77u8 || c == 83u8 || c == 78u8 || c == 97u8 || c == 65u8 || c == 98u8 || c == 66u8 || c == 70u8 || c == 84u8 || c == 37u8
+        if !known {
+            fail err_runtime("failed to parse time format string `$fmt`: bad or unsupported format string")
+        }
+        let one = "%"
+        one.push_byte(c)
+        out.push(std.time.format_civil(dt, one))
+        i += 1u64
+    }
+    out
+}
+
+pub fn timestamp_now(fmt: str) -> str needs { std.sys.Clock } fails { JustError } {
+    let ts = std.time.Timestamp { ns: std.time.wall_ns() }
+    format_time_custom(ts, fmt, false)?
+}
+
+pub fn run_script_body(
+    jf: Justfile,
+    md: ModuleData,
+    cfg: Config,
+    search: SearchInfo,
+    recipe: Recipe,
+    scope: Scope,
+    positional: Vec<str>,
+    st: EvalState,
+    stack: Vec<str>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let settings = jf.settings.clone()
+    let evaluated_lines: Vec<str> = Vec.new()
+    for line in recipe.body.clone() {
+        evaluated_lines.push(eval_line(line, jf.clone(), scope.clone(), st.clone(), false)?)
+    }
+    let skip_recipes = cfg.dry_run
+    // Determine executor: [script] attr, shebang, or default script interpreter.
+    let script_attr: Option<Attr> = if has_attr(recipe.attributes.clone(), "script") { attr_find(recipe.attributes.clone(), "script") } else { Option.None }
+    let has_shebang = evaluated_lines.len() > 0u64 && startswith(evaluated_lines[0].clone(), "#!")
+    let interpreter: Vec<str> = Vec.new()
+    let is_shebang_exec = script_attr is .None && has_shebang
+    if script_attr is .Some(sa) {
+        if sa.positional.len() > 0u64 {
+            let first = eval_attr_string(sa.clone(), 0u64, jf.clone(), scope.clone(), st.clone())?
+            interpreter.push(first)
+            for ai in 1..sa.positional.len() {
+                interpreter.push(eval_attr_string(sa.clone(), ai, jf.clone(), scope.clone(), st.clone())?)
+            }
+        } else if settings.script_interpreter_evaluated is .Some(it) {
+            for x in it.clone() { interpreter.push(x.clone()) }
+        } else {
+            interpreter.push("sh".clone())
+            interpreter.push("-eu".clone())
+        }
+    } else if !has_shebang {
+        if settings.script_interpreter_evaluated is .Some(it) {
+            for x in it.clone() { interpreter.push(x.clone()) }
+        } else {
+            interpreter.push("sh".clone())
+            interpreter.push("-eu".clone())
+        }
+    }
+    // Build script text aligned with justfile line numbers.
+    let script_text = build_script_text(recipe.clone(), evaluated_lines.clone(), is_shebang_exec)
+    let shebang_args: Vec<str> = Vec.new()
+    let shebang_program = ""
+    if is_shebang_exec {
+        match split_shebang(evaluated_lines[0].clone()) {
+            .Some((interp, arg)) => {
+                shebang_program = interp
+                match arg { .Some(a) => shebang_args.push(a), .None => () }
+            },
+            .None => fail err_runtime("recipe `${recipe.name}` has invalid shebang `${evaluated_lines[0]}`"),
+        }
+    }
+    if !cfg.quiet && (cfg.dry_run || recipe.quiet) {
+        for line in evaluated_lines.clone() {
+            stderr_write(echo_colored(cfg.clone(), line))
+            stderr_write("\n")
+        }
+    }
+    if cfg.dry_run {
+        return ()
+    }
+    let wd = recipe_working_directory(recipe.clone(), jf.clone(), scope.clone(), st.clone(), cfg.clone())?
+    let cwd = match wd { .Some(w) => w.clone(), .None => "".clone() }
+    if cwd.len() > 0u64 && !fs_is_dir(cwd.clone()) {
+        let reason = if fs_exists(cwd.clone()) { "Not a directory".clone() } else { "No such file or directory".clone() }
+        if is_shebang_exec {
+            let sh = if evaluated_lines.len() > 0u64 { evaluated_lines[0].clone() } else { "#!".clone() }
+            fail err_runtime("recipe `${recipe.name}` with shebang `$sh` execution error: could not access working directory `$cwd`: $reason")
+        }
+        fail err_runtime("recipe `${recipe.name}` could not be run: could not access working directory `$cwd`: $reason")
+    }
+    let timestamp_fmt = timestamp_for(recipe.clone(), cfg.clone(), jf.clone(), scope.clone(), st.clone())?
+    if timestamp_fmt is .Some(fmt) {
+        let ts = timestamp_now(fmt)?
+        stderr_write("[")
+        stderr_write(ts)
+        stderr_write("] ")
+        stderr_write(recipe.name.clone())
+        stderr_write("\n")
+    }
+    let cmd_args: Vec<str> = Vec.new()
+    let program = ""
+    if is_shebang_exec {
+        program = shebang_program
+        for a in shebang_args { cmd_args.push(a.clone()) }
+    } else {
+        program = interpreter[0].clone()
+        for i in 1..interpreter.len() { cmd_args.push(interpreter[i].clone()) }
+    }
+    let actual_wd = if cwd.len() > 0u64 { cwd.clone() } else { current_directory()? }
+    let exec_args: Vec<str> = Vec.new()
+    if !is_shebang_exec {
+        for ii in 1..interpreter.len() { exec_args.push(interpreter[ii].clone()) }
+    }
+    let exec_arg: Option<str> = if is_shebang_exec && shebang_args.len() > 0u64 { .Some(shebang_args[0].clone()) } else { .None }
+    let cache_state = cache_prepare(recipe.clone(), jf.clone(), md.clone(), cfg.clone(), search.clone(), scope.clone(), st.clone(), evaluated_lines.clone(), positional.clone(), if is_shebang_exec { "shebang".clone() } else { "command".clone() }, program.clone(), exec_arg, exec_args, actual_wd)?
+    if cache_state.hit { return () }
+    if cfg.verbosity >= 3u64 && !cfg.quiet {
+        stderr_write(script_text.clone())
+        stderr_write("\n")
+    }
+    let extension = match attr_find(recipe.attributes.clone(), "extension") {
+        .Some(ea) => eval_attr_string(ea, 0u64, jf.clone(), scope.clone(), st.clone())?,
+        .None => shell_kind_extension(program.clone()),
+    }
+    let path = temp_script_path_for(cfg.clone(), jf.clone(), search.clone(), recipe.name.clone(), extension)?
+    fs_write_text(path.clone(), script_text)?
+    cmd_args.push(path.clone())
+    if settings.positional_arguments || has_attr(recipe.attributes.clone(), "positional-arguments") {
+        for p in positional.clone() { cmd_args.push(p.clone()) }
+    }
+    let env = build_child_env(jf.clone(), scope.clone(), st.clone())
+    let res = run_inherit(program, cmd_args, cwd, env, cfg.quiet)
+    if res.io_error {
+        fail err_runtime("recipe `${recipe.name}` could not be run: ${res.spawn_error}")
+    }
+    if res.signal != 0i32 {
+        fail recipe_signal_error(recipe.name.clone(), 0u64, res.signal, print_exit_message(recipe.clone(), settings.clone()))
+    }
+    if !res.ok {
+        fail recipe_code_error(recipe.name.clone(), 0u64, res.code, print_exit_message(recipe.clone(), settings.clone()))
+    }
+    cache_finalize(cache_state, recipe.clone())?
+    ()
+}
+
+pub fn build_script_text(recipe: Recipe, lines: Vec<str>, shebang_exec: bool) -> str {
+    let out = ""
+    let n = 0u64
+    let body = recipe.body.clone()
+    let shebangs = 0u64
+    while shebangs < body.len() && line_starts_shebang(body[shebangs].clone()) { shebangs += 1u64 }
+    let i = 0u64
+    if shebang_exec {
+        while i < shebangs && i < lines.len() {
+            out.push(lines[i].clone())
+            out.push("\n")
+            n += 1u64
+            i += 1u64
+        }
+    }
+    while i < body.len() && i < lines.len() {
+        let target = body[i].number
+        while n < target {
+            out.push("\n")
+            n += 1u64
+        }
+        out.push(lines[i].clone())
+        out.push("\n")
+        n += 1u64
+        i += 1u64
+    }
+    out
+}
+
+
+pub fn color_enabled(cfg: Config) -> bool needs { std.sys.Stdio, std.sys.Env } {
+    if cfg.color == "always" { return true }
+    if cfg.color == "never" { return false }
+    match std.sys.Env.var("NO_COLOR") {
+        .Some(_) => return false,
+        .None => (),
+    }
+    std.sys.Stdio.is_tty(2i32)
+}
+
+pub fn command_color_code(name: str) -> str {
+    if name == "black" { return "30" }
+    if name == "red" { return "31" }
+    if name == "green" { return "32" }
+    if name == "yellow" { return "33" }
+    if name == "blue" { return "34" }
+    if name == "purple" || name == "magenta" { return "35" }
+    if name == "cyan" { return "36" }
+    if name == "white" { return "37" }
+    "36".clone()
+}
+
+pub fn echo_colored(cfg: Config, command: str) -> str needs { std.sys.Stdio, std.sys.Env } {
+    if !color_enabled(cfg.clone()) || !cfg.highlight { return command.clone() }
+    let out = "\x1b[1"
+    match cfg.command_color {
+        .Some(c) => { out.push(";"); out.push(command_color_code(c)) },
+        .None => (),
+    }
+    out.push("m")
+    out.push(command.clone())
+    out.push("\x1b[0m")
+    out
+}
+
+
+pub enum WalkResult {
+    Absent { path: Vec<str> },
+    Recipe { module_path: Vec<str>, recipe: Recipe },
+    Unknown,
+}
+
+pub fn walk_target(move root: Justfile, move base_path: Vec<str>, move comps: Vec<str>, depth: u64) -> WalkResult {
+    if depth > 12u64 || comps.len() == 0u64 { return .Unknown }
+    let cur = match sub_jf(root.clone(), base_path.clone()) { .Some(j) => j, .None => return .Unknown }
+    for idx in 0..comps.len() {
+        let comp = comps[idx].clone()
+        let is_last = idx + 1u64 == comps.len()
+        if !is_last {
+            match find_module_decl(cur.clone(), comp.clone()) {
+                .Some(m) => {
+                    match m.loaded.clone() {
+                        .Some(child) => {
+                            let np = base_path.clone()
+                            for k in 0..=idx { np.push(comps[k].clone()) }
+                            // Continue recursively with the remaining components from this child.
+                            let rest: Vec<str> = Vec.new()
+                            for k in idx + 1u64..comps.len() { rest.push(comps[k].clone()) }
+                            return walk_target(root.clone(), move np, move rest, depth + 1u64)
+                        },
+                        .None => {
+                            let full = base_path.clone()
+                            for k in 0..=idx { full.push(comps[k].clone()) }
+                            return .Absent { path: full }
+                        },
+                    }
+                },
+                .None => {
+                    match find_alias_named(cur.clone(), comp.clone()) {
+                        .Some(a) => {
+                            let combined: Vec<str> = Vec.new()
+                            for t in a.target.clone() { combined.push(t.clone()) }
+                            for k in idx + 1u64..comps.len() { combined.push(comps[k].clone()) }
+                            return walk_target(root.clone(), base_path.clone(), move combined, depth + 1u64)
+                        },
+                        .None => return .Unknown,
+                    }
+                },
+            }
+        }
+        // Last component.
+        match find_recipe_named(cur.clone(), comp.clone()) {
+            .Some(r) => return .Recipe { module_path: base_path.clone(), recipe: r },
+            .None => (),
+        }
+        match find_alias_named(cur.clone(), comp.clone()) {
+            .Some(a) => {
+                // Alias target may be a recipe or module path; try recipe resolution.
+                return walk_target(root.clone(), base_path.clone(), a.target.clone(), depth + 1u64)
+            },
+            .None => (),
+        }
+        match find_module_decl(cur.clone(), comp.clone()) {
+            .Some(m) => {
+                match m.loaded {
+                    .Some(_) => return .Unknown,
+                    .None => {
+                        let full = base_path.clone()
+                        full.push(comp)
+                        return .Absent { path: full }
+                    },
+                }
+            },
+            .None => (),
+        }
+        return .Unknown
+    }
+    .Unknown
+}
+
+pub fn dummy_recipe() -> Recipe {
+    Recipe { name: "".clone(), line: 0u64, col: 0u64, quiet: false, private: false, doc: Option.None, params: Vec.new(), deps: Vec.new(), priors: 0u64, body: Vec.new(), shebang: false, attributes: Vec.new(), source_path: "".clone(), source_dir: "".clone(), order: 0u64, file_depth: 0u64 }
+}
+
+pub fn disabled_recipe_modules(root: Justfile, module_path: Vec<str>, recipe: Recipe, visited: Vec<Vec<str>>) -> Vec<str> {
+    disabled_recipe_modules_mut(root, module_path, recipe, mut visited.clone())
+}
+
+pub fn disabled_recipe_modules_mut(root: Justfile, module_path: Vec<str>, recipe: Recipe, mut visited: Vec<Vec<str>>) -> Vec<str> {
+    let key: Vec<str> = Vec.new()
+    for p in module_path.clone() { key.push(p.clone()) }
+    key.push(recipe.name.clone())
+    for v in visited.clone() { if path_eq(v.clone(), key.clone()) { return Vec.new() } }
+    visited.push(key)
+    let out: Vec<str> = Vec.new()
+    for dep in recipe.deps.clone() {
+        match walk_target(root.clone(), module_path.clone(), dep.target.clone(), 0u64) {
+            .Absent { path } => push_unique_str(mut out, join_path_components(path, "::".clone())),
+            .Recipe { module_path: mp2, recipe: r2 } => {
+                let sub = disabled_recipe_modules_mut(root.clone(), mp2, r2, mut visited)
+                for x in sub { push_unique_str(mut out, x) }
+            },
+            .Unknown => (),
+        }
+    }
+    out.sort()
+    out
+}
+
+pub fn disabled_alias_modules(root: Justfile, module_path: Vec<str>, alias: Alias) -> Vec<str> {
+    match walk_target(root.clone(), module_path.clone(), alias.target.clone(), 0u64) {
+        .Absent { path } => {
+            let out: Vec<str> = Vec.new()
+            out.push(join_path_components(path, "::".clone()))
+            out
+        },
+        .Recipe { module_path: mp2, recipe } => disabled_recipe_modules(root.clone(), mp2, recipe, Vec.new()),
+        .Unknown => Vec.new(),
+    }
+}
+
+pub fn push_unique_str(mut v: Vec<str>, s: str) {
+    for x in v.clone() { if x == s { return } }
+    v.push(s.clone())
+}
+
+pub fn absent_modules_message(modules: Vec<str>) -> str {
+    let sorted = modules.clone()
+    sorted.sort()
+    if sorted.len() == 1u64 {
+        return "module `${sorted[0]}`".clone()
+    }
+    "modules ${and_ticked(sorted)}".clone()
+}
+
+pub fn disabled_recipe_error(recipe_name: str, mods: Vec<str>) -> JustError {
+    err_runtime("recipe `$recipe_name` depends on absent ${absent_modules_message(mods)}")
+}
+
+pub fn disabled_alias_error(alias_name: str, mods: Vec<str>) -> JustError {
+    err_runtime("alias `$alias_name` depends on absent ${absent_modules_message(mods)}")
+}
+
+pub fn check_absent_path(root: Justfile, comps: Vec<str>) -> Option<str> {
+    // Walk module components (ignoring a trailing recipe name) and return the first absent module path.
+    let cur_path: Vec<str> = Vec.new()
+    let cur = root.clone()
+    for idx in 0..comps.len() {
+        let c = comps[idx].clone()
+        match find_module_decl(cur.clone(), c.clone()) {
+            .Some(m) => {
+                match m.loaded {
+                    .Some(child) => { cur_path.push(c.clone()); cur = child.clone() },
+                    .None => {
+                        cur_path.push(c.clone())
+                        return .Some(join_path_components(cur_path, "::".clone()))
+                    },
+                }
+            },
+            .None => {
+                match find_alias_named(cur.clone(), c.clone()) {
+                    .Some(a) => {
+                        match resolve_module_path(root.clone(), cur_path.clone(), a.target.clone(), 0u64) {
+                            .Some(np) => { cur_path = np.clone(); cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => return .None } },
+                            .None => return .None,
+                        }
+                    },
+                    .None => return .None,
+                }
+            },
+        }
+    }
+    .None
+}

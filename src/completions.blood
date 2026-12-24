@@ -1,0 +1,26 @@
+/// Embedded shell completion registration scripts.
+namespace just
+
+pub fn completion_script_bash() -> str {
+    "eval \"$$(JUST_COMPLETE=bash just)\"\n"
+}
+
+pub fn completion_script_elvish() -> str {
+    "eval (E:JUST_COMPLETE=elvish just | slurp)\n"
+}
+
+pub fn completion_script_fish() -> str {
+    "JUST_COMPLETE=fish just | source\n"
+}
+
+pub fn completion_script_nushell() -> str {
+    "def \"nu-complete just\" [] {\n    (^just --dump --unstable --dump-format json | from json).recipes | transpose recipe data | flatten | where {|row| $$row.private == false } | select recipe doc parameters | rename value description\n}\n\n# Just: A Command Runner\nexport extern \"just\" [\n    ...recipe: string@\"nu-complete just\", # Recipe(s) to run, may be with argument(s)\n]\n"
+}
+
+pub fn completion_script_powershell() -> str {
+    "$$env:JUST_COMPLETE = \"powershell\"\njust | Out-String | Invoke-Expression\nRemove-Item Env:\\JUST_COMPLETE\n"
+}
+
+pub fn completion_script_zsh() -> str {
+    "#compdef just\nsource <(JUST_COMPLETE=zsh just)\nif [ \"$$funcstack[1]\" = \"_just\" ]; then\n  _clap_dynamic_completer_just \"$$@\"\nfi\n"
+}

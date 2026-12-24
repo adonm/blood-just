@@ -1,0 +1,1235 @@
+/// Built-in just functions.
+namespace just
+
+pub fn count_arity(name: str, found: u64, min: u64, max: u64) -> () fails { JustError } {
+    let ok = if max == 0u64 { found >= min } else { found >= min && found <= max }
+    if ok { return }
+    let msg = "function `$name` called with ${count_args(found)} but takes "
+    if max == 0u64 {
+        msg.push("$min or more")
+    } else if min == max {
+        msg.push("$min")
+    } else if found < min {
+        msg.push("at least $min")
+    } else {
+        msg.push("at most $max")
+    }
+    fail err_runtime(msg)
+}
+
+pub fn require_single(v: Value, fname: str) -> str fails { JustError } {
+    if v.elements.len() != 1u64 {
+        let msg = "list value ${show_value(v)} passed to `${fname}()`\nthe behavior of lists with many built-in functions is undecided\nsee https://github.com/casey/just#lists"
+        fail err_runtime(msg)
+    }
+    v.elements[0].clone()
+}
+
+pub fn arg_str(args: Vec<Value>, i: u64, fname: str) -> str fails { JustError } {
+    require_single(args[i].clone(), fname)?
+}
+
+pub fn bool_value(jf: Justfile, condition: bool) -> Value {
+    if jf.settings.lists {
+        if condition { Value.one("true") } else { Value.empty() }
+    } else {
+        Value.one(if condition { "true" } else { "false" })
+    }
+}
+
+pub struct StyleState {
+    attrs: Vec<str>,
+    fg: Option<str>,
+    bg: Option<str>,
+}
+
+pub fn hex_digit(b: u8) -> Option<u64> {
+    if b >= 48u8 && b <= 57u8 { return .Some((b - 48u8).to_u64()) }
+    if b >= 97u8 && b <= 102u8 { return .Some((b - 97u8 + 10u8).to_u64()) }
+    if b >= 65u8 && b <= 70u8 { return .Some((b - 65u8 + 10u8).to_u64()) }
+    .None
+}
+
+pub fn parse_hex_color(h: str) -> Option<(u64, u64, u64)> {
+    if h.len() == 3u64 {
+        let r = hex_digit(h.byte(0u64))? 
+        let g = hex_digit(h.byte(1u64))?
+        let b = hex_digit(h.byte(2u64))?
+        return .Some((r * 17u64, g * 17u64, b * 17u64))
+    }
+    if h.len() == 6u64 {
+        let r1 = hex_digit(h.byte(0u64))?
+        let r2 = hex_digit(h.byte(1u64))?
+        let g1 = hex_digit(h.byte(2u64))?
+        let g2 = hex_digit(h.byte(3u64))?
+        let b1 = hex_digit(h.byte(4u64))?
+        let b2 = hex_digit(h.byte(5u64))?
+        return .Some((r1 * 16u64 + r2, g1 * 16u64 + g2, b1 * 16u64 + b2))
+    }
+    .None
+}
+
+pub fn apply_style_spec(mut st: StyleState, spec: str, cfg: Config) -> StyleState fails { JustError } {
+    if spec == "command" {
+        let has_bold = false
+        for a in st.attrs.clone() { if a == "1" { has_bold = true } }
+        if !has_bold { st.attrs.push("1".clone()) }
+        match cfg.command_color {
+            .Some(c) => st.fg = .Some(command_color_code(c)),
+            .None => (),
+        }
+        return st.clone()
+    }
+    if spec == "error" {
+        st.attrs.push("1".clone())
+        st.fg = .Some("31".clone())
+        return st.clone()
+    }
+    if spec == "warning" {
+        st.attrs.push("1".clone())
+        st.fg = .Some("33".clone())
+        return st.clone()
+    }
+    if spec == "message" {
+        st.attrs.push("1".clone())
+        return st.clone()
+    }
+    if spec == "bold" { st.attrs.push("1".clone()); return st.clone() }
+    if spec == "dim" { st.attrs.push("2".clone()); return st.clone() }
+    if spec == "italic" { st.attrs.push("3".clone()); return st.clone() }
+    if spec == "underline" { st.attrs.push("4".clone()); return st.clone() }
+    if spec == "blink" { st.attrs.push("5".clone()); return st.clone() }
+    if spec == "reverse" { st.attrs.push("7".clone()); return st.clone() }
+    if spec == "hidden" { st.attrs.push("8".clone()); return st.clone() }
+    if spec == "strikethrough" { st.attrs.push("9".clone()); return st.clone() }
+    let fg_named = ""
+    let bg_named = ""
+    if startswith(spec.clone(), "fg:") { fg_named = spec[3u64..spec.len()].clone() }
+    else if startswith(spec.clone(), "bg:") { bg_named = spec[3u64..spec.len()].clone() }
+    else { fg_named = spec.clone() }
+    let fg_base = if fg_named.len() > 0u64 { fg_named.clone() } else { bg_named.clone() }
+    let is_bg = bg_named.len() > 0u64
+    if fg_base == "black" || fg_base == "red" || fg_base == "green" || fg_base == "yellow" || fg_base == "blue" || fg_base == "magenta" || fg_base == "purple" || fg_base == "cyan" || fg_base == "white" {
+        let base_code = if fg_base == "black" { 30u64 } else if fg_base == "red" { 31u64 } else if fg_base == "green" { 32u64 } else if fg_base == "yellow" { 33u64 } else if fg_base == "blue" { 34u64 } else if fg_base == "magenta" || fg_base == "purple" { 35u64 } else if fg_base == "cyan" { 36u64 } else { 37u64 }
+        let code = u64_str(if is_bg { base_code + 10u64 } else { base_code })
+        if is_bg { st.bg = .Some(code) } else { st.fg = .Some(code) }
+        return st.clone()
+    }
+    // numeric fixed color
+    let all_digits = fg_base.len() > 0u64
+    for i in 0..fg_base.len() { if !is_digit(fg_base.byte(i)) { all_digits = false } }
+    if all_digits {
+        let n: Option<u64> = try { .Some(std.text.parse_u64(fg_base.clone())?) } catch { e => .None }
+        match n {
+            .Some(v) => {
+                let code = if is_bg { "48;5;" } else { "38;5;" }
+                code.push(u64_str(v))
+                if is_bg { st.bg = .Some(code) } else { st.fg = .Some(code) }
+                return st.clone()
+            },
+            .None => (),
+        }
+    }
+    // hex color
+    if startswith(fg_base.clone(), "#") {
+        match parse_hex_color(fg_base[1u64..fg_base.len()].clone()) {
+            .Some(rgb) => {
+                let code = if is_bg { "48;2;" } else { "38;2;" }
+                code.push(u64_str(rgb.0))
+                code.push(";")
+                code.push(u64_str(rgb.1))
+                code.push(";")
+                code.push(u64_str(rgb.2))
+                if is_bg { st.bg = .Some(code) } else { st.fg = .Some(code) }
+                return st.clone()
+            },
+            .None => (),
+        }
+    }
+    fail err_runtime("invalid style: `$spec`")
+}
+
+pub fn style_prefix(st: StyleState) -> str {
+    let out = "\x1b["
+    let first = true
+    for a in st.attrs {
+        if !first { out.push(";") }
+        out.push(a)
+        first = false
+    }
+    match st.bg {
+        .Some(b) => { if !first { out.push(";") }; out.push(b); first = false },
+        .None => (),
+    }
+    match st.fg {
+        .Some(f) => { if !first { out.push(";") }; out.push(f); first = false },
+        .None => (),
+    }
+    out.push("m")
+    out
+}
+
+pub fn call_builtin(
+    name: str,
+    args: Vec<Value>,
+    line: u64,
+    col: u64,
+    jf: Justfile,
+    scope: Scope,
+    st: EvalState,
+) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if endswith(name.clone(), "_dir_native") {
+        let nn = "${name[0u64..name.len() - 11u64]}_directory_native"
+        return call_builtin(nn, args, line, col, jf, scope, st)?
+    }
+    if endswith(name.clone(), "_dir") {
+        let nn = "${name[0u64..name.len() - 4u64]}_directory"
+        return call_builtin(nn, args, line, col, jf, scope, st)?
+    }
+    let n = args.len()
+    if name == "arch" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one("x86_64")
+    }
+    if name == "os" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(env_os())
+    }
+    if name == "os_family" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(if std.os.target_os() == 2u8 { "windows" } else { "unix" })
+    }
+    if name == "num_cpus" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(u64_str(cpu_count()))
+    }
+    if name == "just_pid" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(u64_str(std.sys.Process.pid().to_u64()))
+    }
+    if name == "just_version" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one("1.60.0")
+    }
+    if name == "just_executable" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(st.ex.just_executable.clone())
+    }
+    if name == "justfile" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(st.ex.root_justfile.clone())
+    }
+    if name == "justfile_directory" || name == "invocation_directory" || name == "invocation_directory_native" {
+        count_arity(name, n, 0u64, 0u64)?
+        if name == "invocation_directory_native" {
+            return Value.one(st.ex.invocation_dir.clone())
+        }
+        if name == "justfile_directory" {
+            return Value.one(path_dirname(st.ex.root_justfile.clone()))
+        }
+        return Value.one(st.ex.invocation_dir.clone())
+    }
+    if name == "module_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(st.ex.module_dir.clone())
+    }
+    if name == "source_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(st.ex.source_dir.clone())
+    }
+    if name == "module_file" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(st.ex.module_file.clone())
+    }
+    if name == "source_file" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(st.ex.source_file.clone())
+    }
+    if name == "module_path" {
+        count_arity(name, n, 0u64, 0u64)?
+        return Value.one(join_path_components(st.ex.module_path.clone(), "::"))
+    }
+    if name == "recipe_name" {
+        count_arity(name, n, 0u64, 0u64)?
+        match st.ex.recipe {
+            .Some(r) => return Value.one(r.clone()),
+            .None => fail err_runtime("`recipe_name()` can only be used within a recipe"),
+        }
+    }
+    if name == "is_dependency" {
+        count_arity(name, n, 0u64, 0u64)?
+        return bool_value(jf, st.ex.is_dependency)
+    }
+    if name == "num_jobs" {
+        count_arity(name, n, 0u64, 0u64)?
+        if !jf.settings.lists {
+            fail err_runtime("the `num_jobs()` function requires `set lists`")
+        }
+        match st.cfg.jobs {
+            .Some(j) => return Value.one(u64_str(j.clone())),
+            .None => return Value.empty(),
+        }
+    }
+    // Directory functions.
+    if name == "home_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        match env_nonempty("HOME") {
+            .Some(v) => return Value.one(v),
+            .None => fail err_runtime("home directory not found"),
+        }
+    }
+    if name == "cache_directory" || name == "config_directory" || name == "data_directory" || name == "state_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        let key = if name == "cache_directory" { "XDG_CACHE_HOME" } else if name == "config_directory" { "XDG_CONFIG_HOME" } else if name == "data_directory" { "XDG_DATA_HOME" } else { "XDG_STATE_HOME" }
+        match abs_env(key) {
+            .Some(v) => return Value.one(v),
+            .None => {
+                match env_nonempty("HOME") {
+                    .Some(h) => {
+                        let sub = if name == "cache_directory" { ".cache".clone() } else if name == "config_directory" { ".config".clone() } else if name == "data_directory" { ".local/share".clone() } else { ".local/state".clone() }
+                        return Value.one(path_join(h, sub))
+                    },
+                    .None => fail err_runtime("${name.replace("_directory", "")} directory not found"),
+                }
+            },
+        }
+    }
+    if name == "config_local_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        match abs_env("XDG_CONFIG_HOME") {
+            .Some(v) => return Value.one(v),
+            .None => match env_nonempty("HOME") {
+                .Some(h) => return Value.one(path_join(h, ".config".clone())),
+                .None => fail err_runtime("local config directory not found"),
+            },
+        }
+    }
+    if name == "data_local_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        match abs_env("XDG_DATA_HOME") {
+            .Some(v) => return Value.one(v),
+            .None => match env_nonempty("HOME") {
+                .Some(h) => return Value.one(path_join(h, ".local/share".clone())),
+                .None => fail err_runtime("local data directory not found"),
+            },
+        }
+    }
+    if name == "executable_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        match abs_env("XDG_BIN_HOME") {
+            .Some(v) => return Value.one(v),
+            .None => match env_nonempty("HOME") {
+                .Some(h) => return Value.one(path_join(h, ".local/bin".clone())),
+                .None => fail err_runtime("executable directory not found"),
+            },
+        }
+    }
+    if name == "runtime_directory" {
+        count_arity(name, n, 0u64, 0u64)?
+        match abs_env("XDG_RUNTIME_DIR") {
+            .Some(v) => return Value.one(v),
+            .None => fail err_runtime("runtime directory not found"),
+        }
+    }
+    // Boolean/list helpers.
+    if name == "bool" {
+        count_arity(name, n, 1u64, 1u64)?
+        let v = args[0].clone()
+        let cond = if v.elements.len() == 0u64 { false }
+            else if v.elements.len() == 1u64 {
+                let e = v.elements[0].clone()
+                if e == "" || e == "0" || e == "false" { false }
+                else if e == "1" || e == "true" { true }
+                else { fail err_runtime("`$e` is not a valid boolean string") }
+            } else {
+                fail err_runtime("multi-element lists cannot be converted into booleans")
+            }
+        return bool_value(jf, cond)
+    }
+    if name == "len" {
+        count_arity(name, n, 1u64, 1u64)?
+        let v = args[0].clone()
+        return Value.one(u64_str(v.elements.len()))
+    }
+    if name == "show" {
+        count_arity(name, n, 1u64, 1u64)?
+        if !jf.settings.lists {
+            fail err_runtime("the `show()` function requires `set lists`")
+        }
+        return Value.one(show_value(args[0].clone()))
+    }
+    if name == "join_list" {
+        count_arity(name, n, 1u64, 2u64)?
+        let v = args[0].clone()
+        let sep = if n == 2u64 { arg_str(args.clone(), 1u64, name)? } else { " ".clone() }
+        return Value.one(join_elements(v, sep))
+    }
+    if name == "split" {
+        count_arity(name, n, 1u64, 2u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let out: Vec<str> = Vec.new()
+        if n == 1u64 {
+            for p in std.text.split(s, " ") {
+                if p.len() > 0u64 { out.push(p.clone()) }
+            }
+            // split on any whitespace runs
+            out.clear()
+            let cur = ""
+            let i = 0u64
+            while i < s.len() {
+                let b = s.byte(i)
+                if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+                    if cur.len() > 0u64 { out.push(cur.clone()); cur.clear() }
+                } else { cur.push_byte(b) }
+                i += 1u64
+            }
+            if cur.len() > 0u64 { out.push(cur) }
+            return Value { elements: out }
+        }
+        let sep = arg_str(args.clone(), 1u64, name)?
+        if sep.len() == 0u64 {
+            let i = 0u64
+            while i < s.len() {
+                let b = s.byte(i)
+                let k = 1u64
+                if b >= 240u8 { k = 4u64 } else if b >= 224u8 { k = 3u64 } else if b >= 192u8 { k = 2u64 }
+                let end = i + k
+                let bound = if end > s.len() { s.len() } else { end }
+                out.push(s[i..bound].clone())
+                i = bound
+            }
+            return Value { elements: out }
+        }
+        for p in std.text.split(s, sep) { out.push(p.clone()) }
+        return Value { elements: out }
+    }
+    if name == "join" {
+        count_arity(name, n, 2u64, 0u64)?
+        let base = arg_str(args.clone(), 0u64, name)?
+        let with = arg_str(args.clone(), 1u64, name)?
+        let out = path_join(base, with)
+        let i = 2u64
+        while i < n {
+            let a = arg_str(args.clone(), i, name)?
+            out = path_join(out, a)
+            i += 1u64
+        }
+        return Value.one(out)
+    }
+    if name == "absolute_path" {
+        count_arity(name, n, 1u64, 1u64)?
+        let v = args[0].clone()
+        let out: Vec<str> = Vec.new()
+        for p in v.elements { out.push(path_absolute(p.clone(), st.ex.working_dir.clone())) }
+        return Value { elements: out }
+    }
+    if name == "clean" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        return Value.one(path_normalize(p))
+    }
+    if name == "parent_directory" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        match rust_parent(p.clone()) {
+            .Some(par) => return Value.one(if par.len() == 0u64 { ".".clone() } else { par }),
+            .None => fail err_runtime("could not extract parent directory from `$p`"),
+        }
+    }
+    if name == "file_name" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        if p.len() == 0u64 || p == "/" || endswith(p.clone(), "/") {
+            fail err_runtime("could not extract file name from `$p`")
+        }
+        match rust_file_name(p.clone()) {
+            .Some(f) => return Value.one(f),
+            .None => fail err_runtime("could not extract file name from `$p`"),
+        }
+    }
+    if name == "file_stem" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let base = match rust_file_name(p.clone()) { .Some(b) => b, .None => fail err_runtime("could not extract file stem from `$p`") }
+        let stem = strip_last_extension(base.clone())
+        if stem.len() == 0u64 { fail err_runtime("could not extract file stem from `$p`") }
+        return Value.one(stem)
+    }
+    if name == "extension" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let base = match rust_file_name(p.clone()) { .Some(b) => b, .None => fail err_runtime("could not extract extension from `$p`") }
+        match extension_of(base) {
+            .Some(e) => return Value.one(e),
+            .None => fail err_runtime("could not extract extension from `$p`"),
+        }
+    }
+    if name == "without_extension" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let par = match rust_parent(p.clone()) { .Some(x) => x, .None => fail err_runtime("could not extract parent from `$p`") }
+        let base = match rust_file_name(p.clone()) { .Some(b) => b, .None => fail err_runtime("could not extract file stem from `$p`") }
+        let stem = strip_last_extension(base.clone())
+        if stem.len() == 0u64 { fail err_runtime("could not extract file stem from `$p`") }
+        if par.len() == 0u64 { return Value.one(stem) }
+        return Value.one(path_join(par, stem))
+    }
+    if name == "quote" {
+        count_arity(name, n, 1u64, 1u64)?
+        let v = args[0].clone()
+        let out: Vec<str> = Vec.new()
+        for x in v.elements { out.push(quote_always(x.clone())) }
+        return Value { elements: out }
+    }
+    if name == "path_exists" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let ok = p.len() > 0u64 && fs_exists(path_join(st.ex.working_dir.clone(), p))
+        return bool_value(jf, ok)
+    }
+    if name == "canonicalize" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let full = path_join(st.ex.working_dir.clone(), p.clone())
+        if !fs_exists(full.clone()) {
+            fail err_runtime("I/O error canonicalizing `$p`: No such file or directory")
+        }
+        let resolved = try { std.sys.Fs.resolve(full.clone())? } catch {
+            std.sys.IoError { kind, .. } => fail err_runtime("I/O error canonicalizing `$p`: $kind"),
+        }
+        return Value.one(resolved)
+    }
+    if name == "read" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let full = path_join(st.ex.working_dir.clone(), p.clone())
+        let text = try {
+            std.sys.Fs.read_text(full.clone())?
+        } catch {
+            std.sys.IoError { kind, .. } => fail err_runtime("I/O error reading `$p`: $kind"),
+            std.Malformed { .. } => fail err_runtime("I/O error reading `$p`: stream did not contain valid UTF-8"),
+        }
+        return Value.one(text)
+    }
+    if name == "which" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        if p.len() > 0u64 && contains_byte(p.clone(), 47u8) {
+            let cand = if p.byte(0u64) == 47u8 { p.clone() } else { path_join(st.ex.working_dir.clone(), p.clone()) }
+            let clean = path_normalize(cand)
+            match std.sys.which(clean.clone(), .BinaryOnly) {
+                .Some(_) => return Value.one(clean),
+                .None => return Value.empty(),
+            }
+        }
+        match std.sys.which(p, .BinaryOnly) {
+            .Some(found) => return Value.one(found),
+            .None => return Value.empty(),
+        }
+    }
+    if name == "require" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        match std.sys.which(p.clone(), .BinaryOnly) {
+            .Some(found) => return Value.one(found),
+            .None => fail err_runtime("could not find executable `$p`"),
+        }
+    }
+    if name == "env_var" {
+        count_arity(name, n, 1u64, 1u64)?
+        return lookup_env(args[0].clone(), .None, jf, st)?
+    }
+    if name == "env_var_or_default" {
+        count_arity(name, n, 2u64, 2u64)?
+        return lookup_env(args[0].clone(), .Some(args[1].clone()), jf, st)?
+    }
+    if name == "env" {
+        count_arity(name, n, 1u64, 2u64)?
+        if n == 2u64 {
+            return lookup_env(args[0].clone(), .Some(args[1].clone()), jf, st)?
+        }
+        return lookup_env(args[0].clone(), .None, jf, st)?
+    }
+    if name == "error" {
+        count_arity(name, n, 1u64, 1u64)?
+        let m = arg_str(args.clone(), 0u64, name)?
+        fail err_runtime(m)
+    }
+    if name == "append" || name == "prepend" {
+        count_arity(name, n, 2u64, 2u64)?
+        let affix = arg_str(args.clone(), 0u64, name)?
+        let v = args[1].clone()
+        let out: Vec<str> = Vec.new()
+        if jf.settings.lists {
+            for e in v.elements {
+                if name == "append" { out.push("${e}${affix}") } else { out.push("${affix}${e}") }
+            }
+            return Value { elements: out }
+        }
+        let s = v.join()
+        let cur = ""
+        let i = 0u64
+        while i < s.len() {
+            let b = s.byte(i)
+            if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+                if cur.len() > 0u64 {
+                    if name == "append" { out.push("${cur}${affix}") } else { out.push("${affix}${cur}") }
+                    cur.clear()
+                }
+            } else { cur.push_byte(b) }
+            i += 1u64
+        }
+        if cur.len() > 0u64 {
+            if name == "append" { out.push("${cur}${affix}") } else { out.push("${affix}${cur}") }
+        }
+        return Value.one(join_elements(Value { elements: out }, " ".clone()))
+    }
+    if name == "replace" {
+        count_arity(name, n, 3u64, 3u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let from = arg_str(args.clone(), 1u64, name)?
+        let to = arg_str(args.clone(), 2u64, name)?
+        return Value.one(replace_all(s, from, to))
+    }
+    if name == "replace_regex" {
+        count_arity(name, n, 3u64, 3u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let from = arg_str(args.clone(), 1u64, name)?
+        let to = arg_str(args.clone(), 2u64, name)?
+        return Value.one(regex_replace_all(from, s, to, jf.clone(), line, col)?)
+    }
+    if name == "choose" {
+        count_arity(name, n, 2u64, 2u64)?
+        let count_s = arg_str(args.clone(), 0u64, name)?
+        let alphabet = arg_str(args.clone(), 1u64, name)?
+        return Value.one(choose_string(count_s, alphabet, line, col)?)
+    }
+    if name == "trim" {
+        count_arity(name, n, 1u64, 1u64)?
+        return Value.one(trim(arg_str(args.clone(), 0u64, name)?))
+    }
+    if name == "trim_start" {
+        count_arity(name, n, 1u64, 1u64)?
+        return Value.one(std.text.trim_start(arg_str(args.clone(), 0u64, name)?))
+    }
+    if name == "trim_end" {
+        count_arity(name, n, 1u64, 1u64)?
+        return Value.one(std.text.trim_end(arg_str(args.clone(), 0u64, name)?))
+    }
+    if name == "trim_start_match" {
+        count_arity(name, n, 2u64, 2u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let pat = arg_str(args.clone(), 1u64, name)?
+        if startswith(s.clone(), pat.clone()) { return Value.one(s[pat.len()..s.len()].clone()) }
+        return Value.one(s)
+    }
+    if name == "trim_start_matches" {
+        count_arity(name, n, 2u64, 2u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let pat = arg_str(args.clone(), 1u64, name)?
+        let mut_s = s.clone()
+        while pat.len() > 0u64 && startswith(mut_s.clone(), pat.clone()) {
+            mut_s = mut_s[pat.len()..mut_s.len()].clone()
+        }
+        return Value.one(mut_s)
+    }
+    if name == "trim_end_match" {
+        count_arity(name, n, 2u64, 2u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let pat = arg_str(args.clone(), 1u64, name)?
+        if pat.len() > 0u64 && endswith(s.clone(), pat.clone()) { return Value.one(s[0u64..s.len() - pat.len()].clone()) }
+        return Value.one(s)
+    }
+    if name == "trim_end_matches" {
+        count_arity(name, n, 2u64, 2u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let pat = arg_str(args.clone(), 1u64, name)?
+        let mut_s = s.clone()
+        while pat.len() > 0u64 && endswith(mut_s.clone(), pat.clone()) {
+            mut_s = mut_s[0u64..mut_s.len() - pat.len()].clone()
+        }
+        return Value.one(mut_s)
+    }
+    if name == "lowercase" {
+        count_arity(name, n, 1u64, 1u64)?
+        return Value.one(ascii_lower(arg_str(args.clone(), 0u64, name)?))
+    }
+    if name == "uppercase" {
+        count_arity(name, n, 1u64, 1u64)?
+        return Value.one(ascii_upper(arg_str(args.clone(), 0u64, name)?))
+    }
+    if name == "capitalize" {
+        count_arity(name, n, 1u64, 1u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let low = ascii_lower(s.clone())
+        if low.len() == 0u64 { return Value.one(low) }
+        let first = ascii_upper(low[0u64..1u64].clone())
+        let out = first
+        if low.len() > 1u64 { out.push(low[1u64..low.len()].clone()) }
+        return Value.one(out)
+    }
+    if name == "snakecase" || name == "kebabcase" || name == "shoutysnakecase" || name == "shoutykebabcase" || name == "lowercamelcase" || name == "uppercamelcase" || name == "titlecase" {
+        count_arity(name, n, 1u64, 1u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        return Value.one(convert_case(s, name))
+    }
+    if name == "sha256" {
+        count_arity(name, n, 1u64, 1u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let digest = std.crypto.sha256(std.bytes.of_str(s))
+        return Value.one(std.enc.hex_str(digest))
+    }
+    if name == "sha256_file" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let full = path_join(st.ex.working_dir.clone(), p.clone())
+        let bytes = try { std.sys.Fs.read(full.clone())? } catch {
+            std.sys.IoError { kind, .. } => fail err_runtime("failed to open `$p`: $kind"),
+        }
+        let digest = std.crypto.sha256(bytes)
+        return Value.one(std.enc.hex_str(digest))
+    }
+    if name == "blake3" {
+        count_arity(name, n, 1u64, 1u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        let digest = std.hash.blake3(std.bytes.of_str(s))
+        return Value.one(std.enc.hex_str(digest))
+    }
+    if name == "blake3_file" {
+        count_arity(name, n, 1u64, 1u64)?
+        let p = arg_str(args.clone(), 0u64, name)?
+        let full = path_join(st.ex.working_dir.clone(), p.clone())
+        let bytes = try { std.sys.Fs.read(full.clone())? } catch {
+            std.sys.IoError { kind, .. } => fail err_runtime("failed to hash `$p`: $kind"),
+        }
+        let digest = std.hash.blake3(bytes)
+        return Value.one(std.enc.hex_str(digest))
+    }
+    if name == "encode_uri_component" {
+        count_arity(name, n, 1u64, 1u64)?
+        let s = arg_str(args.clone(), 0u64, name)?
+        return Value.one(uri_encode(s))
+    }
+    if name == "shell" {
+        count_arity(name, n, 1u64, 0u64)?
+        if st.cfg.dry_run && jf.settings.dry_run != "recipes" {
+            let out = "shell("
+            let i = 0u64
+            while i < n {
+                if i > 0u64 { out.push(", ") }
+                let v = args[i].clone()
+                if v.elements.len() == 1u64 { out.push(show_element(v.elements[0].clone())) }
+                else { out.push(show_value(v)) }
+                i += 1u64
+            }
+            out.push(")")
+            return Value.one(out)
+        }
+        let command = arg_str(args.clone(), 0u64, name)?
+        let shell = resolve_shell(jf, st.cfg.clone())
+        let env = build_child_env(jf, scope, st.clone())
+        let rest: Vec<str> = Vec.new()
+        let i = 1u64
+        while i < n {
+            rest.push(arg_str(args.clone(), i, name)?)
+            i += 1u64
+        }
+        let cmd_args: Vec<str> = Vec.new()
+        for a in shell.args.clone() { cmd_args.push(a.clone()) }
+        cmd_args.push(command.clone())
+        if shell_takes_name(shell.program.clone()) { cmd_args.push(command.clone()) }
+        for a in rest { cmd_args.push(a.clone()) }
+        let prog = shell.program.clone()
+        let res = run_capture(shell.program, cmd_args, st.ex.working_dir.clone(), env, st.cfg.quiet)
+        if res.io_error { fail err_runtime("shell command failed: could not execute `$prog`: ${res.spawn_error}") }
+        if res.signal != 0i32 { fail err_runtime("shell was terminated by signal ${res.signal}") }
+        if !res.ok { fail err_runtime("shell command failed: process exited with status code ${res.code}") }
+        return Value.one(strip_one_newline(res.stdout))
+    }
+    if name == "datetime" || name == "datetime_utc" {
+        count_arity(name, n, 1u64, 1u64)?
+        let fmt = arg_str(args.clone(), 0u64, name)?
+        let ts = std.time.Timestamp { ns: std.time.wall_ns() }
+        return Value.one(format_time_custom(ts, fmt, name == "datetime_utc")?)
+    }
+    if name == "uuid" {
+        count_arity(name, n, 0u64, 0u64)?
+        let seed = std.time.wall_ns().to_u64() ^ std.sys.Process.pid().to_u64() ^ (line << 16u64) ^ (col << 4u64)
+        return Value.one(uuid_from_seed(seed))
+    }
+    if name == "semver_matches" {
+        count_arity(name, n, 2u64, 2u64)?
+        let v = arg_str(args.clone(), 0u64, name)?
+        let req = arg_str(args.clone(), 1u64, name)?
+        return bool_value(jf, semver_matches_simple(v, req))
+    }
+    if name == "style" {
+        count_arity(name, n, 1u64, 2u64)?
+        let specs_val = args[0].clone()
+        let has_text = n == 2u64
+        let text = if has_text { arg_str(args.clone(), 1u64, name)? } else { "".clone() }
+        let cfg = st.cfg.clone()
+        let stream_present = false
+        let stream_stdout = true
+        let style_state = StyleState { attrs: Vec.new(), fg: Option.None, bg: Option.None }
+        for sp in specs_val.elements.clone() {
+            if sp == "stdout" { stream_present = true; stream_stdout = true }
+            else if sp == "stderr" { stream_present = true; stream_stdout = false }
+            else { style_state = apply_style_spec(mut style_state, sp, cfg.clone())? }
+        }
+        let active = true
+        if stream_present {
+            if cfg.color == "always" { active = true }
+            else if cfg.color == "never" { active = false }
+            else {
+                if std.sys.Env.var("NO_COLOR") is .Some(_) { active = false }
+                else if stream_stdout { active = std.sys.Stdio.is_tty(1i32) }
+                else { active = std.sys.Stdio.is_tty(2i32) }
+            }
+        }
+        let prefix = style_prefix(style_state)
+        if !active {
+            if has_text { return Value.one(text) }
+            return Value.one("")
+        }
+        if has_text {
+            let out = prefix.clone()
+            out.push(text)
+            out.push("\x1b[0m")
+            return Value.one(out)
+        }
+        return Value.one(prefix)
+    }
+    fail err_runtime("function `$name` not defined")
+}
+
+pub fn env_os() -> str {
+    let t = std.os.target_os()
+    if t == 2u8 { return "windows" }
+    if t == 1u8 { return "macos" }
+    "linux".clone()
+}
+
+pub fn shell_takes_name(program: str) -> bool {
+    let b = path_basename(program.clone())
+    b == "sh" || b == "bash" || b == "zsh" || b == "dash" || b == "ksh" || b == "ash"
+}
+
+pub fn ascii_upper(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 97u8 && b <= 122u8 { out.push_byte(b - 32u8) } else { out.push_byte(b) }
+    }
+    out
+}
+
+pub fn show_value(v: Value) -> str {
+    if v.elements.len() == 1u64 {
+        return show_element(v.elements[0].clone())
+    }
+    let out = "["
+    let i = 0u64
+    for e in v.elements {
+        if i > 0u64 { out.push(", ") }
+        out.push(show_element(e))
+        i += 1u64
+    }
+    out.push("]")
+    out
+}
+
+pub fn show_element(s: str) -> str {
+    let out = "\""
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 9u8 { out.push("\\t") }
+        else if b == 10u8 { out.push("\\n") }
+        else if b == 13u8 { out.push("\\r") }
+        else if b == 34u8 { out.push("\\\"") }
+        else if b == 92u8 { out.push("\\\\") }
+        else { out.push_byte(b) }
+        i += 1u64
+    }
+    out.push("\"")
+    out
+}
+
+pub fn lookup_env(keys: Value, default: Option<Value>, jf: Justfile, st: EvalState) -> Value fails { JustError } {
+    if keys.elements.len() == 0u64 && default is .None {
+        fail err_runtime("empty environment variable list with no default")
+    }
+    for key in keys.elements.clone() {
+        for pair in st.ex.dotenv.clone() {
+            if pair.0 == key { return Value.one(pair.1.clone()) }
+        }
+        match env_value(st.ex.env_vars.clone(), key.clone()) {
+            .Some(v) => return Value.one(v),
+            .None => (),
+        }
+    }
+    match default.clone() {
+        .Some(d) => return d.clone(),
+        .None => (),
+    }
+    if keys.elements.len() == 0u64 {
+        fail err_runtime("empty environment variable list with no default")
+    }
+    if keys.elements.len() == 1u64 {
+        fail err_runtime("environment variable `${keys.elements[0]}` not present")
+    }
+    fail err_runtime("environment variables ${and_ticked(keys.elements.clone())} not present")
+}
+
+pub fn join_path_components(parts: Vec<str>, sep: str) -> str {
+    let out = ""
+    let i = 0u64
+    for p in parts {
+        if i > 0u64 { out.push(sep.clone()) }
+        out.push(p)
+        i += 1u64
+    }
+    out
+}
+
+pub fn join_elements(v: Value, sep: str) -> str {
+    let out = ""
+    let i = 0u64
+    for e in v.elements {
+        if i > 0u64 { out.push(sep.clone()) }
+        out.push(e)
+        i += 1u64
+    }
+    out
+}
+
+pub fn is_word_byte(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b >= 128u8
+}
+
+pub fn is_lower_byte(b: u8) -> bool { b >= 97u8 && b <= 122u8 }
+pub fn is_upper_byte(b: u8) -> bool { b >= 65u8 && b <= 90u8 }
+
+pub fn case_words(s: str) -> Vec<str> {
+    let words: Vec<str> = Vec.new()
+    let cur = ""
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if !is_word_byte(b) {
+            if cur.len() > 0u64 { words.push(cur.clone()); cur.clear() }
+            i += 1u64
+            continue
+        }
+        if cur.len() > 0u64 {
+            let prev = cur.byte(cur.len() - 1u64)
+            if (is_lower_byte(prev) || (prev >= 48u8 && prev <= 57u8)) && is_upper_byte(b) {
+                words.push(cur.clone())
+                cur.clear()
+            } else if is_upper_byte(prev) && is_upper_byte(b) && i + 1u64 < s.len() && is_lower_byte(s.byte(i + 1u64)) {
+                words.push(cur.clone())
+                cur.clear()
+            }
+        }
+        // lowercase ASCII for word storage
+        let lb = if is_upper_byte(b) { b + 32u8 } else { b }
+        cur.push_byte(lb)
+        i += 1u64
+    }
+    if cur.len() > 0u64 { words.push(cur) }
+    words
+}
+
+pub fn capitalize_word(w: str) -> str {
+    if w.len() == 0u64 { return w.clone() }
+    let out = ascii_upper(w[0u64..1u64].clone())
+    if w.len() > 1u64 { out.push(w[1u64..w.len()].clone()) }
+    out
+}
+
+pub fn convert_case(s: str, kind: str) -> str {
+    let words = case_words(s)
+    let out = ""
+    let i = 0u64
+    for w in words.clone() {
+        if kind == "snakecase" || kind == "shoutysnakecase" || kind == "kebabcase" || kind == "shoutykebabcase" {
+            let sep = if kind == "snakecase" || kind == "shoutysnakecase" { "_" } else { "-" }
+            if i > 0u64 { out.push(sep) }
+            if kind == "shoutysnakecase" || kind == "shoutykebabcase" { out.push(ascii_upper(w.clone())) }
+            else { out.push(w.clone()) }
+        } else if kind == "lowercamelcase" {
+            if i == 0u64 { out.push(w.clone()) } else { out.push(capitalize_word(w.clone())) }
+        } else if kind == "uppercamelcase" {
+            out.push(capitalize_word(w.clone()))
+        } else {
+            if i > 0u64 { out.push(" ") }
+            out.push(capitalize_word(w.clone()))
+        }
+        i += 1u64
+    }
+    let _ = words
+    out
+}
+
+pub fn uri_encode(s: str) -> str {
+    let out = ""
+    let hex = "0123456789ABCDEF"
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        let unreserved = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8 || b == 46u8 || b == 33u8 || b == 126u8 || b == 42u8 || b == 39u8 || b == 40u8 || b == 41u8
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push("%")
+            out.push_byte(hex.byte((b >> 4u8).to_u64()))
+            out.push_byte(hex.byte((b & 15u8).to_u64()))
+        }
+        i += 1u64
+    }
+    out
+}
+
+pub fn uuid_from_seed(seed: u64) -> str {
+    let out = ""
+    let x = seed ^ 0x9e3779b97f4a7c15u64
+    for i in 0..32u64 {
+        let shift = (i % 16u64) * 4u64
+        let nib = ((x >> shift) & 15u64).to_u8()
+        let ch = if nib < 10u8 { 48u8 + nib } else { 97u8 + nib - 10u8 }
+        if i == 8u64 || i == 12u64 || i == 16u64 || i == 20u64 { out.push("-") }
+        if i == 12u64 { out.push("4") }
+        else if i == 16u64 {
+            let v = nib
+            let h = if v < 8u8 { v + 8u8 } else { v }
+            let c = if h < 10u8 { 48u8 + h } else { 97u8 + h - 10u8 }
+            out.push_byte(c)
+        } else { out.push_byte(ch) }
+    }
+    out
+}
+
+pub fn parse_semver(s: str) -> Option<Vec<u64>> {
+    let core = if contains_byte(s.clone(), 43u8) { s[0u64..str_index_of(s.clone(), "+") ?? s.len()].clone() } else { s.clone() }
+    let core2 = if contains_byte(core.clone(), 45u8) { core[0u64..str_index_of(core.clone(), "-") ?? core.len()].clone() } else { core }
+    let parts = std.text.split(core2, ".")
+    if parts.len() < 1u64 || parts.len() > 3u64 { return .None }
+    let out: Vec<u64> = Vec.new()
+    for p in parts {
+        let parsed: Option<u64> = try { .Some(std.text.parse_u64(p.clone())?) } catch { e => .None }
+        match parsed {
+            .Some(v) => out.push(v),
+            .None => return .None,
+        }
+    }
+    while out.len() < 3u64 { out.push(0u64) }
+    .Some(out)
+}
+
+pub fn semver_matches_simple(version: str, req: str) -> bool {
+    let v = match parse_semver(version) { .Some(x) => x, .None => return false }
+    let parts = std.text.split(trim(req.clone()), ",")
+    for part in parts {
+        let r = trim(part.clone())
+        if r.len() == 0u64 { continue }
+        if r == "*" { continue }
+        if startswith(r.clone(), "^") {
+            let base = match parse_semver(trim(r[1u64..r.len()].clone())) { .Some(x) => x, .None => return false }
+            if v[0] != base[0] { return false }
+            if v[1] < base[1] { return false }
+            if v[1] == base[1] && v[2] < base[2] { return false }
+            continue
+        }
+        let op = if startswith(r.clone(), ">=") { ">=" }
+            else if startswith(r.clone(), "<=") { "<=" }
+            else if startswith(r.clone(), ">") { ">" }
+            else if startswith(r.clone(), "<") { "<" }
+            else if startswith(r.clone(), "~") { "~" }
+            else { "=" }
+        let num = if op == "=" { r.clone() }
+            else if op == "~" { trim(r[1u64..r.len()].clone()) }
+            else { trim(r[op.len()..r.len()].clone()) }
+        let b = match parse_semver(num) { .Some(x) => x, .None => return false }
+        let cmp = if v[0] != b[0] { if v[0] < b[0] { -1i64 } else { 1i64 } }
+            else if v[1] != b[1] { if v[1] < b[1] { -1i64 } else { 1i64 } }
+            else if v[2] != b[2] { if v[2] < b[2] { -1i64 } else { 1i64 } }
+            else { 0i64 }
+        if op == "=" && !(op == "~" || cmp == 0i64) { return false }
+        if op == "=" && cmp != 0i64 { return false }
+        if op == "~" && !(cmp == 0i64 || (v[0] == b[0] && v[1] == b[1] && cmp > 0i64)) { return false }
+        if op == ">=" && cmp < 0i64 { return false }
+        if op == "<=" && cmp > 0i64 { return false }
+        if op == ">" && cmp <= 0i64 { return false }
+        if op == "<" && cmp >= 0i64 { return false }
+    }
+    true
+}
+
+
+pub fn cpu_count() -> u64 needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text("/proc/cpuinfo")? } catch { e => return 1u64 }
+    let count = 0u64
+    for line in std.text.split(text, "\n") {
+        if startswith(line.clone(), "processor") { count += 1u64 }
+    }
+    if count == 0u64 { 1u64 } else { count }
+}
+
+pub fn semver_placeholder() -> u64 { 0u64 }
+
+
+pub fn rust_parent(path: str) -> Option<str> {
+    if path.len() == 0u64 { return .None }
+    // Strip trailing slashes (except when path is all slashes).
+    let end = path.len()
+    let e = end
+    while e > 1u64 && path.byte(e - 1u64) == 47u8 { e -= 1u64 }
+    if e == 1u64 && path.byte(0u64) == 47u8 { return .None }
+    let i = e
+    while i > 0u64 {
+        let idx = i - 1u64
+        if path.byte(idx) == 47u8 {
+            if idx == 0u64 { return .Some("/".clone()) }
+            return .Some(path[0u64..idx].clone())
+        }
+        i = idx
+    }
+    // Bare filename: Rust parent is "".
+    .Some("".clone())
+}
+
+pub fn rust_file_name(path: str) -> Option<str> {
+    if path.len() == 0u64 { return .None }
+    if path == "/" { return .None }
+    let e = path.len()
+    while e > 1u64 && path.byte(e - 1u64) == 47u8 { e -= 1u64 }
+    if e == 1u64 && path.byte(0u64) == 47u8 { return .None }
+    let base = path_basename(path[0u64..e].clone())
+    if base.len() == 0u64 || base == "." || base == ".." { return .None }
+    .Some(base)
+}
+
+pub fn strip_last_extension(base: str) -> str {
+    let i = base.len()
+    while i > 1u64 {
+        let idx = i - 1u64
+        if base.byte(idx) == 46u8 {
+            return base[0u64..idx].clone()
+        }
+        i = idx
+    }
+    base.clone()
+}
+
+pub fn extension_of(base: str) -> Option<str> {
+    let i = base.len()
+    while i > 1u64 {
+        let idx = i - 1u64
+        if base.byte(idx) == 46u8 {
+            let e = base[idx + 1u64..base.len()].clone()
+            if e.len() == 0u64 { return .None }
+            return .Some(e)
+        }
+        i = idx
+    }
+    .None
+}
+
+pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str needs { std.sys.Clock, std.sys.Process } fails { JustError } {
+    if alphabet.len() == 0u64 { fail err_runtime("empty alphabet") }
+    // Validate unique characters.
+    let chars: Vec<str> = Vec.new()
+    let i = 0u64
+    while i < alphabet.len() {
+        let b = alphabet.byte(i)
+        let k = 1u64
+        if b >= 240u8 { k = 4u64 } else if b >= 224u8 { k = 3u64 } else if b >= 192u8 { k = 2u64 }
+        let end = i + k
+        let bound = if end > alphabet.len() { alphabet.len() } else { end }
+        let ch = alphabet[i..bound].clone()
+        for c in chars.clone() { if c == ch { fail err_runtime("alphabet contains repeated character `$ch`") } }
+        chars.push(ch)
+        i = bound
+    }
+    let count: Option<u64> = try { .Some(std.text.parse_u64(count_s.clone())?) } catch { e => .None }
+    let n = match count {
+        .Some(x) => x,
+        .None => fail err_runtime("failed to parse `$count_s` as positive integer: invalid digit found in string"),
+    }
+    let seed = std.time.wall_ns().to_u64() ^ std.sys.Process.pid().to_u64() ^ (line << 8u64) ^ col
+    let out = ""
+    let x = seed ^ 0x9e3779b97f4a7c15u64
+    let ri = 0u64
+    while ri < n {
+        let idx = (x >> ((ri % 16u64) * 4u64)) % chars.len()
+        out.push(chars[idx].clone())
+        ri += 1u64
+    }
+    out
+}
+
+pub fn regex_compile(pattern: str, jf: Justfile, line: u64, col: u64, underline_len: u64) -> regex.Matcher fails { JustError } {
+    let result: Result<regex.Matcher, regex.Refused> = try {
+        .Ok(regex.Matcher.compile(pattern.clone(), regex.CompileOptions {})?)
+    } catch {
+        r => .Err(r),
+    }
+    match result {
+        .Ok(m) => m,
+        .Err(r) => {
+            let msg = regex_error_message(pattern.clone(), r)
+            let lt = source_line(jf.text.clone(), line + 1u64)
+            fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, underline_len, lt)
+        },
+    }
+}
+
+pub fn regex_error_message(pattern: str, r: regex.Refused) -> str {
+    let pos = r.from
+    let why = r.why.clone()
+    if startswith(why.clone(), "a repetition bound") {
+        why = "repetition operator missing expression".clone()
+    }
+    if endswith(pattern.clone(), "\\") {
+        pos = pattern.len() - 1u64
+        why = "incomplete escape sequence, reached end of pattern prematurely".clone()
+    }
+    let pad = ""
+    let i = 0u64
+    while i < pos { pad.push(" "); i += 1u64 }
+    let msg = "regex parse error:\n    ${pattern}\n    ${pad}^\nerror: ${why}"
+    msg
+}
+
+pub fn regex_replace_all(pattern: str, s: str, repl: str, jf: Justfile, line: u64, col: u64) -> str fails { JustError } {
+    let m = regex_compile(pattern, jf, line, col, 13u64)?
+    let spans = regex.find_all(m, s.clone()).view_of()
+    let out = ""
+    let pos = 0u64
+    for sp in spans {
+        if sp.lo > pos { out.push(s[pos..sp.lo].clone()) }
+        out.push(repl.clone())
+        pos = sp.hi
+    }
+    if pos < s.len() { out.push(s[pos..s.len()].clone()) }
+    out
+}
+
+
+pub fn quote_always(s: str) -> str {
+    let out = "'"
+    for i in 0..s.len() {
+        if s.byte(i) == 39u8 { out.push("'\\''") } else { out.push(s[i..i + 1u64].clone()) }
+    }
+    out.push("'")
+    out
+}
+
+
+pub fn shell_kind_extension(program: str) -> str {
+    let b = ascii_lower(path_basename(program.clone()))
+    if b == "powershell" || b == "powershell.exe" || b == "pwsh" || b == "pwsh.exe" { return ".ps1" }
+    if b == "cmd" || b == "cmd.exe" { return ".bat" }
+    "".clone()
+}

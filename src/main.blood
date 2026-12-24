@@ -1,0 +1,891 @@
+/// Entry point and top-level dispatch for `blood-just`.
+namespace just
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        std.sys.Process.ignore_sigpipe()
+        let args = std.os.args()
+        match std.sys.Env.var("JUST_COMPLETE") {
+            .Some(shell) => {
+                complete_run(shell.clone(), args.clone())
+                return 0u8
+            },
+            .None => (),
+        }
+        let parsed: Result<Config, JustError> = try {
+            .Ok(parse_cli(args)?)
+        } catch {
+            e => .Err(e),
+        }
+        let cfg = match parsed {
+            .Ok(c) => c,
+            .Err(e) => {
+                write_error(e, false)
+                return 2u8
+            },
+        }
+        let code = try {
+            let c2 = cfg.clone()
+            execute(move c2)?
+            0u8
+        } catch {
+            e => {
+                if e.help_text.len() > 0u64 {
+                    write_stdout(e.help_text.clone())
+                    return 0u8
+                }
+                if !cfg.quiet && e.print_message {
+                    let use_color = cfg.color == "always" || (cfg.color != "never" && std.sys.Env.var("NO_COLOR") is .None && std.sys.Stdio.is_tty(2i32))
+                    write_error(e, use_color)
+                }
+                e.exit_code
+            },
+        }
+        code
+    }
+}
+
+pub fn execute(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if cfg.subcommand == "version" {
+        write_stdout("just 1.60.0\n")
+        return
+    }
+    if cfg.subcommand == "help" {
+        write_stdout(help_text())
+        return
+    }
+    if cfg.subcommand == "request" {
+        handle_request(cfg)?
+        return
+    }
+    if cfg.subcommand == "completions" {
+        let shell = if cfg.subcommand_args.len() > 0u64 { cfg.subcommand_args[0].clone() } else { "".clone() }
+        if shell == "bash" { write_stdout(completion_script_bash()) }
+        else if shell == "elvish" { write_stdout(completion_script_elvish()) }
+        else if shell == "fish" { write_stdout(completion_script_fish()) }
+        else if shell == "nushell" { write_stdout(completion_script_nushell()) }
+        else if shell == "powershell" { write_stdout(completion_script_powershell()) }
+        else if shell == "zsh" { write_stdout(completion_script_zsh()) }
+        else { fail err_runtime("invalid value '$shell' for '--completions <SHELL>'") }
+        return
+    }
+    if cfg.subcommand == "init" {
+        if cfg.justfile is .Some(j) && j == "-" {
+            fail err_runtime("cannot use justfile from standard input with `--init`")
+        }
+        // Positional arguments name the search directory for init.
+        if cfg.positional.len() > 0u64 && cfg.search_directory is .None {
+            cfg.search_directory = .Some(cfg.positional[0].clone())
+        }
+        init_justfile(cfg)?
+        return
+    }
+    if cfg.subcommand == "changelog" {
+        write_stdout(changelog_text())
+        return
+    }
+    if cfg.subcommand == "man" {
+        write_stdout(man_page_text())
+        return
+    }
+    // Process positional arguments (overrides and search directory) before searching.
+    cfg = process_positional(move cfg)?
+    if cfg.subcommand == "fmt-files" {
+        format_files_cmd(cfg)?
+        return
+    }
+    if cfg.subcommand == "fmt" {
+        let fsearch = find_justfile(cfg.clone())?
+        format_single_cmd(cfg.clone(), fsearch)?
+        return
+    }
+    if cfg.subcommand == "evaluate" && cfg.positional.len() > 1u64 {
+        fail err_runtime("`--evaluate` used with unexpected argument: `${cfg.positional[1]}`")
+    }
+    if cfg.subcommand == "list" || cfg.subcommand == "show" || cfg.subcommand == "usage" || cfg.subcommand == "evaluate" {
+        let _ = module_path_from_values(cfg.positional.clone())?
+    }
+    if cfg.subcommand == "groups" && cfg.positional.len() > 0u64 {
+        fail err_runtime("`--groups` used with unexpected argument: `${cfg.positional[0]}`")
+    }
+    let search_res: Result<SearchInfo, JustError> = try {
+        .Ok(find_justfile(cfg.clone())?)
+    } catch {
+        e => .Err(e),
+    }
+    let search = match search_res {
+        .Ok(s) => s,
+        .Err(e) => {
+            if cfg.justfile is .None && e.message == "no justfile found" && cfg.global_fallback_justfile is .Some(_) {
+                let global = match cfg.global_fallback_justfile { .Some(g) => g, .None => "".clone() }
+                let cfg2 = cfg.clone()
+                cfg2.justfile = .Some(global.clone())
+                let inv = if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }
+                cfg2.working_directory = .Some(find_project_root(inv))
+                cfg2.search_directory = .None
+                execute(cfg2)?
+                return ()
+            }
+            fail e
+        },
+    }
+    cfg.invocation_directory = search.invocation_directory.clone()
+    if cfg.subcommand == "edit" {
+        edit_justfile(search.clone(), cfg.clone())?
+        return
+    }
+    let res: Result<(), JustError> = try {
+        .Ok(execute_loaded(cfg.clone(), search.clone())?)
+    } catch {
+        e => .Err(e),
+    }
+    match res {
+        .Ok(_) => (),
+        .Err(e) => {
+            let e2 = e
+            if search.stdin_temp.len() > 0u64 && startswith(e2.path.clone(), search.stdin_temp.clone()) {
+                e2.path = relativize_error_path(e2.path.clone(), search.stdin_temp.clone())
+            } else {
+                e2.path = relativize_error_path(e2.path.clone(), search.working_directory.clone())
+            }
+            fail e2
+        },
+    }
+}
+
+pub fn relativize_error_path(path: str, base: str) -> str {
+    if path.len() == 0u64 || base.len() == 0u64 { return path.clone() }
+    let prefix = base.clone()
+    prefix.push("/")
+    if startswith(path.clone(), prefix.clone()) {
+        return path[prefix.len()..path.len()].clone()
+    }
+    path.clone()
+}
+
+pub fn relative_path_between(from_dir: str, to_path: str) -> str {
+    let a = path_normalize(from_dir.clone()).split("/")
+    let b = path_normalize(to_path.clone()).split("/")
+    let ca: Vec<str> = Vec.new()
+    let cb: Vec<str> = Vec.new()
+    for x in a { if x.len() > 0u64 { ca.push(x.clone()) } }
+    for x in b { if x.len() > 0u64 { cb.push(x.clone()) } }
+    let common = 0u64
+    while common < ca.len() && common < cb.len() && ca[common] == cb[common] { common += 1u64 }
+    let out = ""
+    for i in common..ca.len() {
+        if out.len() > 0u64 { out.push("/") }
+        out.push("..")
+    }
+    for i in common..cb.len() {
+        if out.len() > 0u64 { out.push("/") }
+        out.push(cb[i].clone())
+    }
+    if out.len() == 0u64 { return ".".clone() }
+    out
+}
+
+pub fn find_project_root(start: str) -> str needs { std.sys.Fs } {
+    let dir = path_normalize(start.clone())
+    loop {
+        if fs_exists(path_join(dir.clone(), ".git".clone())) || fs_exists(path_join(dir.clone(), ".hg".clone())) || fs_exists(path_join(dir.clone(), ".svn".clone())) || fs_exists(path_join(dir.clone(), ".bzr".clone())) || fs_exists(path_join(dir.clone(), "_darcs".clone())) {
+            return dir.clone()
+        }
+        let parent = path_dirname(dir.clone())
+        if parent == dir { return start.clone() }
+        dir = parent
+    }
+    start.clone()
+}
+
+pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let root = load_root(search.justfile.clone(), search.working_directory.clone(), cfg.unstable)?
+    validate_vars(root.clone(), Vec.new())?
+    cfg.overrides = normalize_overrides(root.clone(), cfg.overrides.clone())
+    let env_vars = default_env()
+    let built = build_modules(root.clone(), cfg.clone(), search.clone(), env_vars, empty_scope(), Vec.new())?
+    let root = built.jf.clone()
+    let modules = built.modules.clone()
+    validate_overrides(modules.clone(), cfg.clone())?
+    if cfg.subcommand == "list" {
+        let comps = module_path_from_positional(cfg.clone())?
+        let original = join_path_components(comps.clone(), " ".clone())
+        let resolved = resolve_module_for_list(root.clone(), comps, original)?
+        let jf = resolved.1
+        let text = list_text(root.clone(), cfg.clone(), resolved.0, jf)?
+        write_stdout(text)
+        return
+    }
+    if cfg.subcommand == "show" {
+        let text = show_text(root.clone(), cfg.clone())?
+        write_stdout(text)
+        return
+    }
+    if cfg.subcommand == "evaluate" {
+        let text = evaluate_text(root.clone(), modules.clone(), cfg.clone())?
+        write_stdout(text)
+        return
+    }
+    if cfg.subcommand == "summary" {
+        let paths = visible_recipe_paths(root.clone(), cfg.clone())
+        if paths.len() == 0u64 && !cfg.quiet {
+            write_stderr("justfile contains no recipes\n")
+        }
+        write_stdout(summary_text(root.clone(), cfg.clone()))
+        return
+    }
+    if cfg.subcommand == "variables" {
+        write_stdout(variables_text(root.clone()))
+        return
+    }
+    if cfg.subcommand == "groups" {
+        write_stdout(groups_text(root.clone(), cfg.clone()))
+        return
+    }
+    if cfg.subcommand == "usage" {
+        let text = usage_text(root.clone(), cfg.clone())?
+        write_stdout(text)
+        return
+    }
+    if cfg.subcommand == "dump" {
+        if cfg.dump_format == "json" {
+            write_stdout(json_dump_text(root.clone(), modules.clone(), cfg.clone()))
+            return
+        }
+        let formatted = format_source(root.text.clone(), root.path.clone(), cfg.clone())?
+        write_stdout(formatted)
+        return
+    }
+    if cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" {
+        return
+    }
+    if cfg.subcommand == "command" {
+        run_arbitrary_command(root.clone(), modules.clone(), search.clone(), cfg.clone())?
+        return
+    }
+    if cfg.subcommand == "choose" {
+        choose_and_run(root.clone(), modules.clone(), search.clone(), cfg.clone())?
+        return
+    }
+    if cfg.subcommand == "clean" {
+        cache_clean(search.clone(), cfg.clone())?
+        return
+    }
+    // Default: run.
+    if cfg.subcommand != "run" {
+        fail err_runtime("unknown subcommand `${cfg.subcommand}`")
+    }
+    if maybe_list_default_module(root.clone(), cfg.clone())? { return }
+    // default-list setting or flag when no recipe arguments were given.
+    let root_md = modules[0].clone()
+    if cfg.positional.len() == 0u64 && (cfg.default_list_cli || root_md.jf.settings.default_list) {
+        let text = list_text(root.clone(), cfg.clone(), Vec.new(), root_md.jf.clone())?
+        write_stdout(text)
+        return
+    }
+    // Module help: `just MODULE... --help` / `-h`.
+    if cfg.positional.len() >= 2u64 {
+        let last = cfg.positional[cfg.positional.len() - 1u64].clone()
+        if last == "--help" || last == "-h" {
+            let path_args: Vec<str> = Vec.new()
+            for i in 0..cfg.positional.len() - 1u64 { path_args.push(cfg.positional[i].clone()) }
+            let comps = module_path_from_values(path_args.clone())?
+            match resolve_module_path(root.clone(), Vec.new(), comps, 0u64) {
+                .Some(_) => {
+                    let cfg2 = cfg.clone()
+                    cfg2.positional = path_args
+                    let text = usage_text(root.clone(), cfg2)?
+                    write_stdout(text)
+                    return
+                },
+                .None => (),
+            }
+        }
+    }
+    let inv_res: Result<Vec<Invocation>, JustError> = try {
+        .Ok(parse_invocations(root.clone(), cfg.clone(), cfg.positional.clone())?)
+    } catch {
+        e => .Err(e),
+    }
+    let invocations = match inv_res {
+        .Ok(v) => v,
+        .Err(e) => {
+            let m = e.message.clone()
+            let not_found = startswith(m.clone(), "justfile does not contain recipe")
+                || startswith(m.clone(), "justfile does not contain submodule")
+                || (startswith(m.clone(), "optional module") && endswith(m.clone(), " is absent"))
+            if cfg.allow_missing && not_found {
+                return ()
+            }
+            let can_fallback = root.settings.fallback && cfg.justfile is .None && cfg.working_directory is .None
+                && (startswith(m.clone(), "justfile does not contain recipe") || startswith(m.clone(), "justfile does not contain submodule"))
+            if can_fallback {
+                let cur_dir = path_dirname(search.justfile.clone())
+                let parent_dir = path_dirname(cur_dir.clone())
+                if parent_dir != cur_dir {
+                    let cfg2 = cfg.clone()
+                    cfg2.search_directory = .Some(parent_dir.clone())
+                    let target_res: Result<SearchInfo, JustError> = try {
+                        .Ok(find_justfile(cfg2.clone())?)
+                    } catch {
+                        e2 => .Err(e2),
+                    }
+                    match target_res {
+                        .Ok(target) => {
+                            if cfg.verbosity >= 2u64 {
+                                let rel = relative_path_between(cur_dir.clone(), target.justfile.clone())
+                                stderr_write("Trying $rel\n")
+                            }
+                            execute(cfg2)?
+                            return ()
+                        },
+                        .Err(e2) => {
+                            if startswith(e2.message.clone(), "multiple candidate justfiles") { fail e2 }
+                            if cfg.global_fallback_justfile is .Some(_) {
+                                let global = match cfg.global_fallback_justfile { .Some(g) => g, .None => "".clone() }
+                                let global_norm = path_normalize(path_join(search.working_directory.clone(), global.clone()))
+                                if path_normalize(search.justfile.clone()) != global_norm {
+                                    if cfg.verbosity >= 2u64 {
+                                        stderr_write("Trying $global\n")
+                                    }
+                                    let cfg3 = cfg.clone()
+                                    cfg3.justfile = .Some(global.clone())
+                                    cfg3.working_directory = .Some(find_project_root(if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }))
+                                    cfg3.search_directory = .None
+                                    execute(cfg3)?
+                                    return ()
+                                }
+                            }
+                            fail e
+                        },
+                    }
+                } else if cfg.global_fallback_justfile is .Some(_) {
+                    let global = match cfg.global_fallback_justfile { .Some(g) => g, .None => "".clone() }
+                    let global_norm = path_normalize(path_join(search.working_directory.clone(), global.clone()))
+                    if path_normalize(search.justfile.clone()) != global_norm {
+                        if cfg.verbosity >= 2u64 {
+                            stderr_write("Trying $global\n")
+                        }
+                        let cfg3 = cfg.clone()
+                        cfg3.justfile = .Some(global.clone())
+                        cfg3.working_directory = .Some(find_project_root(if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }))
+                        cfg3.search_directory = .None
+                        execute(cfg3)?
+                        return ()
+                    }
+                }
+            }
+            fail e
+        },
+    }
+    if cfg.one && invocations.len() > 1u64 {
+        let n = invocations.len()
+        fail err_runtime("expected 1 command-line recipe invocation but found $n")
+    }
+    run_invocations(root, modules, cfg, search, invocations)?
+    ()
+}
+
+pub fn maybe_list_default_module(root: Justfile, cfg: Config) -> bool needs { std.sys.Stdio } fails { JustError } {
+    let pos = cfg.positional.clone()
+    if pos.len() == 0u64 { return false }
+    let comps: Vec<str> = Vec.new()
+    if pos.len() == 1u64 && contains_colon(pos[0].clone()) {
+        let raw = pos[0].clone()
+        if endswith(raw.clone(), "::") {
+            raw = raw[0u64..raw.len() - 2u64].clone()
+        }
+        if raw.len() == 0u64 || startswith(raw.clone(), ":") || endswith(raw.clone(), ":") || contains_substr(raw.clone(), ":::") { return false }
+        for c in split_module_path(raw.clone()) { comps.push(c.clone()) }
+    } else {
+        for p in pos.clone() {
+            if contains_colon(p.clone()) || !is_valid_module_component(p.clone()) { return false }
+            comps.push(p.clone())
+        }
+    }
+    let cur = root.clone()
+    let path: Vec<str> = Vec.new()
+    for comp in comps {
+        match find_module_decl(cur.clone(), comp.clone()) {
+            .Some(m) => {
+                match m.loaded.clone() {
+                    .Some(child) => {
+                        path.push(comp.clone())
+                        cur = child.clone()
+                    },
+                    .None => return false,
+                }
+            },
+            .None => return false,
+        }
+    }
+    if path.len() > 0u64 && cur.settings.default_list {
+        let text = list_text(root.clone(), cfg.clone(), path, cur)?
+        write_stdout(text)
+        return true
+    }
+    false
+}
+
+/// Split leading `NAME=VALUE` overrides and a leading search directory from positional args.
+pub fn process_positional(move cfg: Config) -> Config fails { JustError } {
+    let values = cfg.positional.clone()
+    cfg.positional.clear()
+    let search_set = cfg.search_directory is .Some(_)
+    let arguments_started = false
+    let i = 0u64
+    while i < values.len() {
+        let v = values[i].clone()
+        if !arguments_started && cfg.positional.len() == 0u64 {
+            match str_find_byte(v.clone(), 61u8) {
+                .Some(eq) => {
+                    if !search_set && cfg.positional.len() == 0u64 {
+                        let path = v[0u64..eq].clone()
+                        let val = v[eq + 1u64..v.len()].clone()
+                        cfg.overrides.push((path, val))
+                        i += 1u64
+                        continue
+                    }
+                },
+                .None => (),
+            }
+            if !search_set {
+                if v == "." || v == ".." {
+                    if cfg.global_justfile || cfg.justfile is .Some(_) || cfg.working_directory is .Some(_) {
+                        fail err_runtime("path-prefixed recipes may not be used with `--global-justfile`, `--working-directory`, or `--justfile`")
+                    }
+                    cfg.search_directory = .Some(v)
+                    search_set = true
+                    i += 1u64
+                    continue
+                }
+                if contains_byte(v.clone(), 47u8) {
+                    if cfg.global_justfile || cfg.justfile is .Some(_) || cfg.working_directory is .Some(_) {
+                        fail err_runtime("path-prefixed recipes may not be used with `--global-justfile`, `--working-directory`, or `--justfile`")
+                    }
+                    let last = 0u64
+                    for k in 0..v.len() { if v.byte(k) == 47u8 { last = k } }
+                    let dir = v[0u64..last + 1u64].clone()
+                    let tail = v[last + 1u64..v.len()].clone()
+                    cfg.search_directory = .Some(dir)
+                    search_set = true
+                    if tail.len() > 0u64 {
+                        cfg.positional.push(tail)
+                        arguments_started = true
+                    }
+                    i += 1u64
+                    continue
+                }
+            }
+        }
+        cfg.positional.push(v)
+        arguments_started = true
+        i += 1u64
+    }
+    for pair in cfg.overrides.clone() {
+        if !valid_override_path(pair.0.clone()) {
+            fail err_runtime("invalid override path `${pair.0}`")
+        }
+    }
+    cfg
+}
+
+pub fn edit_justfile(search: SearchInfo, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {
+    let editor = match env_var("VISUAL") {
+        .Some(v) => v,
+        .None => match env_var("EDITOR") {
+            .Some(v) => v,
+            .None => "vim".clone(),
+        },
+    }
+    let args: Vec<str> = Vec.new()
+    args.push(search.justfile.clone())
+    let env = default_env()
+    let wd = search.working_directory.clone()
+    if wd.len() > 0u64 && !fs_is_dir(wd.clone()) {
+        let reason = if fs_exists(wd.clone()) { "Not a directory".clone() } else { "No such file or directory".clone() }
+        fail err_runtime("editor `$editor` invocation failed: could not access working directory `$wd`: $reason")
+    }
+    let res = run_inherit(editor.clone(), args, wd, env, cfg.quiet)
+    if res.io_error {
+        let se = res.spawn_error.clone()
+        if se == "Permission denied" { se = "Permission denied (os error 13)".clone() }
+        fail err_runtime("editor `$editor` invocation failed: $se")
+    }
+    if !res.ok {
+        let msg = "editor `$editor` failed: exit status: ${res.code}"
+        let e = err_runtime(msg)
+        e.exit_code = code_to_u8(res.code)
+        fail e
+    }
+    ()
+}
+
+pub fn run_arbitrary_command(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    search: SearchInfo,
+    cfg: Config,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if cfg.command.len() == 0u64 {
+        fail err_runtime("a value is required for '--command <COMMAND>...' but none was supplied\n\nFor more information, try '--help'.")
+    }
+    let binary = cfg.command[0].clone()
+    let mut_args: Vec<str> = Vec.new()
+    for i in 1..cfg.command.len() { mut_args.push(cfg.command[i].clone()) }
+    let md = modules[0].clone()
+    let ex = make_extra(.None, md.jf.clone(), search.clone(), default_env(), md.dotenv.clone(), cfg.overrides.clone(), module_workdir(md.jf.clone()), md.jf.path.clone())
+    let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false }
+    st.ex.recipe = .Some("".clone())
+    let env = build_child_env(md.jf.clone(), md.scope.clone(), st)
+    let program = ""
+    let cmd_args: Vec<str> = Vec.new()
+    if cfg.shell_command {
+        let shell = resolve_shell(md.jf.clone(), cfg.clone())
+        program = shell.program.clone()
+        for a in shell.args.clone() { cmd_args.push(a.clone()) }
+        cmd_args.push(binary.clone())
+        for a in mut_args.clone() { cmd_args.push(a.clone()) }
+    } else {
+        program = binary.clone()
+        for a in mut_args.clone() { cmd_args.push(a.clone()) }
+    }
+    let res = run_inherit(program.clone(), cmd_args.clone(), search.working_directory.clone(), env, cfg.quiet)
+    if res.io_error {
+        let msg = "failed to invoke `$binary`"
+        for a in mut_args.clone() { msg.push(" `$a`") }
+        msg.push(": ${res.spawn_error}")
+        fail err_runtime(msg)
+    }
+    if !res.ok {
+        let e = JustError { kind: .Runtime, message: "", exit_code: code_to_u8(res.code), print_message: true, has_context: false }
+        let msg = "command `$binary`"
+        for a in mut_args.clone() { msg.push(" `$a`") }
+        msg.push(" failed: exit status: ${res.code}")
+        e.message = msg
+        fail e
+    }
+    let _ = root
+    ()
+}
+
+pub fn choosable_recipe_paths(root: Justfile, jf: Justfile, base: Vec<str>, cfg: Config, mut out: Vec<str>) {
+    let recipes_ordered = jf.recipes.clone()
+    if !cfg.unsorted { sort_recipes_by_name(mut recipes_ordered) }
+    for r in recipes_ordered.clone() {
+        if !cfg.include_private && r.private { continue }
+        if min_arguments(r.clone()) > 0u64 { continue }
+        if disabled_recipe_modules(root.clone(), base.clone(), r.clone(), Vec.new()).len() > 0u64 { continue }
+        if cfg.groups_filter.len() > 0u64 {
+            let rgs = recipe_groups(r.clone())
+            let hit = false
+            for g in cfg.groups_filter.clone() {
+                for rg in rgs.clone() { if rg == g { hit = true } }
+            }
+            if !hit { continue }
+        }
+        let p: Vec<str> = Vec.new()
+        for b in base.clone() { p.push(b.clone()) }
+        p.push(r.name.clone())
+        out.push(join_path_components(p, "::".clone()))
+    }
+    let mods: Vec<Module> = Vec.new()
+    for m in jf.modules.clone() {
+        if !cfg.include_private && m.private { continue }
+        if m.loaded is .None { continue }
+        mods.push(m.clone())
+    }
+    if !cfg.unsorted { sort_modules_by_name(mut mods) }
+    for m in mods {
+        match m.loaded {
+            .Some(child) => choosable_recipe_paths(root.clone(), child, append_path(base.clone(), m.name.clone()), cfg.clone(), mut out),
+            .None => (),
+        }
+    }
+}
+
+pub fn split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let cur = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 32u8 || b == 9u8 || b == 13u8 {
+            if cur.len() > 0u64 { out.push(cur.clone()); cur = "".clone() }
+        } else {
+            cur.push_byte(b)
+        }
+    }
+    if cur.len() > 0u64 { out.push(cur.clone()) }
+    out
+}
+
+pub fn choose_and_run(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    search: SearchInfo,
+    cfg: Config,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let names: Vec<str> = Vec.new()
+    choosable_recipe_paths(root.clone(), root.clone(), Vec.new(), cfg.clone(), mut names)
+    if names.len() == 0u64 {
+        fail err_runtime("justfile contains no choosable recipes")
+    }
+    let chooser = match cfg.chooser {
+        .Some(c) => c,
+        .None => "fzf --multi --preview 'just --unstable --color always --show {}'".clone(),
+    }
+    let shell = resolve_shell(root.clone(), cfg.clone())
+    let cmd_args: Vec<str> = Vec.new()
+    for a in shell.args.clone() { cmd_args.push(a.clone()) }
+    cmd_args.push(chooser.clone())
+    let env = default_env()
+    if cfg.chooser is .None {
+        env_set(mut env, "JUST_JUSTFILE", search.justfile.clone())
+    }
+    let display = shell.program.clone()
+    for a in shell.args.clone() { display.push(" "); display.push(a.clone()) }
+    display.push(" "); display.push(chooser.clone())
+    let cmd = build_command(shell.program.clone(), cmd_args, search.working_directory.clone(), env)
+    let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let child = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { kind, path } => fail err_runtime("chooser `$display` invocation failed: ${kind.message()}") }
+    let input = ""
+    for n in names.clone() {
+        input.push(replace_all(n.clone(), "::".clone(), " ".clone()))
+        input.push("\n")
+    }
+    try { child.write_all(std.bytes.of_str(input).view_of())? } catch { std.sys.IoError { .. } => () }
+    child.close_stdin()
+    let output = try { child.close()? } catch { std.sys.IoError { .. } => fail err_runtime("failed to read output from chooser `$chooser`") }
+    let code: i32 = 0i32
+    let sig: i32 = 0i32
+    let ok = false
+    match output.status {
+        .Code { code: c } => { code = c.to_i32(); ok = c == 0u8 },
+        .Signal { number } => { sig = number.to_i32() },
+        .Unknown => (),
+    }
+    if sig == 0i32 && code == 130i32 { return }
+    if !ok {
+        if sig != 0i32 {
+            let msg = "chooser `$chooser` failed: signal: $sig (${signal_name(sig)})"
+            let e = err_runtime(msg)
+            e.exit_code = (128i32 + sig).to_u8()
+            fail e
+        }
+        let msg = "chooser `$chooser` failed: exit status: $code"
+        let e = err_runtime(msg)
+        e.exit_code = code.to_u8()
+        fail e
+    }
+    let stdout = output.stdout.clone()
+    let line_start = 0u64
+    let li = 0u64
+    while li <= stdout.len() {
+        let at_end = li == stdout.len()
+        let is_nl = !at_end && stdout.byte(li) == 10u8
+        if at_end || is_nl {
+            let raw_line = stdout[line_start..li].clone()
+            let line = trim(raw_line)
+            if line.len() > 0u64 {
+                let words = split_ws(line)
+                if words.len() > 0u64 {
+                    let invocations = parse_invocations(root.clone(), cfg.clone(), words)?
+                    run_invocations(root.clone(), modules.clone(), cfg.clone(), search.clone(), invocations)?
+                }
+            }
+            line_start = li + 1u64
+        }
+        if at_end { break }
+        li += 1u64
+    }
+    ()
+}
+
+pub fn json_escape(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 34u8 { out.push("\\\"") }
+        else if b == 92u8 { out.push("\\\\") }
+        else if b == 10u8 { out.push("\\n") }
+        else if b == 13u8 { out.push("\\r") }
+        else if b == 9u8 { out.push("\\t") }
+        else { out.push_byte(b) }
+    }
+    out
+}
+
+pub fn handle_request(cfg: Config) -> () needs { std.sys.Env, std.sys.Stdio } fails { JustError } {
+    let json = cfg.request_json.clone()
+    let key_pos = str_index_of(json.clone(), "\"environment-variable\"".clone())
+    match key_pos {
+        .None => fail err_runtime("failed to parse request: missing environment-variable"),
+        .Some(kp) => {
+            let colon_pos = str_index_of(json[kp..json.len()].clone(), ":".clone())
+            match colon_pos {
+                .None => fail err_runtime("failed to parse request: missing value"),
+                .Some(cp) => {
+                    let rest = trim(json[kp + cp + 1u64..json.len()].clone())
+                    if startswith(rest.clone(), "null") {
+                        write_stdout("{\"environment-variable\":null}\n".clone())
+                        return
+                    }
+                    if rest.len() < 2u64 || rest.byte(0u64) != 34u8 {
+                        fail err_runtime("failed to parse request: invalid value")
+                    }
+                    let key = ""
+                    let i = 1u64
+                    while i < rest.len() {
+                        let b = rest.byte(i)
+                        if b == 34u8 { break }
+                        if b == 92u8 && i + 1u64 < rest.len() {
+                            i += 1u64
+                            let e = rest.byte(i)
+                            if e == 110u8 { key.push_byte(10u8) }
+                            else if e == 116u8 { key.push_byte(9u8) }
+                            else if e == 114u8 { key.push_byte(13u8) }
+                            else { key.push_byte(e) }
+                        } else {
+                            key.push_byte(b)
+                        }
+                        i += 1u64
+                    }
+                    match env_var(key) {
+                        .Some(v) => {
+                            let nums = ""
+                            for bi in 0..v.len() {
+                                if bi > 0u64 { nums.push(",") }
+                                nums.push(u64_str(v.byte(bi).to_u64()))
+                            }
+                            write_stdout("{\"environment-variable\":{\"Unix\":[$nums]}}\n".clone())
+                        },
+                        .None => write_stdout("{\"environment-variable\":null}\n".clone()),
+                    }
+                },
+            }
+        },
+    }
+    ()
+}
+
+pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs { std.sys.Stdio } {
+    let old_lines = old_text.split("\n")
+    let new_lines = new_text.split("\n")
+    let old_n = if old_text.len() > 0u64 && old_text.byte(old_text.len() - 1u64) == 10u8 { old_lines.len() - 1u64 } else { old_lines.len() }
+    let new_n = if new_text.len() > 0u64 && new_text.byte(new_text.len() - 1u64) == 10u8 { new_lines.len() - 1u64 } else { new_lines.len() }
+    // Common prefix.
+    let pre = 0u64
+    while pre < old_n && pre < new_n && old_lines[pre] == new_lines[pre] { pre += 1u64 }
+    // Common suffix.
+    let suf = 0u64
+    while suf < old_n - pre && suf < new_n - pre && old_lines[old_n - 1u64 - suf] == new_lines[new_n - 1u64 - suf] { suf += 1u64 }
+    let out = ""
+    for i in 0..pre {
+        out.push(" ")
+        out.push(old_lines[i].clone())
+        out.push("\n")
+    }
+    for i in pre..old_n - suf {
+        if color { out.push("\x1b[31m") }
+        out.push("-")
+        out.push(old_lines[i].clone())
+        out.push("\n")
+        if color { out.push("\x1b[0m") }
+    }
+    for i in pre..new_n - suf {
+        if color { out.push("\x1b[32m") }
+        out.push("+")
+        out.push(new_lines[i].clone())
+        out.push("\n")
+        if color { out.push("\x1b[0m") }
+    }
+    for i in old_n - suf..old_n {
+        out.push(" ")
+        out.push(old_lines[i].clone())
+        out.push("\n")
+    }
+    write_stdout(out)
+}
+
+pub fn format_single_cmd(cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let text = fs_read_text(search.justfile.clone())?
+    let is_stdin = search.stdin_temp.len() > 0u64
+    let display_path = if is_stdin { "justfile".clone() } else { relative_path_between(cwd()?, search.justfile.clone()) }
+    let formatted = format_source(text.clone(), display_path.clone(), cfg.clone())?
+    if cfg.check {
+        if formatted == text { return }
+        if !cfg.quiet { format_print_diff(text, formatted, color_enabled(cfg.clone())) }
+        if is_stdin { fail err_runtime("formatted justfile differs from original") }
+        fail err_runtime("formatted file `$display_path` differs from original")
+    }
+    if is_stdin {
+        write_stdout(formatted)
+        return
+    }
+    if formatted != text {
+        try {
+            write_text_direct(search.justfile.clone(), formatted)?
+        } catch {
+            std.sys.IoError { kind, .. } => fail err_runtime("failed to write justfile to `$display_path`: ${io_kind_os_error(kind)}"),
+        }
+        if !cfg.quiet { stderr_write("wrote justfile to `$display_path`\n") }
+    }
+    ()
+}
+
+pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if cfg.overrides.len() > 0u64 {
+        let list = ""
+        let i = 0u64
+        for pair in cfg.overrides.clone() {
+            if i > 0u64 { list.push(", ") }
+            list.push("`${pair.0}=${pair.1}`")
+            i += 1u64
+        }
+        fail err_runtime("`--format-files` used with unexpected overrides: $list")
+    }
+    let multi = cfg.fmt_files.len() > 1u64
+    let failures = 0u64
+    for file in cfg.fmt_files.clone() {
+        let res: Result<(), JustError> = try {
+            .Ok(format_one_file(file.clone(), cfg.clone())?)
+        } catch {
+            e => .Err(e),
+        }
+        match res {
+            .Ok(_) => (),
+            .Err(e) => {
+                if !multi { fail e }
+                if !cfg.quiet { write_error(e, color_enabled(cfg.clone())) }
+                failures += 1u64
+            },
+        }
+    }
+    if failures > 0u64 {
+        fail err_runtime("formatting failed for $failures files")
+    }
+    ()
+}
+
+pub fn format_one_file(file: str, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let text = fs_read_text(file.clone())?
+    let formatted = format_source(text.clone(), file.clone(), cfg.clone())?
+    if cfg.check {
+        if formatted == text { return }
+        if !cfg.quiet { format_print_diff(text, formatted, color_enabled(cfg.clone())) }
+        fail err_runtime("formatted file `$file` differs from original")
+    }
+    if formatted != text {
+        try {
+            write_text_direct(file.clone(), formatted)?
+        } catch {
+            std.sys.IoError { kind, .. } => fail err_runtime("failed to write justfile to `$file`: ${io_kind_os_error(kind)}"),
+        }
+        if !cfg.quiet { stderr_write("wrote justfile to `$file`\n") }
+    }
+    ()
+}
+
+pub fn help_text() -> str {
+    "🤖 Just a command runner - https://just.systems\n\nUsage: just [OPTIONS] [ARGUMENTS]...\n\nArguments:\n  [ARGUMENTS]...  Overrides and recipe(s) to run, defaulting to the first recipe in the justfile\n\nOptions:\n  -n, --dry-run           Print what just would do without doing it\n  -f, --justfile <JUSTFILE>  Use <JUSTFILE> as justfile or `-` to read from standard input\n  -l, --list              List available recipes\n  -s, --show              Show recipe\n      --summary           List names of available recipes\n      --evaluate          Evaluate and print all variables\n  -q, --quiet             Suppress all output\n  -v, --verbose           Use verbose output\n  -V, --version           Print version\n  -h, --help              Print help\n"
+}

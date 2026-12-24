@@ -1,0 +1,762 @@
+/// Expression evaluation and line interpolation.
+namespace just
+
+pub struct EvalState {
+    cfg: Config,
+    ex: EvalExtra,
+    depth: u64 = 0u64,
+    const_only: bool = false,
+    in_params: bool = false,
+}
+
+pub fn scope_lookup(s: Scope, name: str) -> Option<Value> {
+    let i = s.locals.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        if s.locals[idx].0 == name {
+            return .Some(s.locals[idx].1.clone())
+        }
+        i = idx
+    }
+    for b in s.bindings {
+        if b.name == name { return .Some(b.value.clone()) }
+    }
+    .None
+}
+
+pub fn scope_bind_local(mut s: Scope, name: str, value: Value) {
+    s.locals.push((name.clone(), value.clone()))
+    ()
+}
+
+pub fn scope_bind(mut s: Scope, name: str, value: Value, export: bool, private: bool) {
+    for i in 0..s.bindings.len() {
+        if s.bindings[i].name == name {
+            s.bindings[i].value = value.clone()
+            s.bindings[i].export = export
+            s.bindings[i].private = private
+            return
+        }
+    }
+    s.bindings.push(Binding { name: name.clone(), value: value.clone(), export, private })
+    ()
+}
+
+pub fn constant_value(name: str) -> Option<Value> {
+    if name == "HEX" || name == "HEXLOWER" {
+        return .Some(Value.one("0123456789abcdef"))
+    }
+    if name == "HEXUPPER" {
+        return .Some(Value.one("0123456789ABCDEF"))
+    }
+    if name == "PATH_SEP" {
+        return .Some(Value.one("/"))
+    }
+    if name == "PATH_VAR_SEP" {
+        return .Some(Value.one(":"))
+    }
+    if name == "CLEAR" { return .Some(Value.one("\x1bc")) }
+    if name == "NORMAL" { return .Some(Value.one("\x1b[0m")) }
+    if name == "BOLD" { return .Some(Value.one("\x1b[1m")) }
+    if name == "ITALIC" { return .Some(Value.one("\x1b[3m")) }
+    if name == "UNDERLINE" { return .Some(Value.one("\x1b[4m")) }
+    if name == "INVERT" { return .Some(Value.one("\x1b[7m")) }
+    if name == "HIDE" { return .Some(Value.one("\x1b[8m")) }
+    if name == "STRIKETHROUGH" { return .Some(Value.one("\x1b[9m")) }
+    if name == "BLACK" { return .Some(Value.one("\x1b[30m")) }
+    if name == "RED" { return .Some(Value.one("\x1b[31m")) }
+    if name == "GREEN" { return .Some(Value.one("\x1b[32m")) }
+    if name == "YELLOW" { return .Some(Value.one("\x1b[33m")) }
+    if name == "BLUE" { return .Some(Value.one("\x1b[34m")) }
+    if name == "MAGENTA" { return .Some(Value.one("\x1b[35m")) }
+    if name == "CYAN" { return .Some(Value.one("\x1b[36m")) }
+    if name == "WHITE" { return .Some(Value.one("\x1b[37m")) }
+    if name == "BG_BLACK" { return .Some(Value.one("\x1b[40m")) }
+    if name == "BG_RED" { return .Some(Value.one("\x1b[41m")) }
+    if name == "BG_GREEN" { return .Some(Value.one("\x1b[42m")) }
+    if name == "BG_YELLOW" { return .Some(Value.one("\x1b[43m")) }
+    if name == "BG_BLUE" { return .Some(Value.one("\x1b[44m")) }
+    if name == "BG_MAGENTA" { return .Some(Value.one("\x1b[45m")) }
+    if name == "BG_CYAN" { return .Some(Value.one("\x1b[46m")) }
+    if name == "BG_WHITE" { return .Some(Value.one("\x1b[47m")) }
+    .None
+}
+
+pub fn value_eq(a: Value, b: Value) -> bool {
+    if a.elements.len() != b.elements.len() { return false }
+    for i in 0..a.elements.len() {
+        if a.elements[i] != b.elements[i] { return false }
+    }
+    true
+}
+
+pub fn value_apply(a: Value, b: Value, sep: str, op: str, line: u64, col: u64, jf: Justfile) -> Value fails { JustError } {
+    let na = a.elements.len()
+    let nb = b.elements.len()
+    let out: Vec<str> = Vec.new()
+    if na == 0u64 && nb == 0u64 {
+        return Value.empty()
+    }
+    if na == 1u64 && nb >= 1u64 {
+        for be in b.elements {
+            let s = a.elements[0].clone()
+            s.push(sep.clone())
+            s.push(be)
+            out.push(s)
+        }
+        return Value { elements: out }
+    }
+    if na >= 1u64 && nb == 1u64 {
+        for ae in a.elements {
+            let s = ae.clone()
+            s.push(sep.clone())
+            s.push(b.elements[0].clone())
+            out.push(s)
+        }
+        return Value { elements: out }
+    }
+    if na == nb && na > 0u64 {
+        let i = 0u64
+        while i < na {
+            let s = a.elements[i].clone()
+            s.push(sep.clone())
+            s.push(b.elements[i].clone())
+            out.push(s)
+            i += 1u64
+        }
+        return Value { elements: out }
+    }
+    if na == 0u64 || nb == 0u64 {
+        let lt = source_line(jf.text.clone(), line + 1u64)
+        fail err_compile("operator `$op` cannot be applied to empty lists", jf.path.clone(), line + 1u64, col + 1u64, 1u64, lt)
+    }
+    let lt = source_line(jf.text.clone(), line + 1u64)
+    let msg = "operator `$op` cannot be applied to lists of different lengths: ${show_value(a.clone())} $op ${show_value(b.clone())}"
+    fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 1u64, lt)
+}
+
+pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    match expr {
+        .Str { value, .. } => Value.one(value),
+        .ExpandString { value, line, col, length, .. } => {
+            let res: Result<Value, JustError> = try {
+                .Ok(Value.one(expand_shell_string(value, st)?))
+            } catch {
+                e => .Err(e),
+            }
+            match res {
+                .Ok(v) => v,
+                .Err(e) => {
+                    let e2 = e
+                    if !e2.has_context {
+                        let lt = source_line(jf.text.clone(), line + 1u64)
+                        fail err_compile(e2.message.clone(), jf.path.clone(), line + 1u64, col + 1u64, length, lt)
+                    }
+                    fail e2
+                },
+            }
+        },
+        .Backtick { contents, line, col, .. } => {
+            if st.const_only {
+                let lt = source_line(jf.text.clone(), line + 1u64)
+                fail err_compile("cannot call backticks in const context", jf.path.clone(), line + 1u64, col + 1u64, contents.len() + 2u64, lt)
+            }
+            if st.cfg.dry_run && jf.settings.dry_run != "recipes" {
+                let s = "`"
+                s.push(contents)
+                s.push("`")
+                return Value.one(s)
+            }
+            let shell = resolve_shell(jf.clone(), st.cfg.clone())
+            let shell_prog = shell.program.clone()
+            if st.ex.working_dir.len() > 0u64 && !fs_is_dir(st.ex.working_dir.clone()) {
+                let reason = if fs_exists(st.ex.working_dir.clone()) { "Not a directory".clone() } else { "No such file or directory".clone() }
+                fail err_runtime("backtick could not be run: could not access working directory `${st.ex.working_dir}`: $reason")
+            }
+            let env = build_child_env(jf.clone(), scope, st.clone())
+            let res = run_capture_shell(shell, contents.clone(), st.ex.working_dir.clone(), env, st.cfg.quiet)
+            let lt = source_line(jf.text.clone(), line + 1u64)
+            if res.io_error {
+                fail err_runtime("backtick could not be run because just could not find the shell `$shell_prog`:\n${res.spawn_error}")
+            }
+            if res.signal != 0i32 {
+                let msg = "backtick was terminated by signal ${res.signal}"
+                fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, contents.len() + 2u64, lt)
+            }
+            if !res.ok {
+                let msg = "backtick failed with exit code ${res.code}"
+                let e = err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, contents.len() + 2u64, lt)
+                e.exit_code = if res.code > 0i32 && res.code <= 255i32 { res.code.to_u8() } else { 1u8 }
+                fail e
+            }
+            Value.one(strip_one_newline(res.stdout))
+        },
+        .Var { name, line, col } => {
+            match scope_lookup(scope, name.clone()) {
+                .Some(v) => return v,
+                .None => (),
+            }
+            if find_assignment(jf.clone(), name.clone()) is .Some(_) {
+                let lt = source_line(jf.text.clone(), line + 1u64)
+                if st.const_only {
+                    fail err_compile("cannot access non-const variable `$name` in const context", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+                }
+                fail err_compile("variable `$name` not defined", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+            }
+            match constant_value(name.clone()) {
+                .Some(v) => return v,
+                .None => (),
+            }
+            let lt = source_line(jf.text.clone(), line + 1u64)
+            fail err_compile("variable `$name` not defined", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+        },
+        .Call { name, args, line, col } => eval_call(name, args, line, col, jf, scope, st)?,
+        .Concat { lhs, rhs, line, col } => {
+            let a = eval_expr(lhs, jf.clone(), scope.clone(), st.clone())?
+            let b = eval_expr(rhs, jf.clone(), scope, st)?
+            value_apply(a, b, "", "+".clone(), line, col, jf)?
+        },
+        .Join { lhs, rhs, line, col } => {
+            let a = match lhs {
+                .Some(inner) => eval_expr(inner, jf.clone(), scope.clone(), st.clone())?,
+                .None => Value.one(""),
+            }
+            let b = eval_expr(rhs, jf.clone(), scope, st)?
+            value_apply(a, b, "/".clone(), "/".clone(), line, col, jf)?
+        },
+        .ListConcat { lhs, rhs } => {
+            let a = eval_expr(lhs, jf, scope, st)?
+            let b = eval_expr(rhs, jf, scope, st)?
+            let out: Vec<str> = Vec.new()
+            for x in a.elements { out.push(x.clone()) }
+            for x in b.elements { out.push(x.clone()) }
+            Value { elements: out }
+        },
+        .And { lhs, rhs } => {
+            let a = eval_expr(lhs, jf, scope, st)?
+            if a.is_truthy() {
+                eval_expr(rhs, jf, scope, st)?
+            } else {
+                Value.empty()
+            }
+        },
+        .Or { lhs, rhs } => {
+            let a = eval_expr(lhs, jf, scope, st)?
+            if a.is_truthy() {
+                a
+            } else {
+                eval_expr(rhs, jf, scope, st)?
+            }
+        },
+        .Not { operand } => {
+            let a = eval_expr(operand, jf, scope, st)?
+            if a.is_truthy() { Value.empty() } else { Value.one("true") }
+        },
+        .Comparison { .. } => {
+            let b = eval_boolean(expr, jf, scope, st)?
+            if b { Value.one("true") } else { Value.empty() }
+        },
+        .Conditional { condition, then_expr, else_expr } => {
+            if eval_boolean(condition, jf, scope, st)? {
+                eval_expr(then_expr, jf, scope, st)?
+            } else {
+                match else_expr {
+                    .Some(e) => eval_expr(e, jf, scope, st)?,
+                    .None => Value.empty(),
+                }
+            }
+        },
+        .Group { inner } => eval_expr(inner, jf, scope, st)?,
+        .List { elements } => {
+            let out: Vec<str> = Vec.new()
+            for e in elements {
+                let v = eval_expr(e, jf, scope, st)?
+                for x in v.elements { out.push(x.clone()) }
+            }
+            Value { elements: out }
+        },
+        .Assert { condition, message, line, col } => {
+            let cond_val = eval_expr(condition.clone(), jf.clone(), scope.clone(), st.clone())?
+            if eval_boolean(condition.clone(), jf.clone(), scope.clone(), st.clone())? {
+                if jf.settings.lists { cond_val } else { Value.one("") }
+            } else {
+                let msg = match message {
+                    .Some(m) => eval_expr(m, jf.clone(), scope.clone(), st.clone())?.join(),
+                    .None => {
+                        let s = "`"
+                        s.push(expr_source(condition.clone()))
+                        s.push("`")
+                        s
+                    },
+                }
+                let lt = source_line(jf.text.clone(), line + 1u64)
+                fail err_compile("assert failed: $msg", jf.path.clone(), line + 1u64, col + 1u64, 6u64, lt)
+            }
+        },
+        .FormatString { parts, indented, .. } => {
+            let out = ""
+            for part in parts {
+                match part.expr {
+                    .Some(e) => out.push(eval_expr(e, jf.clone(), scope.clone(), st.clone())?.join()),
+                    .None => (),
+                }
+                out.push(part.text)
+            }
+            if indented { out = unindent(out) }
+            Value.one(out)
+        },
+    }
+}
+
+pub fn strip_one_newline(s: str) -> str {
+    if endswith(s.clone(), "\r\n") { return s[0u64..s.len() - 2u64].clone() }
+    if endswith(s.clone(), "\n") { return s[0u64..s.len() - 1u64].clone() }
+    s.clone()
+}
+
+pub fn eval_boolean(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    match expr {
+        .Comparison { lhs, op, rhs, line, col } => {
+            let a = eval_expr(lhs, jf, scope.clone(), st.clone())?
+            let b = eval_expr(rhs, jf, scope, st)?
+            match op {
+                .Eq => value_eq(a, b),
+                .Ne => !value_eq(a, b),
+                .RegexMatch => {
+                    let mats: Vec<regex.Matcher> = Vec.new()
+                    for r in b.elements.clone() { validate_regex(r.clone(), jf.clone(), line, col)?; mats.push(regex_compile(r.clone(), jf.clone(), line, col, 2u64)?) }
+                    for l in a.elements {
+                        for m in mats.clone() {
+                            if regex.is_match(m, l.clone()) { return true }
+                        }
+                    }
+                    false
+                },
+                .RegexMismatch => {
+                    let mats: Vec<regex.Matcher> = Vec.new()
+                    for r in b.elements.clone() { validate_regex(r.clone(), jf.clone(), line, col)?; mats.push(regex_compile(r.clone(), jf.clone(), line, col, 2u64)?) }
+                    for l in a.elements {
+                        for m in mats.clone() {
+                            if regex.is_match(m, l.clone()) { return false }
+                        }
+                    }
+                    true
+                },
+            }
+        },
+        .And { lhs, rhs } => {
+            if eval_boolean(lhs, jf, scope.clone(), st.clone())? {
+                eval_boolean(rhs, jf, scope, st)?
+            } else { false }
+        },
+        .Or { lhs, rhs } => {
+            if eval_boolean(lhs, jf, scope.clone(), st.clone())? {
+                true
+            } else {
+                eval_boolean(rhs, jf, scope, st)?
+            }
+        },
+        .Not { operand } => !eval_boolean(operand, jf, scope, st)?,
+        .Group { inner } => eval_boolean(inner, jf, scope, st)?,
+        other => {
+            let v = eval_expr(other, jf, scope, st)?
+            v.is_truthy()
+        },
+    }
+}
+
+pub fn eval_call(
+    name: str,
+    args: Vec<Expr>,
+    line: u64,
+    col: u64,
+    jf: Justfile,
+    scope: Scope,
+    st: EvalState,
+) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if st.const_only {
+        let lt = source_line(jf.text.clone(), line + 1u64)
+        fail err_compile("cannot call functions in const context", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+    }
+    // User-defined function?
+    for f in jf.functions {
+        if f.name == name {
+            if args.len() != f.params.len() {
+                let msg = "function `$name` called with ${count_args(args.len())} but takes ${f.params.len()}"
+                fail decorate_call_error(err_runtime(msg), name.clone(), line, col, jf.clone())
+            }
+            if st.depth >= 32u64 {
+                fail err_runtime("maximum recursion depth of 256 exceeded while calling function $name")
+            }
+            let values: Vec<Value> = Vec.new()
+            for a in args {
+                let v = eval_expr(a, jf, scope.clone(), st.clone())?
+                values.push(v)
+            }
+            let child = scope.clone()
+            let i = 0u64
+            for p in f.params {
+                child.locals.push((p.clone(), values[i].clone()))
+                i += 1u64
+            }
+            let st2 = EvalState { cfg: st.cfg.clone(), ex: st.ex.clone(), depth: st.depth + 1u64, const_only: st.const_only }
+            return eval_expr(f.body.clone(), jf, child, st2)?
+        }
+    }
+    let values: Vec<Value> = Vec.new()
+    for a in args {
+        let v = eval_expr(a, jf.clone(), scope.clone(), st.clone())?
+        values.push(v)
+    }
+    let result: Result<Value, JustError> = try {
+        .Ok(call_builtin(name.clone(), values, line, col, jf.clone(), scope, st)?)
+    } catch {
+        e => .Err(e),
+    }
+    match result {
+        .Ok(v) => v,
+        .Err(e) => fail decorate_call_error(move e, name.clone(), line, col, jf.clone()),
+    }
+}
+
+pub fn decorate_call_error(move e: JustError, name: str, line: u64, col: u64, jf: Justfile) -> JustError {
+    if e.has_context { return e }
+    let e2 = e
+    e2.path = jf.path.clone()
+    e2.line = line + 1u64
+    e2.col = col + 1u64
+    e2.length = name.len()
+    e2.line_text = source_line(jf.text.clone(), line + 1u64)
+    e2.has_context = true
+    e2
+}
+
+pub fn count_args(n: u64) -> str {
+    if n == 1u64 { return "1 argument" }
+    "$n arguments"
+}
+
+pub fn expr_to_str(e: Expr) -> str {
+    match e {
+        .Str { value, raw, .. } => if raw.len() > 0u64 { raw.clone() } else { value.clone() },
+        .Var { name, .. } => name.clone(),
+        .Backtick { .. } => "`...`".clone(),
+        _ => "expression".clone(),
+    }
+}
+
+/// Build the child environment: process env, dotenv, exported bindings, recipe env vars, and
+/// unexports.
+pub fn build_child_env(jf: Justfile, scope: Scope, st: EvalState) -> Vec<str> needs { std.sys.Env } {
+    let env: Vec<str> = if st.ex.env_vars.len() > 0u64 { st.ex.env_vars.clone() } else { default_env() }
+    for pair in st.ex.dotenv {
+        env_set(mut env, pair.0.clone(), pair.1.clone())
+    }
+    for pair in scope.dotenv {
+        env_set(mut env, pair.0.clone(), pair.1.clone())
+    }
+    for name in jf.unexports.clone() {
+        env_unset(mut env, name.clone())
+    }
+    if st.ex.recipe is .Some(_) {
+        for b in scope.bindings.clone() {
+            if (b.export || jf.settings.export) && b.value.elements.len() > 0u64 {
+                env_set(mut env, b.name.clone(), b.value.join())
+            }
+        }
+        if !st.in_params {
+            for pair in scope.env.clone() {
+                env_set(mut env, pair.0.clone(), pair.1.clone())
+            }
+        }
+        for pair in scope.recipe_env.clone() {
+            env_set(mut env, pair.0.clone(), pair.1.clone())
+        }
+        for name in scope.recipe_unsets.clone() {
+            env_unset(mut env, name.clone())
+        }
+    }
+    env
+}
+
+pub fn eval_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let out = ""
+    let i = 0u64
+    for frag in line.fragments {
+        match frag {
+            .Text { text } => {
+                let t = replace_all(text.clone(), "{{{{", "{{")
+                if i == 0u64 && continued {
+                    t = std.text.trim_start(t)
+                }
+                out.push(t)
+            },
+            .Interp { expr } => {
+                let v = eval_expr(expr, jf, scope.clone(), st.clone())?
+                out.push(v.join())
+            },
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Evaluate a string in a string context, which requires a single element.
+pub fn eval_string(expr: Expr, what: str, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let v = eval_expr(expr, jf, scope, st)?
+    if v.elements.len() != 1u64 {
+        fail err_runtime("$what is a list but a string was expected")
+    }
+    v.elements[0].clone()
+}
+
+pub fn eval_bool_value(v: Value) -> bool {
+    v.elements.len() > 0u64
+}
+
+/// Expand `$VAR`, `${VAR}`, and leading `~` in a shell-expanded string.
+pub fn expand_shell_string(text: str, st: EvalState) -> str fails { JustError } {
+    let out = ""
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 36u8 { // $
+            if i + 1u64 < text.len() && text.byte(i + 1u64) == 36u8 {
+                out.push("$")
+                i += 2u64
+                continue
+            }
+            let start = i
+            i += 1u64
+            let name = ""
+            if i < text.len() && text.byte(i) == 123u8 {
+                i += 1u64
+                while i < text.len() && text.byte(i) != 125u8 {
+                    name.push_byte(text.byte(i))
+                    i += 1u64
+                }
+                if i < text.len() { i += 1u64 }
+            } else {
+                while i < text.len() && (is_ident_continue(text.byte(i)) || text.byte(i) == 63u8) {
+                    name.push_byte(text.byte(i))
+                    i += 1u64
+                }
+            }
+            if name.len() == 0u64 {
+                out.push("$")
+                continue
+            }
+            let n2 = name.clone()
+            let val = env_value(st.ex.env_vars.clone(), n2.clone())
+            match val {
+                .Some(v) => out.push(v),
+                .None => {
+                    fail err_runtime("shell expansion failed: error looking key '$n2' up: environment variable not found")
+                },
+            }
+            let _ = start
+        } else {
+            out.push_byte(b)
+            i += 1u64
+        }
+    }
+    out
+}
+
+/// Minimal regex matcher used until the regex package is wired in: supports literals, `.`, `*`,
+/// `+`, `?`, `^`, `$`, character classes and `|`. Anchored whole-string match semantics are handled
+/// by callers via `regex_match` (substring search unless anchored).
+pub fn regex_match(pattern: str, text: str) -> bool {
+    regex_search(pattern, text, 0u64)
+}
+
+pub fn regex_search(pattern: str, text: str, start: u64) -> bool {
+    let anchored = pattern.len() > 0u64 && pattern.byte(0u64) == 94u8
+    let pat = if anchored { pattern[1u64..pattern.len()].clone() } else { pattern.clone() }
+    let s = start
+    loop {
+        if regex_match_here(pat.clone(), text.clone(), s) { return true }
+        if anchored { return false }
+        if s >= text.len() { return false }
+        s += 1u64
+    }
+}
+
+pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
+    if pat.len() == 0u64 { return true }
+    // Alternation at top level
+    match find_top_level(pat.clone(), 124u8) {
+        .Some(bar) => {
+            let left = pat[0u64..bar].clone()
+            let right = pat[bar + 1u64..pat.len()].clone()
+            return regex_match_here(left, text.clone(), ti) || regex_match_here(right, text, ti)
+        },
+        .None => (),
+    }
+    if pat == "$" { return ti == text.len() }
+    let b = pat.byte(0u64)
+    let (atom_len, matches_at) = if b == 46u8 { // .
+        if ti >= text.len() { (1u64, false) } else { (1u64, true) }
+    } else if b == 94u8 { // ^
+        return ti == 0u64 && regex_match_here(pat[1u64..pat.len()].clone(), text, ti)
+    } else if b == 91u8 { // [
+        match class_end(pat.clone()) {
+            .Some(end) => {
+                let ok = ti < text.len() && class_contains(pat[1u64..end].clone(), text.byte(ti))
+                (end + 1u64, ok)
+            },
+            .None => (1u64, ti < text.len() && text.byte(ti) == 91u8),
+        }
+    } else {
+        (1u64, ti < text.len() && text.byte(ti) == b)
+    }
+    let next = atom_len
+    let quant = 0u64 // 0 none, 1 *, 2 +, 3 ?
+    if next < pat.len() {
+        let q = pat.byte(next)
+        if q == 42u8 { quant = 1u64; next += 1u64 }
+        else if q == 43u8 { quant = 2u64; next += 1u64 }
+        else if q == 63u8 { quant = 3u64; next += 1u64 }
+    }
+    let rest = pat[next..pat.len()].clone()
+    if quant == 0u64 {
+        if !matches_at { return false }
+        return regex_match_here(rest, text, ti + 1u64)
+    }
+    if quant == 3u64 {
+        if matches_at && regex_match_here(rest.clone(), text.clone(), ti + 1u64) { return true }
+        return regex_match_here(rest, text, ti)
+    }
+    if quant == 1u64 {
+        // greedy try counts from max down
+        let count = 0u64
+        let p = ti
+        let positions: Vec<u64> = Vec.new()
+        positions.push(ti)
+        while p < text.len() && atom_matches_at(pat.clone(), 0u64, atom_len, text.clone(), p) {
+            p += 1u64
+            positions.push(p)
+            count += 1u64
+        }
+        let k = count
+        loop {
+            if regex_match_here(rest.clone(), text.clone(), positions[k]) { return true }
+            if k == 0u64 { break }
+            k -= 1u64
+        }
+        return false
+    }
+    // +
+    let p = ti
+    let positions: Vec<u64> = Vec.new()
+    while p < text.len() && atom_matches_at(pat.clone(), 0u64, atom_len, text.clone(), p) {
+        p += 1u64
+        positions.push(p)
+    }
+    if positions.len() == 0u64 { return false }
+    let k = positions.len()
+    while k > 0u64 {
+        if regex_match_here(rest.clone(), text.clone(), positions[k - 1u64]) { return true }
+        k -= 1u64
+    }
+    false
+}
+
+pub fn atom_matches_at(pat: str, off: u64, atom_len: u64, text: str, ti: u64) -> bool {
+    if ti >= text.len() { return false }
+    let b = pat.byte(off)
+    if b == 46u8 { return true }
+    if b == 91u8 {
+        let end = off + atom_len - 1u64
+        return class_contains(pat[off + 1u64..end].clone(), text.byte(ti))
+    }
+    text.byte(ti) == b
+}
+
+pub fn class_end(pat: str) -> Option<u64> {
+    let i = 1u64
+    while i < pat.len() {
+        if pat.byte(i) == 93u8 && i > 1u64 { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn class_contains(cls: str, b: u8) -> bool {
+    let negate = cls.len() > 0u64 && cls.byte(0u64) == 94u8
+    let i = if negate { 1u64 } else { 0u64 }
+    let found = false
+    while i < cls.len() {
+        // Handle escapes \\d \\w \\s
+        if cls.byte(i) == 92u8 && i + 1u64 < cls.len() {
+            let c = cls.byte(i + 1u64)
+            if c == 100u8 && b >= 48u8 && b <= 57u8 { found = true }
+            else if c == 119u8 && (is_ident_start(b) || (b >= 48u8 && b <= 57u8)) { found = true }
+            else if c == 115u8 && (b == 32u8 || b == 9u8 || b == 10u8) { found = true }
+            i += 2u64
+            continue
+        }
+        if i + 2u64 < cls.len() && cls.byte(i + 1u64) == 45u8 {
+            if b >= cls.byte(i) && b <= cls.byte(i + 2u64) { found = true }
+            i += 3u64
+            continue
+        }
+        if cls.byte(i) == b { found = true }
+        i += 1u64
+    }
+    if negate { !found } else { found }
+}
+
+pub fn find_top_level(pat: str, needle: u8) -> Option<u64> {
+    let depth = 0u64
+    let i = 0u64
+    while i < pat.len() {
+        let b = pat.byte(i)
+        if b == 92u8 { i += 2u64; continue }
+        if b == 91u8 { depth += 1u64 }
+        else if b == 93u8 && depth > 0u64 { depth -= 1u64 }
+        else if b == needle && depth == 0u64 { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+
+pub fn validate_regex(pattern: str, jf: Justfile, line: u64, col: u64) -> () fails { JustError } {
+    // Basic syntax validation: balanced parentheses and brackets.
+    let depth = 0i64
+    let in_class = false
+    let i = 0u64
+    while i < pattern.len() {
+        let b = pattern.byte(i)
+        if b == 92u8 { i += 2u64; continue }
+        if in_class {
+            if b == 93u8 { in_class = false }
+        } else if b == 91u8 {
+            in_class = true
+        } else if b == 40u8 {
+            depth += 1i64
+        } else if b == 41u8 {
+            depth -= 1i64
+        } else if b == 123u8 {
+            // repetition operator missing expression when at start or after '(' or '|'
+            if i == 0u64 || pattern.byte(i - 1u64) == 40u8 || pattern.byte(i - 1u64) == 124u8 {
+                let msg = "regex parse error:\n    ${pattern}\n    ^\nerror: repetition operator missing expression"
+                let lt = if jf.path.len() == 0u64 { "".clone() } else { source_line(jf.text.clone(), line + 1u64) }
+                fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 2u64, lt)
+            }
+        }
+        i += 1u64
+    }
+    if depth > 0i64 {
+        let msg = "regex parse error:\n    ${pattern}\n    ^\nerror: unclosed group"
+        let lt = source_line(jf.text.clone(), line + 1u64)
+        fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 2u64, lt)
+    }
+    if depth < 0i64 {
+        let msg = "regex parse error:\n    ${pattern}\n    ^\nerror: unopened group"
+        let lt = source_line(jf.text.clone(), line + 1u64)
+        fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 2u64, lt)
+    }
+    ()
+}

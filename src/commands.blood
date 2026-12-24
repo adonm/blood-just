@@ -1,0 +1,1632 @@
+/// Non-executing subcommands: list, show, evaluate, summary, variables, groups, usage, init, etc.
+namespace just
+
+pub fn expr_source(e: Expr) -> str {
+    match e {
+        .Str { raw, value, .. } => if raw.len() > 0u64 { raw.clone() } else { value.clone() },
+        .ExpandString { raw, .. } => {
+            let s = "x"
+            s.push(raw)
+            s
+        },
+        .Backtick { raw, .. } => raw.clone(),
+        .Var { name, .. } => name.clone(),
+        .Call { name, args, .. } => {
+            let s = name.clone()
+            s.push("(")
+            let i = 0u64
+            for a in args {
+                if i > 0u64 { s.push(", ") }
+                s.push(expr_source(a))
+                i += 1u64
+            }
+            s.push(")")
+            s
+        },
+        .Concat { lhs, rhs, .. } => {
+            let s = expr_source(lhs)
+            s.push(" + ")
+            s.push(expr_source(rhs))
+            s
+        },
+        .Join { lhs, rhs, .. } => {
+            let s = match lhs {
+                .Some(l) => { let x = expr_source(l); x.push(" / "); x },
+                .None => "/ ".clone(),
+            }
+            s.push(expr_source(rhs))
+            s
+        },
+        .ListConcat { lhs, rhs } => {
+            let s = expr_source(lhs)
+            s.push(" ++ ")
+            s.push(expr_source(rhs))
+            s
+        },
+        .And { lhs, rhs } => {
+            let s = expr_source(lhs)
+            s.push(" && ")
+            s.push(expr_source(rhs))
+            s
+        },
+        .Or { lhs, rhs } => {
+            let s = expr_source(lhs)
+            s.push(" || ")
+            s.push(expr_source(rhs))
+            s
+        },
+        .Not { operand } => {
+            let s = "!"
+            s.push(expr_source(operand))
+            s
+        },
+        .Comparison { lhs, op, rhs, .. } => {
+            let s = expr_source(lhs)
+            if op is .Eq { s.push(" == ") }
+            else if op is .Ne { s.push(" != ") }
+            else if op is .RegexMatch { s.push(" =~ ") }
+            else { s.push(" !~ ") }
+            s.push(expr_source(rhs))
+            s
+        },
+        .Conditional { condition, then_expr, else_expr } => {
+            let s = "if "
+            s.push(expr_source(condition))
+            s.push(" { ")
+            s.push(expr_source(then_expr))
+            s.push(" }")
+            match else_expr {
+                .Some(e) => {
+                    s.push(" else { ")
+                    s.push(expr_source(e))
+                    s.push(" }")
+                },
+                .None => (),
+            }
+            s
+        },
+        .Group { inner } => {
+            let s = "("
+            s.push(expr_source(inner))
+            s.push(")")
+            s
+        },
+        .List { elements } => {
+            let s = "["
+            let i = 0u64
+            for e in elements {
+                if i > 0u64 { s.push(", ") }
+                s.push(expr_source(e))
+                i += 1u64
+            }
+            s.push("]")
+            s
+        },
+        .Assert { condition, message, .. } => {
+            let s = "assert("
+            s.push(expr_source(condition))
+            match message {
+                .Some(m) => { s.push(", "); s.push(expr_source(m)) },
+                .None => (),
+            }
+            s.push(")")
+            s
+        },
+        .FormatString { parts, raw, .. } => {
+            let delim = "\""
+            if startswith(raw.clone(), "f\"\"\"") { delim = "\"\"\"" }
+            else if startswith(raw.clone(), "f'''") { delim = "'''" }
+            else if startswith(raw.clone(), "f'") { delim = "'" }
+            let s = "f"
+            s.push(delim.clone())
+            let i = 0u64
+            for p in parts {
+                if i > 0u64 {
+                    s.push("{{ ")
+                    match p.expr {
+                        .Some(e) => s.push(expr_source(e)),
+                        .None => (),
+                    }
+                    s.push(" }}")
+                }
+                s.push(p.text)
+                i += 1u64
+            }
+            s.push(delim)
+            s
+        },
+    }
+}
+
+pub fn param_source(p: Param) -> str {
+    let s = ""
+    if p.kind == .Plus { s.push("+") }
+    else if p.kind == .Star { s.push("*") }
+    if p.export { s.push("$") }
+    s.push(p.name.clone())
+    match p.default {
+        .Some(d) => {
+            s.push("=")
+            let x = expr_source(d)
+            s.push(x)
+        },
+        .None => (),
+    }
+    s
+}
+
+pub fn recipe_signature(name: str, recipe: Recipe) -> str {
+    let s = name.clone()
+    let has_opt = false
+    for p in recipe.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { has_opt = true }
+    }
+    if has_opt { s.push(" [OPTIONS]") }
+    for p in recipe.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { continue }
+        s.push(" ")
+        s.push(param_source(p))
+    }
+    s
+}
+
+pub fn recipe_signature_colored(name: str, recipe: Recipe, cfg: Config) -> str {
+    if cfg.color != "always" { return recipe_signature(name, recipe) }
+    let s = name.clone()
+    let has_opt = false
+    for p in recipe.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { has_opt = true }
+    }
+    if has_opt { s.push(" [OPTIONS]") }
+    for p in recipe.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { continue }
+        s.push(" ")
+        if p.kind == .Plus { s.push("\x1b[35m+\x1b[0m") }
+        else if p.kind == .Star { s.push("\x1b[35m*\x1b[0m") }
+        if p.export { s.push("$") }
+        s.push("\x1b[36m")
+        s.push(p.name.clone())
+        s.push("\x1b[0m")
+        match p.default {
+            .Some(d) => {
+                s.push("=")
+                s.push("\x1b[32m")
+                s.push(expr_source(d))
+                s.push("\x1b[0m")
+            },
+            .None => (),
+        }
+    }
+    s
+}
+
+pub fn append_doc_colored(mut out: str, doc: str) {
+    let i = 0u64
+    while i < doc.len() {
+        if doc.byte(i) == 96u8 {
+            let start = i
+            let j = i + 1u64
+            let end = doc.len()
+            while j < doc.len() {
+                if doc.byte(j) == 96u8 {
+                    end = j + 1u64
+                    break
+                }
+                j += 1u64
+            }
+            out.push("\x1b[36m")
+            out.push(doc[start..end].clone())
+            out.push("\x1b[0m")
+            i = end
+        } else {
+            let start = i
+            while i < doc.len() && doc.byte(i) != 96u8 { i += 1u64 }
+            out.push("\x1b[34m")
+            out.push(doc[start..i].clone())
+            out.push("\x1b[0m")
+        }
+    }
+    ()
+}
+
+pub fn attr_source(a: Attr) -> str {
+    let s = "["
+    s.push(a.name.clone())
+    if a.positional.len() > 0u64 {
+        s.push("(")
+        let i = 0u64
+        for e in a.positional.clone() {
+            if i > 0u64 { s.push(", ") }
+            s.push(expr_source(e))
+            i += 1u64
+        }
+        for kw in a.keywords.clone() {
+            if i > 0u64 { s.push(", ") }
+            s.push(kw.name.clone())
+            match kw.value {
+                .Some(v) => { s.push("="); s.push(expr_source(v)) },
+                .None => (),
+            }
+            i += 1u64
+        }
+        s.push(")")
+    }
+    s.push("]")
+    s
+}
+
+pub fn recipe_doc(r: Recipe) -> Option<str> {
+    match attr_find(r.attributes.clone(), "doc") {
+        .Some(a) => {
+            if a.positional.len() == 0u64 { return .None }
+            let dv = match a.positional[0] {
+                .Str { value, .. } => value.clone(),
+                _ => expr_source(a.positional[0].clone()),
+            }
+            let dt = trim(dv)
+            if dt.len() == 0u64 { return .None }
+            return .Some(dt)
+        },
+        .None => (),
+    }
+    r.doc.clone()
+}
+
+pub fn recipe_groups(r: Recipe) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for a in r.attributes.clone() {
+        if a.name == "group" && a.positional.len() > 0u64 {
+            match a.positional[0] {
+                .Str { value, .. } => push_unique(mut out, value.clone()),
+                _ => (),
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+pub fn recipe_show_text(r: Recipe, alias_line: Option<str>) -> str {
+    let out = ""
+    match alias_line {
+        .Some(a) => { out.push(a.clone()); out.push("\n") },
+        .None => (),
+    }
+    let has_doc_attr = attr_find(r.attributes.clone(), "doc") is .Some(_)
+    match recipe_doc(r.clone()) {
+        .Some(d) => if !has_doc_attr { out.push("# "); out.push(d); out.push("\n") },
+        .None => (),
+    }
+    for a in r.attributes.clone() {
+        out.push(attr_source(a))
+        out.push("\n")
+    }
+    if r.quiet { out.push("@") }
+    out.push(r.name.clone())
+    for p in r.params.clone() {
+        out.push(" ")
+        out.push(param_source(p))
+    }
+    out.push(":")
+    let i = 0u64
+    for d in r.deps.clone() {
+        if i == r.priors { out.push(" &&") }
+        out.push(" ")
+        out.push(join_path_components(d.target.clone(), "::".clone()))
+        if d.args.len() > 0u64 {
+            out.push(" (")
+            let j = 0u64
+            for a in d.args.clone() {
+                if j > 0u64 { out.push(" ") }
+                out.push(expr_source(a.expr))
+                j += 1u64
+            }
+            out.push(")")
+        }
+        i += 1u64
+    }
+    for line in r.body.clone() {
+        out.push("\n    ")
+        for frag in line.fragments.clone() {
+            match frag {
+                .Text { text } => out.push(replace_all(text.clone(), "{{{{", "{{")),
+                .Interp { expr } => {
+                    out.push("{{ ")
+                    out.push(expr_source(expr))
+                    out.push(" }}")
+                },
+            }
+        }
+    }
+    out.push("\n")
+    out
+}
+
+pub fn module_path_from_positional(cfg: Config) -> Vec<str> fails { JustError } {
+    module_path_from_values(cfg.positional.clone())?
+}
+
+pub fn module_path_from_values(values: Vec<str>) -> Vec<str> fails { JustError } {
+    let original = join_path_components(values.clone(), " ".clone())
+    let path: Vec<str> = if values.len() == 1u64 && contains_byte(values[0].clone(), 32u8) {
+        let parts: Vec<str> = Vec.new()
+        for p in std.text.split(values[0].clone(), " ") {
+            if p.len() > 0u64 { parts.push(p.clone()) }
+        }
+        parts
+    } else {
+        values.clone()
+    }
+    let components: Vec<str> = Vec.new()
+    if path.len() == 1u64 {
+        let first = path[0].clone()
+        if startswith(first.clone(), ":") || endswith(first.clone(), ":") || contains_substr(first.clone(), ":::") || first.len() == 0u64 {
+            fail err_runtime("invalid module path `$original`")
+        }
+        for c in std.text.split(first, "::") { components.push(c.clone()) }
+    } else {
+        for p in path { components.push(p.clone()) }
+    }
+    for c in components.clone() {
+        if !is_valid_module_component(c.clone()) {
+            fail err_runtime("invalid module path `$original`")
+        }
+    }
+    components
+}
+
+pub fn contains_substr(s: str, needle: str) -> bool {
+    match str_index_of(s, needle) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+pub fn validate_module_path(comps: Vec<str>, original: str) -> () fails { JustError } {
+    for c in comps {
+        if !is_valid_module_component(c.clone()) {
+            fail err_runtime("invalid module path `$original`")
+        }
+    }
+    ()
+}
+
+pub fn resolve_module_for_command(root: Justfile, comps: Vec<str>) -> (Vec<str>, Justfile) fails { JustError } {
+    if comps.len() == 0u64 { return (Vec.new(), root.clone()) }
+    match resolve_module_path(root.clone(), Vec.new(), comps.clone(), 0u64) {
+        .Some(p) => {
+            match sub_jf(root.clone(), p.clone()) {
+                .Some(j) => return (p, j),
+                .None => (),
+            }
+        },
+        .None => (),
+    }
+    // Build a useful error.
+    let cur_path: Vec<str> = Vec.new()
+    let cur = root.clone()
+    for c in comps.clone() {
+        match find_module_decl(cur.clone(), c.clone()) {
+            .Some(m) => {
+                match m.loaded {
+                    .Some(child) => {
+                        cur_path.push(c.clone())
+                        cur = child.clone()
+                        continue
+                    },
+                    .None => {
+                        let full = join_path_components(append_path(cur_path.clone(), c.clone()), "::".clone())
+                        fail err_runtime("optional module `$full` is absent")
+                    },
+                }
+            },
+            .None => {
+                match find_alias_named(cur.clone(), c.clone()) {
+                    .Some(a) => {
+                        match resolve_module_path(root.clone(), cur_path.clone(), a.target.clone(), 0u64) {
+                            .Some(np) => { cur_path = np.clone(); cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }; continue },
+                            .None => (),
+                        }
+                    },
+                    .None => (),
+                }
+                let full = join_path_components(append_path(cur_path.clone(), c.clone()), "::".clone())
+                fail err_runtime("justfile does not contain submodule `$full`")
+            },
+        }
+    }
+    let cp = join_path_components(comps, "::".clone())
+    fail err_runtime("justfile does not contain submodule `$cp`")
+}
+
+pub fn resolve_module_for_list(root: Justfile, comps: Vec<str>, original: str) -> (Vec<str>, Justfile) fails { JustError } {
+    validate_module_path(comps.clone(), original)?
+    let r = resolve_module_for_command(root, comps)?
+    r
+}
+
+pub fn doc_of_module(jf: Justfile) -> Option<str> {
+    // Module doc is stored on the Module declaration, not on Justfile; callers can look it up.
+    jf.doc.clone()
+}
+
+pub fn list_text(root: Justfile, cfg: Config, module_path: Vec<str>, jf: Justfile) -> str fails { JustError } {
+    let out = ""
+    if cfg.groups_filter.len() > 0u64 {
+        let all_groups: Vec<str> = collect_visible_groups(jf.clone(), cfg.clone())
+        for g in cfg.groups_filter.clone() {
+            let found = false
+            for ag in all_groups.clone() { if ag == g { found = true } }
+            if !found {
+                fail err_runtime("justfile does not contain group `$g`")
+            }
+        }
+    }
+    out.push(cfg.list_heading.clone())
+    let prefix = cfg.list_prefix.clone()
+    if cfg.list_submodules {
+        // Expanded module entries.
+        let entries = build_list_entries(root.clone(), module_path.clone(), jf.clone(), cfg.clone(), prefix.clone(), 0u64)?
+        out.push(entries)
+        return out
+    }
+    let entries = build_list_entries(root.clone(), module_path.clone(), jf.clone(), cfg.clone(), prefix.clone(), 0u64)?
+    out.push(entries)
+    out
+}
+
+pub fn collect_visible_groups(jf: Justfile, cfg: Config) -> Vec<str> {
+    let groups: Vec<str> = Vec.new()
+    for r in jf.recipes.clone() {
+        if !cfg.include_private && r.private { continue }
+        if disabled_recipe_modules(jf.clone(), jf.module_path.clone(), r.clone(), Vec.new()).len() > 0u64 { continue }
+        for g in recipe_groups(r.clone()) { push_unique(mut groups, g) }
+    }
+    for m in jf.modules.clone() {
+        if !cfg.include_private && m.private { continue }
+        if m.loaded is .None { continue }
+        for a in m.attributes.clone() {
+            if a.name == "group" && a.positional.len() > 0u64 {
+                match a.positional[0] {
+                    .Str { value, .. } => push_unique(mut groups, value.clone()),
+                    _ => (),
+                }
+            }
+        }
+    }
+    if !cfg.unsorted { groups.sort() }
+    groups
+}
+
+pub fn aliases_for_recipe(root: Justfile, module_path: Vec<str>, jf: Justfile, recipe: Recipe, cfg: Config) -> (Vec<str>, Vec<Alias>) {
+    let direct: Vec<str> = Vec.new()
+    let cross: Vec<Alias> = Vec.new()
+    if cfg.no_aliases {
+        return (direct, cross)
+    }
+    for a in jf.aliases.clone() {
+        if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
+        if disabled_alias_modules(root.clone(), module_path.clone(), a.clone()).len() > 0u64 { continue }
+        match resolve_recipe_target(root.clone(), module_path.clone(), a.target.clone(), 0u64) {
+            .Some((mp, r)) => {
+                if r.name == recipe.name && path_eq(mp.clone(), module_path.clone()) {
+                    direct.push(a.name.clone())
+                } else {
+                    cross.push(a.clone())
+                }
+            },
+            .None => {
+                // Alias to module or unknown target: cross-module display if it resolves.
+                match resolve_recipe_target(root.clone(), Vec.new(), a.target.clone(), 0u64) {
+                    .Some(_) => cross.push(a.clone()),
+                    .None => (),
+                }
+            },
+        }
+    }
+    direct.sort()
+    (direct, cross)
+}
+
+pub fn build_list_entries(
+    root: Justfile,
+    module_path: Vec<str>,
+    jf: Justfile,
+    cfg: Config,
+    prefix: str,
+    depth: u64,
+) -> str fails { JustError } {
+    // Build entries: recipes (with aliases), cross-module aliases, modules.
+    // Visible recipes sorted alphabetically unless unsorted.
+    let recipes: Vec<Recipe> = Vec.new()
+    for r in jf.recipes.clone() {
+        if !cfg.include_private && r.private { continue }
+        if disabled_recipe_modules(root.clone(), module_path.clone(), r.clone(), Vec.new()).len() > 0u64 { continue }
+        recipes.push(r.clone())
+    }
+    if !cfg.unsorted {
+        sort_recipes_by_name(mut recipes)
+    }
+    // Modules.
+    let subs: Vec<Module> = Vec.new()
+    for m in jf.modules.clone() {
+        if !cfg.include_private && m.private { continue }
+        if m.loaded is .None { continue }
+        subs.push(m.clone())
+    }
+    if !cfg.unsorted { sort_modules_by_name(mut subs) }
+
+    // Cross-module recipe aliases.
+    let cross: Vec<Alias> = Vec.new()
+    for a in jf.aliases.clone() {
+        if cfg.no_aliases { continue }
+        if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
+        if disabled_alias_modules(root.clone(), module_path.clone(), a.clone()).len() > 0u64 { continue }
+        match resolve_recipe_target(root.clone(), module_path.clone(), a.target.clone(), 0u64) {
+            .Some((mp, r)) => {
+                if !path_eq(mp.clone(), module_path.clone()) { cross.push(a.clone()) }
+            },
+            .None => match resolve_recipe_target(root.clone(), Vec.new(), a.target.clone(), 0u64) {
+                .Some((mp, r)) => if !path_eq(mp.clone(), module_path.clone()) { cross.push(a.clone()) },
+                .None => (),
+            },
+        }
+    }
+
+    // Group membership for entries.
+    let groups = collect_visible_groups(jf.clone(), cfg.clone())
+    let selected_groups: Vec<str> = if cfg.groups_filter.len() > 0u64 { cfg.groups_filter.clone() } else { groups.clone() }
+    let has_groups = groups.len() > 0u64
+    let has_ungrouped = compute_has_ungrouped(recipes.clone(), subs.clone(), cross.clone())
+    let ordered: Vec<Option<str>> = Vec.new()
+    if cfg.groups_filter.len() > 0u64 {
+        for g in cfg.groups_filter.clone() { ordered.push(Option.Some(g.clone())) }
+    } else {
+        if has_ungrouped || selected_groups.len() == 0u64 { ordered.push(Option.None) }
+        for g in selected_groups.clone() { ordered.push(Option.Some(g.clone())) }
+    }
+
+    let out = ""
+    let first_group = true
+    for maybe_group in ordered {
+        if !first_group && (has_groups) { out.push("\n") }
+        let group_name = match maybe_group.clone() { .Some(g) => g.clone(), .None => "".clone() }
+        // Determine entries in this group.
+        let group_recipes: Vec<Recipe> = Vec.new()
+        let group_subs: Vec<Module> = Vec.new()
+        let group_cross: Vec<Alias> = Vec.new()
+        if maybe_group is .None {
+            for r in recipes.clone() {
+                if recipe_groups(r.clone()).len() > 0u64 { continue }
+                group_recipes.push(r.clone())
+            }
+            for m in subs.clone() {
+                if module_groups(m.clone()).len() > 0u64 { continue }
+                group_subs.push(m.clone())
+            }
+            for a in cross.clone() {
+                group_cross.push(a.clone())
+            }
+        } else {
+            for r in recipes.clone() {
+                for rg in recipe_groups(r.clone()) {
+                    if rg == group_name { group_recipes.push(r.clone()); break }
+                }
+            }
+            for m in subs.clone() {
+                for mg in module_groups(m.clone()) {
+                    if mg == group_name { group_subs.push(m.clone()); break }
+                }
+            }
+        }
+        if group_recipes.len() == 0u64 && group_subs.len() == 0u64 && group_cross.len() == 0u64 {
+            continue
+        }
+        // Signature widths (only for this group).
+        let maxw = compute_max_width(root.clone(), module_path.clone(), jf.clone(), cfg.clone(), group_recipes.clone(), group_subs.clone(), group_cross.clone())
+        if maybe_group is .Some(_) {
+            out.push(prefix.clone())
+            out.push("[$group_name]\n")
+        }
+        for r in group_recipes {
+            let sig = recipe_signature(r.name.clone(), r.clone())
+            let sig_disp = recipe_signature_colored(r.name.clone(), r.clone(), cfg.clone())
+            let (aliases, _) = aliases_for_recipe(root.clone(), module_path.clone(), jf.clone(), r.clone(), cfg.clone())
+            let doc = recipe_doc(r.clone())
+            let inline_doc: Option<str> = doc.clone()
+            let too_wide = sig.len() > 50u64
+            let multiline = match doc.clone() { .Some(d) => count_lines(d.clone()) > 1u64, .None => false }
+            if too_wide || multiline {
+                match doc.clone() {
+                    .Some(d) => {
+                        for line in std.text.split(d, "\n") {
+                            out.push(prefix.clone())
+                            out.push("# ")
+                            out.push(line.clone())
+                            out.push("\n")
+                        }
+                    },
+                    .None => (),
+                }
+                inline_doc = .None
+            }
+            out.push(prefix.clone())
+            out.push(sig_disp)
+            let sep_aliases: Vec<str> = if cfg.alias_style == "separate" { aliases.clone() } else { Vec.new() }
+            append_list_comment(mut out, sig.clone(), inline_doc, aliases, cfg.clone(), maxw)
+            first_group = false
+            if sep_aliases.len() > 0u64 {
+                for al in sep_aliases {
+                    let adoc = "alias for `"
+                    adoc.push(r.name.clone())
+                    adoc.push("`")
+                    out.push(prefix.clone())
+                    out.push(al.clone())
+                    append_list_comment(mut out, al.clone(), .Some(adoc), Vec.new(), cfg.clone(), maxw)
+                }
+            }
+        }
+        for a in group_cross {
+            let sig = a.name.clone()
+            let doc: Option<str> = .None
+            match resolve_recipe_target(root.clone(), Vec.new(), a.target.clone(), 0u64) {
+                .Some((mp, r)) => {
+                    let tfull = join_path_components(append_path(mp.clone(), r.name.clone()), "::".clone())
+                    let d = "alias for `"
+                    d.push(tfull)
+                    d.push("`")
+                    doc = .Some(d)
+                },
+                .None => (),
+            }
+            out.push(prefix.clone())
+            out.push(sig.clone())
+            append_list_comment(mut out, sig.clone(), doc, Vec.new(), cfg.clone(), maxw)
+            first_group = false
+        }
+        if cfg.list_submodules {
+            let si = 0u64
+            for m in group_subs.clone() {
+                if si > 0u64 && groups.len() == 0u64 { out.push("\n") }
+                out.push(prefix.clone())
+                out.push(m.name.clone())
+                out.push(":\n")
+                match m.loaded {
+                    .Some(child) => {
+                        let subtext = build_list_entries(root.clone(), append_path(module_path.clone(), m.name.clone()), child, cfg.clone(), "${prefix}    ", depth + 1u64)?
+                        out.push(subtext)
+                    },
+                    .None => (),
+                }
+                si += 1u64
+            }
+        } else {
+            for m in group_subs {
+                let sig = "${m.name.clone()} ..."
+                let aliases: Vec<str> = Vec.new()
+                out.push(prefix.clone())
+                out.push(sig.clone())
+                append_list_comment(mut out, sig, m.doc.clone(), aliases, cfg.clone(), maxw)
+            }
+        }
+        first_group = false
+    }
+    out
+}
+
+pub fn compute_has_ungrouped(recipes: Vec<Recipe>, subs: Vec<Module>, cross: Vec<Alias>) -> bool {
+    for r in recipes.clone() { if recipe_groups(r).len() == 0u64 { return true } }
+    for m in subs { if module_groups(m).len() == 0u64 { return true } }
+    cross.len() > 0u64
+}
+
+pub fn module_groups(m: Module) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for a in m.attributes.clone() {
+        if a.name == "group" && a.positional.len() > 0u64 {
+            match a.positional[0] { .Str { value, .. } => push_unique(mut out, value.clone()), _ => () }
+        }
+    }
+    out.sort()
+    out
+}
+
+pub fn compute_max_width(
+    root: Justfile,
+    module_path: Vec<str>,
+    jf: Justfile,
+    cfg: Config,
+    recipes: Vec<Recipe>,
+    subs: Vec<Module>,
+    cross: Vec<Alias>,
+) -> u64 {
+    let w = 0u64
+    for r in recipes.clone() {
+        let sig = recipe_signature(r.name.clone(), r.clone())
+        if sig.len() <= 50u64 && sig.len() > w { w = sig.len() }
+        let (aliases, _) = aliases_for_recipe(root.clone(), module_path.clone(), jf.clone(), r.clone(), cfg.clone())
+        for a in aliases {
+            if a.len() <= 50u64 && a.len() > w { w = a.len() }
+        }
+    }
+    for m in subs.clone() {
+        let sig = "${m.name} ..."
+        if sig.len() <= 50u64 && sig.len() > w { w = sig.len() }
+    }
+    for a in cross.clone() {
+        if a.name.len() <= 50u64 && a.name.len() > w { w = a.name.len() }
+    }
+    w
+}
+
+pub fn append_list_comment(mut out: str, sig: str, doc: Option<str>, aliases: Vec<str>, cfg: Config, max_width: u64) {
+    let inline_aliases = cfg.alias_style != "separate" && aliases.len() > 0u64
+    let doc_single = match doc.clone() {
+        .Some(d) => count_lines(d.clone()) <= 1u64 && sig.len() <= 50u64,
+        .None => false,
+    }
+    if doc is .Some(d) && !doc_single {
+        // multi-line doc printed above handled by caller? simplistic print inline first line
+    }
+    let pad = if max_width + 1u64 > sig.len() { max_width + 1u64 - sig.len() } else { 1u64 }
+    let has_doc = match doc.clone() { .Some(_) => true, .None => false }
+    if inline_aliases || has_doc {
+        let p = 0u64
+        while p < pad { out.push(" "); p += 1u64 }
+        if cfg.color == "always" {
+            out.push("\x1b[34m#\x1b[0m")
+        } else {
+            out.push("#")
+        }
+        if cfg.alias_style == "left" && inline_aliases {
+            out.push(" ")
+            out.push(alias_suffix(aliases.clone()))
+            out.push(" ")
+        }
+        match doc {
+            .Some(d) => {
+                if d == "__TARGET__" { out.push(" alias for target") } else {
+                    if !(cfg.alias_style == "left" && inline_aliases) { out.push(" ") }
+                    if cfg.color == "always" { append_doc_colored(mut out, d) } else { out.push(d) }
+                }
+            },
+            .None => (),
+        }
+        if cfg.alias_style == "right" && inline_aliases {
+            out.push(" ")
+            out.push(alias_suffix(aliases))
+        }
+    }
+    out.push("\n")
+}
+
+pub fn alias_suffix(aliases: Vec<str>) -> str {
+    let s = if aliases.len() == 1u64 { "[alias: " } else { "[aliases: " }
+    s.push(join_elements(Value { elements: aliases.clone() }, ", ".clone()))
+    s.push("]")
+    s
+}
+
+pub fn count_lines(s: str) -> u64 {
+    let n = 1u64
+    for i in 0..s.len() { if s.byte(i) == 10u8 { n += 1u64 } }
+    n
+}
+
+pub fn sort_modules_by_name(mut subs: Vec<Module>) {
+    // insertion sort by name
+    let i = 1u64
+    while i < subs.len() {
+        let key = subs[i].clone()
+        let j = i
+        while j > 0u64 && subs[j - 1u64].name > key.name {
+            subs[j] = subs[j - 1u64].clone()
+            j -= 1u64
+        }
+        subs[j] = key
+        i += 1u64
+    }
+}
+
+pub fn sort_recipes_by_name(mut rs: Vec<Recipe>) {
+    let i = 1u64
+    while i < rs.len() {
+        let key = rs[i].clone()
+        let j = i
+        while j > 0u64 && rs[j - 1u64].name > key.name {
+            rs[j] = rs[j - 1u64].clone()
+            j -= 1u64
+        }
+        rs[j] = key
+        i += 1u64
+    }
+}
+
+pub fn append_path_dup(base: Vec<str>, child: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for b in base { out.push(b.clone()) }
+    out.push(child.clone())
+    out
+}
+
+pub fn find_suggestion(input: str, candidates: Vec<str>) -> Option<str> {
+    let best: Option<str> = .None
+    let best_d = 3u64
+    for c in candidates {
+        let d = edit_distance(input.clone(), c.clone(), 3u64)
+        if d < best_d { best_d = d; best = .Some(c.clone()) }
+    }
+    best
+}
+
+pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
+    if a == b { return 0u64 }
+    let la = a.len(); let lb = b.len()
+    if la > lb + cap || lb > la + cap { return cap + 1u64 }
+    let dp: Vec<u64> = Vec.new()
+    for j in 0..lb + 1u64 { dp.push(j) }
+    let i = 1u64
+    while i <= la {
+        let prev = dp[0]
+        dp[0] = i
+        let j = 1u64
+        let prev_row = prev
+        while j <= lb {
+            let tmp = dp[j]
+            let cost = 1u64
+            if a.byte(i - 1u64) == b.byte(j - 1u64) { cost = 0u64 }
+            let del = dp[j] + 1u64
+            let ins = dp[j - 1u64] + 1u64
+            let sub = prev_row + cost
+            let m = del
+            if ins < m { m = ins }
+            if sub < m { m = sub }
+            dp[j] = m
+            prev_row = tmp
+            j += 1u64
+        }
+        i += 1u64
+    }
+    dp[lb]
+}
+
+pub fn visible_recipe_paths(root: Justfile, cfg: Config) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    collect_recipe_paths(root.clone(), root.clone(), Vec.new(), cfg.clone(), mut out)
+    out
+}
+
+pub fn collect_recipe_paths(root: Justfile, jf: Justfile, base: Vec<str>, cfg: Config, mut out: Vec<str>) {
+    let recipes_ordered = jf.recipes.clone()
+    if !cfg.unsorted { sort_recipes_by_name(mut recipes_ordered) }
+    for r in recipes_ordered.clone() {
+        if !cfg.include_private && r.private { continue }
+        if disabled_recipe_modules(root.clone(), base.clone(), r.clone(), Vec.new()).len() > 0u64 { continue }
+        let p: Vec<str> = Vec.new()
+        for b in base.clone() { p.push(b.clone()) }
+        p.push(r.name.clone())
+        out.push(join_path_components(p, "::".clone()))
+    }
+    let mods: Vec<Module> = Vec.new()
+    for m in jf.modules.clone() {
+        if !cfg.include_private && m.private { continue }
+        if m.loaded is .None { continue }
+        mods.push(m.clone())
+    }
+    if !cfg.unsorted { sort_modules_by_name(mut mods) }
+    for m in mods {
+        match m.loaded {
+            .Some(child) => collect_recipe_paths(root.clone(), child, append_path(base.clone(), m.name.clone()), cfg.clone(), mut out),
+            .None => (),
+        }
+    }
+}
+
+pub fn show_text(root: Justfile, cfg: Config) -> str needs { std.sys.Fs } fails { JustError } {
+    let comps = module_path_from_positional(cfg.clone())?
+    if comps.len() == 0u64 {
+        fail err_runtime("`--show` requires recipe")
+    }
+    match check_absent_path(root.clone(), comps.clone()) {
+        .Some(full) => fail err_runtime("optional module `$full` is absent"),
+        .None => (),
+    }
+    let last = comps[comps.len() - 1u64].clone()
+    let ancestors: Vec<str> = Vec.new()
+    for i in 0..comps.len() - 1u64 { ancestors.push(comps[i].clone()) }
+    let mpath = match resolve_module_path(root.clone(), Vec.new(), ancestors.clone(), 0u64) {
+        .Some(mp) => mp,
+        .None => {
+            // Distinguish unknown submodule from recipe.
+            if ancestors.len() > 0u64 {
+                let full = join_path_components(ancestors.clone(), "::".clone())
+                fail err_runtime("justfile does not contain submodule `$full`")
+            }
+            Vec.new()
+        },
+    }
+    let jf = match sub_jf(root.clone(), mpath.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+    // Alias?
+    match find_alias_named(jf.clone(), last.clone()) {
+        .Some(a) => {
+            let dmods = disabled_alias_modules(root.clone(), mpath.clone(), a.clone())
+            if dmods.len() > 0u64 { fail disabled_alias_error(a.name.clone(), dmods) }
+            let target = join_path_components(a.target.clone(), "::".clone())
+            match resolve_recipe_target(root.clone(), mpath.clone(), a.target.clone(), 0u64) {
+                .Some((mp, r)) => {
+                    let alias_line = "alias ${a.name} := ${target}"
+                    return recipe_show_text(r, .Some(alias_line))
+                },
+                .None => {
+                    let lt = line_text_for(a.source_path.clone(), a.line, jf.clone())
+                    fail err_compile("alias `${a.name}` has an unknown target `$target`", a.source_path.clone(), a.line + 1u64, a.col + 1u64, a.name.len(), lt)
+                },
+            }
+        },
+        .None => (),
+    }
+    match find_recipe_named(jf.clone(), last.clone()) {
+        .Some(r) => {
+            let dmods = disabled_recipe_modules(root.clone(), mpath.clone(), r.clone(), Vec.new())
+            if dmods.len() > 0u64 { fail disabled_recipe_error(r.name.clone(), dmods) }
+            return recipe_show_text(r, .None)
+        },
+        .None => (),
+    }
+    // Suggestions.
+    let cands: Vec<str> = Vec.new()
+    let cand_alias: Vec<bool> = Vec.new()
+    for r in jf.recipes.clone() {
+        if !cfg.include_private && r.private { continue }
+        cands.push(r.name.clone()); cand_alias.push(false)
+    }
+    for a in jf.aliases.clone() {
+        if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
+        cands.push(a.name.clone()); cand_alias.push(true)
+    }
+    let best: Option<u64> = .None
+    let best_name = ""
+    let best_is_alias = false
+    for i in 0..cands.len() {
+        let d = edit_distance(last.clone(), cands[i].clone(), 3u64)
+        if d < 3u64 {
+            match best {
+                .None => { best = .Some(d); best_name = cands[i].clone(); best_is_alias = cand_alias[i].clone() },
+                .Some(bd) => if d < bd { best = .Some(d); best_name = cands[i].clone(); best_is_alias = cand_alias[i].clone() },
+            }
+        }
+    }
+    match best {
+        .Some(_) => {
+            if best_is_alias {
+                match find_alias_named(jf.clone(), best_name.clone()) {
+                    .Some(a) => {
+                        match resolve_recipe_target(root.clone(), mpath.clone(), a.target.clone(), 0u64) {
+                            .Some((mp2, r2)) => {
+                                let tp = join_path_components(append_path_keep(mp2.clone(), r2.name.clone()), "::".clone())
+                                fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `${best_name}`, an alias for `${tp}`?")
+                            },
+                            .None => fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `$best_name`?"),
+                        }
+                    },
+                    .None => fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `$best_name`?"),
+                }
+            } else {
+                fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `$best_name`?")
+            }
+        },
+        .None => fail err_runtime("justfile does not contain recipe `$last`"),
+    }
+}
+
+pub fn append_path_keep(base: Vec<str>, child: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for b in base { out.push(b.clone()) }
+    out.push(child.clone())
+    out
+}
+
+pub fn module_data_for(modules: Vec<ModuleData>, path: Vec<str>) -> i64 {
+    find_module(modules, path)
+}
+
+pub fn summary_text(root: Justfile, cfg: Config) -> str {
+    let paths = visible_recipe_paths(root.clone(), cfg.clone())
+    let out = ""
+    let i = 0u64
+    for p in paths {
+        if i > 0u64 { out.push(" ") }
+        out.push(p)
+        i += 1u64
+    }
+    out.push("\n")
+    out
+}
+
+pub fn variables_text(root: Justfile) -> str {
+    let names: Vec<str> = Vec.new()
+    for a in root.assignments.clone() {
+        if a.private { continue }
+        names.push(a.name.clone())
+    }
+    names.sort()
+    let out = ""
+    let i = 0u64
+    for n in names {
+        if i > 0u64 { out.push(" ") }
+        out.push(n)
+        i += 1u64
+    }
+    out.push("\n")
+    out
+}
+
+pub fn groups_text(root: Justfile, cfg: Config) -> str {
+    let out = "Recipe groups:\n"
+    let groups = collect_visible_groups(root, cfg.clone())
+    for g in groups {
+        out.push(cfg.list_prefix.clone())
+        out.push(g)
+        out.push("\n")
+    }
+    out
+}
+
+pub fn usage_text(root: Justfile, cfg: Config) -> str needs { std.sys.Stdio } fails { JustError } {
+    let comps = module_path_from_positional(cfg.clone())?
+    match check_absent_path(root.clone(), comps.clone()) {
+        .Some(full) => fail err_runtime("optional module `$full` is absent"),
+        .None => (),
+    }
+    if comps.len() == 0u64 {
+        let out = "Usage:\n"
+        let recipes: Vec<Recipe> = Vec.new()
+        for r in root.recipes.clone() {
+            if !cfg.include_private && r.private { continue }
+            if disabled_recipe_modules(root.clone(), Vec.new(), r.clone(), Vec.new()).len() > 0u64 { continue }
+            recipes.push(r.clone())
+        }
+        if !cfg.unsorted { sort_recipes_by_name(mut recipes) }
+        if recipes.len() == 0u64 {
+            if !cfg.quiet { return out } // empty root: just "Usage:"? not tested
+            return out
+        }
+        let first = true
+        for r in recipes {
+            if !first { out.push("\n") }
+            first = false
+            match recipe_doc(r.clone()) {
+                .Some(d) => {
+                    for line in std.text.split(d, "\n") {
+                        out.push("    # ")
+                        out.push(line.clone())
+                        out.push("\n")
+                    }
+                },
+                .None => (),
+            }
+            out.push("    ")
+            out.push(usage_short_header(root.clone(), Vec.new(), r.clone()))
+            out.push("\n")
+            for p in r.params.clone() {
+                out.push("      ")
+                out.push(usage_param(p, true))
+                out.push("\n")
+            }
+        }
+        return out
+    }
+    // Try module path (including aliases) first.
+    match resolve_module_path(root.clone(), Vec.new(), comps.clone(), 0u64) {
+        .Some(mp) => {
+            let jf = match sub_jf(root.clone(), mp.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+            let recipes: Vec<Recipe> = Vec.new()
+            for r in jf.recipes.clone() {
+                if !cfg.include_private && r.private { continue }
+                if disabled_recipe_modules(root.clone(), mp.clone(), r.clone(), Vec.new()).len() > 0u64 { continue }
+                recipes.push(r.clone())
+            }
+            if !cfg.unsorted { sort_recipes_by_name(mut recipes) }
+            if recipes.len() == 0u64 {
+                if !cfg.quiet { write_stderr("module contains no recipes\n") }
+                return ""
+            }
+            let out = "Usage:\n"
+            let first = true
+            for r in recipes {
+                if !first { out.push("\n") }
+                first = false
+                match recipe_doc(r.clone()) {
+                    .Some(d) => {
+                        for line in std.text.split(d, "\n") {
+                            out.push("    # ")
+                            out.push(line.clone())
+                            out.push("\n")
+                        }
+                    },
+                    .None => (),
+                }
+                out.push("    ")
+                out.push(usage_short_header(root.clone(), comps.clone(), r.clone()))
+                out.push("\n")
+                for p in r.params.clone() {
+                    out.push("      ")
+                    out.push(usage_param(p, true))
+                    out.push("\n")
+                }
+            }
+            return out
+        },
+        .None => (),
+    }
+    // Recipe path; detect alias at last component.
+    match resolve_recipe_target(root.clone(), Vec.new(), comps.clone(), 0u64) {
+        .Some((mp, r)) => {
+            let out = ""
+            let last = comps[comps.len() - 1u64].clone()
+            // Alias line if the last component is an alias in the target module.
+            let parent_comps: Vec<str> = if comps.len() > 1u64 {
+                let pp: Vec<str> = Vec.new()
+                for i in 0..comps.len() - 1u64 { pp.push(comps[i].clone()) }
+                pp
+            } else { Vec.new() }
+            match resolve_module_path(root.clone(), Vec.new(), parent_comps.clone(), 0u64) {
+                .Some(pm) => {
+                    match sub_jf(root.clone(), pm.clone()) {
+                        .Some(pj) => {
+                            match find_alias_named(pj.clone(), last.clone()) {
+                                .Some(a) => {
+                                    let at = join_path_components(a.target.clone(), "::".clone())
+                                    out.push("alias ${a.name} := ${at}\n")
+                                },
+                                .None => (),
+                            }
+                        },
+                        .None => (),
+                    }
+                },
+                .None => (),
+            }
+            let ancestors: Vec<str> = Vec.new()
+            for i in 0..comps.len() - 1u64 { ancestors.push(comps[i].clone()) }
+            let sep = if cfg.positional.len() == 1u64 && contains_substr(cfg.positional[0].clone(), "::".clone()) { "::".clone() } else { " ".clone() }
+            out.push(usage_recipe_detailed(root.clone(), ancestors, r, cfg.clone(), sep))
+            return out
+        },
+        .None => {
+            // Unknown module/recipe message: if module resolution partially unknown, report module; else recipe.
+            let original = join_path_components(comps.clone(), " ".clone())
+            fail err_runtime("justfile does not contain recipe `$original`")
+        },
+    }
+}
+
+pub fn usage_recipe_detailed(root: Justfile, display_comps: Vec<str>, r: Recipe, cfg: Config, sep: str) -> str {
+    let out = "Usage: "
+    out.push(usage_header_from_display(display_comps.clone(), r.clone(), sep.clone()))
+    out.push("\n")
+    let any_args = false
+    for p in r.params.clone() {
+        if p.long is .None && p.short is .None { any_args = true }
+    }
+    let any_opts = false
+    for p in r.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { any_opts = true }
+    }
+    if any_args {
+        out.push("\nArguments:\n")
+        let width = 0u64
+        for p in r.params.clone() {
+            if p.long is .Some(_) || p.short is .Some(_) { continue }
+            let t = usage_param_text(p, true)
+            if t.len() > width { width = t.len() }
+        }
+        for p in r.params.clone() {
+            if p.long is .Some(_) || p.short is .Some(_) { continue }
+            out.push("  ")
+            out.push(usage_param_text(p, true))
+            out.push("\n")
+        }
+    }
+    if any_opts {
+        out.push("\nOptions:\n")
+        for p in r.params.clone() {
+            if p.long is .None && p.short is .None { continue }
+            out.push("  ")
+            out.push(usage_option_text(p, true))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+pub fn usage_header_from_display(display_comps: Vec<str>, r: Recipe, sep: str) -> str {
+    let out = "just"
+    let fi = 0u64
+    for c in display_comps {
+        if fi == 0u64 { out.push(" ") } else { out.push(sep.clone()) }
+        out.push(c.clone())
+        fi += 1u64
+    }
+    out.push(sep)
+    out.push(r.name.clone())
+    let has_opts = false
+    for p in r.params.clone() { if p.long is .Some(_) || p.short is .Some(_) { has_opts = true } }
+    if has_opts { out.push(" [OPTIONS]") }
+    for p in r.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { continue }
+        out.push(" ")
+        out.push(usage_param_text(p, false))
+    }
+    out
+}
+
+pub fn usage_header_error(root: Justfile, module_path: Vec<str>, r: Recipe) -> str {
+    let out = "just"
+    out.push(" ")
+    if module_path.len() > 0u64 {
+        out.push(join_path_components(module_path, "::".clone()))
+        out.push("::")
+    }
+    out.push(r.name.clone())
+    let has_opts = false
+    for p in r.params.clone() { if p.long is .Some(_) || p.short is .Some(_) { has_opts = true } }
+    if has_opts { out.push(" [OPTIONS]") }
+    for p in r.params.clone() {
+        if p.long is .Some(_) || p.short is .Some(_) { continue }
+        out.push(" ")
+        out.push(usage_param_text(p, false))
+    }
+    out
+}
+
+pub fn usage_short_header(root: Justfile, module_path: Vec<str>, r: Recipe) -> str {
+    let _ = root
+    usage_header_from_display(module_path, r, " ".clone())
+}
+
+pub fn usage_param_text(p: Param, long: bool) -> str {
+    let s = ""
+    if !is_required(p.clone()) { s.push("[") }
+    s.push(p.name.clone())
+    if p.kind != .Singular { s.push("...") }
+    if !is_required(p.clone()) { s.push("]") }
+    if long {
+        match p.help {
+            .Some(h) => { s.push(" "); s.push(h) },
+            .None => (),
+        }
+        match p.default {
+            .Some(d) => {
+                if p.value_expr is .None {
+                    s.push(" [default: ")
+                    s.push(expr_source(d))
+                    s.push("]")
+                }
+            },
+            .None => (),
+        }
+        if p.patterns.len() > 0u64 {
+            s.push(" [pattern: ")
+            s.push(pattern_list_text(p.patterns.clone()))
+            s.push("]")
+        }
+    }
+    s
+}
+
+pub fn pattern_list_text(pats: Vec<str>) -> str {
+    let out = ""
+    let i = 0u64
+    for p in pats {
+        if i > 0u64 { out.push(" | ") }
+        out.push("'")
+        out.push(p)
+        out.push("'")
+        i += 1u64
+    }
+    out
+}
+
+pub fn usage_option_text(p: Param, long: bool) -> str {
+    let s = ""
+    match p.short {
+        .Some(sh) => { s.push("-"); s.push(sh.clone()) },
+        .None => s.push("  "),
+    }
+    match p.long {
+        .Some(l) => {
+            if p.short is .Some(_) { s.push(", ") } else { s.push("  ") }
+            s.push("--")
+            s.push(l.clone())
+        },
+        .None => (),
+    }
+    if p.value_expr is .None && !p.flag {
+        s.push(" ")
+        s.push(p.name.clone())
+    }
+    if long {
+        match p.help {
+            .Some(h) => { s.push(" "); s.push(h) },
+            .None => (),
+        }
+        match p.default {
+            .Some(d) => {
+                if p.value_expr is .None {
+                    s.push(" [default: ")
+                    s.push(expr_source(d))
+                    s.push("]")
+                }
+            },
+            .None => (),
+        }
+        if p.patterns.len() > 0u64 {
+            s.push(" [pattern: ")
+            s.push(pattern_list_text(p.patterns.clone()))
+            s.push("]")
+        }
+    }
+    s
+}
+
+pub fn usage_param(p: Param, long: bool) -> str {
+    if p.long is .Some(_) || p.short is .Some(_) { return usage_option_text(p, long) }
+    usage_param_text(p, long)
+}
+
+pub fn evaluate_text(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    cfg: Config,
+) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {
+    let comps = module_path_from_positional(cfg.clone())?
+    let original = join_path_components(comps.clone(), " ".clone())
+    validate_module_path(comps.clone(), original)?
+    // Walk modules looking for variable at the end.
+    let cur_path: Vec<str> = Vec.new()
+    let cur = root.clone()
+    // Gather module path prefix and possible variable name.
+    let variable_name: Option<str> = .None
+    let walk = cur.clone()
+    let walk_path: Vec<str> = Vec.new()
+    let i = 0u64
+    while i < comps.len() {
+        let c = comps[i].clone()
+        if i + 1u64 == comps.len() {
+            match find_assignment(walk.clone(), c.clone()) {
+                .Some(a) => {
+                    variable_name = .Some(a.name.clone())
+                    break
+                },
+                .None => (),
+            }
+        }
+        match find_module_decl(walk.clone(), c.clone()) {
+            .Some(m) => {
+                match m.loaded {
+                    .Some(child) => { walk = child.clone(); walk_path.push(c.clone()); i += 1u64; continue },
+                    .None => {
+                        let full = join_path_components(append_path(walk_path.clone(), c.clone()), "::".clone())
+                        fail err_runtime("optional module `$full` is absent")
+                    },
+                }
+            },
+            .None => {
+                match find_alias_named(walk.clone(), c.clone()) {
+                    .Some(a) => {
+                        match resolve_module_path(root.clone(), walk_path.clone(), a.target.clone(), 0u64) {
+                            .Some(np) => { walk_path = np.clone(); walk = match sub_jf(root.clone(), walk_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }; i += 1u64; continue },
+                            .None => (),
+                        }
+                    },
+                    .None => (),
+                }
+                if i + 1u64 == comps.len() {
+                    let sug = suggestion_variable_or_submodule(walk.clone(), c.clone())
+                    let msg = "justfile does not contain variable or submodule `$c`"
+                    append_suggestion(mut msg, sug)
+                    fail err_runtime(msg)
+                }
+                let sug = suggestion_submodule(walk.clone(), c.clone())
+                let msg = "justfile does not contain submodule `$c`"
+                append_suggestion(mut msg, sug)
+                fail err_runtime(msg)
+            },
+        }
+    }
+    let idx = find_module(modules.clone(), walk_path.clone())
+    let md = if idx >= 0i64 { modules[idx.to_u64()].clone() } else { ModuleData { path: walk_path.clone(), jf: walk.clone(), scope: empty_scope(), dotenv: Vec.new() } }
+    let out = ""
+    match variable_name {
+        .Some(vn) => {
+            // find binding value in scope; assignments are in md.scope.bindings
+            let val = find_scope_value(md.scope.clone(), vn.clone())
+            match val {
+                .Some(v) => out.push(v.join()),
+                .None => out.push("".clone()),
+            }
+        },
+        .None => {
+            // print all non-private bindings sorted
+            let bindings: Vec<Binding> = Vec.new()
+            for b in md.scope.bindings.clone() {
+                if b.private { continue }
+                bindings.push(b.clone())
+            }
+            sort_bindings_by_name(mut bindings)
+            let width = 0u64
+            for b in bindings.clone() { if b.name.len() > width { width = b.name.len() } }
+            for b in bindings {
+                if cfg.evaluate_format == "shell" {
+                    if b.export || md.jf.settings.export { out.push("export ") }
+                    out.push(b.name.replace("-", "_"))
+                    out.push("=\"")
+                    let sv = b.value.join()
+                    for i in 0..sv.len() {
+                        let ch = sv.byte(i)
+                        if ch == 33u8 || ch == 34u8 || ch == 36u8 || ch == 92u8 || ch == 96u8 { out.push("\\") }
+                        out.push_byte(ch)
+                    }
+                    out.push("\"\n")
+                } else {
+                    out.push(b.name.clone())
+                    let pad = width - b.name.len()
+                    let p = 0u64
+                    while p < pad { out.push(" "); p += 1u64 }
+                    out.push(" := ")
+                    if color_enabled(cfg.clone()) {
+                        out.push("\x1b[32m")
+                        out.push(show_value_colored(b.value.clone()))
+                        out.push("\x1b[0m")
+                    } else {
+                        out.push(show_value(b.value.clone()))
+                    }
+                    out.push("\n")
+                }
+            }
+        },
+    }
+    out
+}
+
+pub fn find_scope_value(s: Scope, name: str) -> Option<Value> {
+    for b in s.bindings {
+        if b.name == name { return .Some(b.value.clone()) }
+    }
+    .None
+}
+
+pub fn sort_bindings_by_name(mut bs: Vec<Binding>) {
+    let i = 1u64
+    while i < bs.len() {
+        let key = bs[i].clone()
+        let j = i
+        while j > 0u64 && bs[j - 1u64].name > key.name {
+            bs[j] = bs[j - 1u64].clone()
+            j -= 1u64
+        }
+        bs[j] = key
+        i += 1u64
+    }
+}
+
+pub fn suggestion_variable_or_submodule(jf: Justfile, input: str) -> Option<str> {
+    let best: Option<str> = .None
+    let bestd = 3u64
+    for a in jf.assignments.clone() {
+        let d = lev_distance(input.clone(), a.name.clone())
+        if d < bestd {
+            bestd = d
+            let s = "Did you mean `"
+            s.push(a.name.clone())
+            s.push("`?")
+            best = .Some(s)
+        }
+    }
+    for m in jf.modules.clone() {
+        if m.loaded is .None { continue }
+        let d = lev_distance(input.clone(), m.name.clone())
+        if d < bestd {
+            bestd = d
+            let s = "Did you mean `"
+            s.push(m.name.clone())
+            s.push("`?")
+            best = .Some(s)
+        }
+    }
+    best
+}
+
+pub fn show_string_colored(s: str) -> str {
+    let out = "\""
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 9u8 || b == 10u8 || b == 13u8 || b == 34u8 || b == 92u8 {
+            out.push("\x1b[36m")
+            if b == 9u8 { out.push("\\t") }
+            else if b == 10u8 { out.push("\\n") }
+            else if b == 13u8 { out.push("\\r") }
+            else if b == 34u8 { out.push("\\\"") }
+            else { out.push("\\\\") }
+            out.push("\x1b[32m")
+        } else {
+            out.push_byte(b)
+        }
+        i += 1u64
+    }
+    out.push("\"")
+    out
+}
+
+pub fn show_value_colored(v: Value) -> str {
+    if v.elements.len() == 1u64 {
+        return show_string_colored(v.elements[0].clone())
+    }
+    show_value(v)
+}
+
+pub fn init_justfile(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } fails { JustError } {
+    let inv = if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }
+    let path = ""
+    if cfg.justfile is .Some(j) {
+        path = path_normalize(path_join(inv.clone(), j))
+    } else {
+        let names: Vec<str> = match cfg.justfile_names {
+            .Some(ns) => ns.clone(),
+            .None => { let n: Vec<str> = Vec.new(); n.push("justfile".clone()); n },
+        }
+        let name = if names.len() > 0u64 { names[0].clone() } else { "justfile".clone() }
+            let ceil: Option<str> = match cfg.ceiling {
+            .Some(c) => .Some(path_normalize(path_join(inv.clone(), c.clone()))),
+            .None => .None,
+        }
+        let root = if cfg.search_directory is .Some(s) {
+            let sd = path_normalize(path_join(inv.clone(), s.clone()))
+            project_root_ceiling(sd, ceil.clone())?
+        } else if cfg.working_directory is .Some(w) {
+            path_normalize(path_join(inv.clone(), w.clone()))
+        } else {
+            project_root_ceiling(path_normalize(inv.clone()), ceil.clone())?
+        }
+        path = path_join(root, name)
+    }
+    if fs_is_file(path.clone()) {
+        fail err_runtime("justfile `$path` already exists")
+    }
+    let content = "# https://just.systems\n\ndefault:\n    echo 'Hello, world!'\n"
+    try {
+        std.sys.write_text(path.clone(), content)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail err_runtime("failed to write justfile to `$path`: ${io_kind_os_error(kind)}"),
+    }
+    if !cfg.quiet {
+        write_stderr("wrote justfile to `$path`\n")
+    }
+    ()
+}
+
+pub fn project_root(start: str) -> str needs { std.sys.Fs } fails { JustError } {
+    project_root_ceiling(start, Option.None)?
+}
+
+pub fn project_root_ceiling(start: str, ceiling: Option<str>) -> str needs { std.sys.Fs } fails { JustError } {
+    let orig = path_normalize(start.clone())
+    let dir = orig.clone()
+    loop {
+        let entries = try { fs_list_names(dir.clone())? } catch { e => return orig.clone() }
+        for e in entries {
+            if e == ".git" || e == ".hg" || e == ".svn" || e == ".bzr" || e == "_darcs" {
+                return dir
+            }
+        }
+        if ceiling is .Some(c) {
+            if dir == c { return orig.clone() }
+        }
+        let parent = path_dirname(dir.clone())
+        if parent == dir { return orig.clone() }
+        dir = parent
+    }
+    orig
+}

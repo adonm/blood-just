@@ -1,0 +1,725 @@
+/// String, path and error-rendering helpers shared across `just`.
+namespace just
+
+pub fn is_ident_start(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
+}
+
+pub fn is_ident_continue(b: u8) -> bool {
+    is_ident_start(b) || (b >= 48u8 && b <= 57u8) || b == 45u8
+}
+
+pub fn is_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8
+}
+
+pub fn is_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+pub fn u64_str(n: u64) -> str {
+    let s = ""
+    std.text.push_u64(mut s, n)
+    s
+}
+
+pub fn i64_str(n: i64) -> str {
+    let s = ""
+    std.text.push_i64(mut s, n)
+    s
+}
+
+pub fn path_join(base: str, child: str) -> str {
+    if child.len() > 0u64 && child.byte(0u64) == 47u8 {
+        return child.clone()
+    }
+    if base.len() == 0u64 || base == "." {
+        return child.clone()
+    }
+    if child.len() == 0u64 {
+        return base.clone()
+    }
+    let out = base.clone()
+    let last = out.byte(out.len() - 1u64)
+    if last != 47u8 { out.push("/") }
+    out.push(child)
+    out
+}
+
+pub fn path_dirname(path: str) -> str {
+    let i = path.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        if path.byte(idx) == 47u8 {
+            if idx == 0u64 { return "/" }
+            return path[0u64..idx].clone()
+        }
+        i = idx
+    }
+    ".".clone()
+}
+
+pub fn path_basename(path: str) -> str {
+    let i = path.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        if path.byte(idx) == 47u8 {
+            return path[idx + 1u64..path.len()].clone()
+        }
+        i = idx
+    }
+    path.clone()
+}
+
+pub fn path_absolute(path: str, base: str) -> str {
+    let joined = path_join(base, path)
+    path_normalize(joined)
+}
+
+pub fn path_normalize(path: str) -> str {
+    let absolute = path.len() > 0u64 && path.byte(0u64) == 47u8
+    let parts: Vec<str> = path.split("/")
+    let stack: Vec<str> = Vec.new()
+    for p in parts {
+        if p.len() == 0u64 || p == "." {
+            continue
+        }
+        if p == ".." {
+            if stack.len() > 0u64 && stack[stack.len() - 1u64] != ".." {
+                let _ = stack.pop() ?? ""
+                continue
+            }
+            if absolute { continue }
+        }
+        stack.push(p.clone())
+    }
+    let out = ""
+    if absolute { out.push("/") }
+    let i = 0u64
+    for p in stack {
+        if i > 0u64 { out.push("/") }
+        out.push(p)
+        i += 1u64
+    }
+    if out.len() == 0u64 {
+        if absolute { return "/" }
+        return ".".clone()
+    }
+    out
+}
+
+pub fn path_clean_dots(path: str) -> str {
+    path_normalize(path)
+}
+
+pub fn path_extension(name: str) -> str {
+    let base = path_basename(name)
+    let i = base.len()
+    while i > 1u64 {
+        let idx = i - 1u64
+        if base.byte(idx) == 46u8 {
+            return base[idx + 1u64..base.len()].clone()
+        }
+        i = idx
+    }
+    "".clone()
+}
+
+pub fn path_without_extension(name: str) -> str {
+    let ext = path_extension(name)
+    if ext.len() == 0u64 { return name.clone() }
+    let cut = name.len() - ext.len() - 1u64
+    name[0u64..cut].clone()
+}
+
+pub fn path_list_sep() -> str {
+    ":".clone()
+}
+
+pub fn source_line(text: str, line: u64) -> str {
+    // line is 1-based; returns the line without trailing carriage return
+    let current = 1u64
+    let start = 0u64
+    let i = 0u64
+    while i < text.len() {
+        if text.byte(i) == 10u8 {
+            if current == line {
+                let end = i
+                if end > start && text.byte(end - 1u64) == 13u8 { end -= 1u64 }
+                return text[start..end].clone()
+            }
+            current += 1u64
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if current == line {
+        let end = text.len()
+        if end > start && text.byte(end - 1u64) == 13u8 { end -= 1u64 }
+        return text[start..end].clone()
+    }
+    "".clone()
+}
+
+/// Display width of a byte prefix, matching just's use of unicode-width for ASCII and tabs.
+pub fn utf8_codepoint(s: str, pos: u64) -> (u32, u64) {
+    let b = s.byte(pos)
+    if b < 128u8 { return (b.to_u32(), 1u64) }
+    if b >= 240u8 && pos + 4u64 <= s.len() {
+        let cp = ((b & 7u8).to_u32() << 18u32) | ((s.byte(pos + 1u64) & 63u8).to_u32() << 12u32) | ((s.byte(pos + 2u64) & 63u8).to_u32() << 6u32) | (s.byte(pos + 3u64) & 63u8).to_u32()
+        return (cp, 4u64)
+    }
+    if b >= 224u8 && pos + 3u64 <= s.len() {
+        let cp = ((b & 15u8).to_u32() << 12u32) | ((s.byte(pos + 1u64) & 63u8).to_u32() << 6u32) | (s.byte(pos + 2u64) & 63u8).to_u32()
+        return (cp, 3u64)
+    }
+    if b >= 192u8 && pos + 2u64 <= s.len() {
+        let cp = ((b & 31u8).to_u32() << 6u32) | (s.byte(pos + 1u64) & 63u8).to_u32()
+        return (cp, 2u64)
+    }
+    (b.to_u32(), 1u64)
+}
+
+pub fn codepoint_width(cp: u32) -> u64 {
+    if cp == 0u32 { return 0u64 }
+    if (cp >= 0x300u32 && cp <= 0x36fu32) || (cp >= 0x200bu32 && cp <= 0x200fu32) || cp == 0x2060u32 || cp == 0xfeffu32 { return 0u64 }
+    if (cp >= 0x1100u32 && cp <= 0x115fu32) || (cp >= 0x2329u32 && cp <= 0x232au32) || (cp >= 0x2e80u32 && cp <= 0xa4cfu32) || (cp >= 0xac00u32 && cp <= 0xd7a3u32) || (cp >= 0xf900u32 && cp <= 0xfaffu32) || (cp >= 0xfe10u32 && cp <= 0xfe19u32) || (cp >= 0xfe30u32 && cp <= 0xfe6fu32) || (cp >= 0xff00u32 && cp <= 0xff60u32) || (cp >= 0xffe0u32 && cp <= 0xffe6u32) || (cp >= 0x1f300u32 && cp <= 0x1faffu32) || (cp >= 0x20000u32 && cp <= 0x3fffdu32) { return 2u64 }
+    1u64
+}
+
+pub fn display_width(s: str, end: u64) -> u64 {
+    let w = 0u64
+    let i = 0u64
+    while i < end && i < s.len() {
+        let b = s.byte(i)
+        if b == 9u8 { w += 4u64; i += 1u64 }
+        else if b < 128u8 { w += 1u64; i += 1u64 }
+        else {
+            let res = utf8_codepoint(s.clone(), i)
+            w += codepoint_width(res.0)
+            i += res.1
+        }
+    }
+    w
+}
+
+pub fn render_error(e: JustError, color: bool) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let out = ""
+    if color {
+        out.push("\x1b[1;31merror\x1b[0m: \x1b[1m")
+        out.push(e.message)
+        out.push("\x1b[0m")
+    } else {
+        out.push("error: ")
+        out.push(e.message)
+    }
+    if e.has_context {
+        out.push("\n")
+        let line_str = u64_str(e.line)
+        let width = line_str.len()
+        let pad = ""
+        let p = 0u64
+        while p < width {
+            pad.push(" ")
+            p += 1u64
+        }
+        let expanded = ""
+        let i = 0u64
+        let prefix_width = display_width(e.line_text, e.col - 1u64)
+        let marker_width = 0u64
+        if e.col >= 1u64 && e.col <= e.line_text.len() + 1u64 {
+            let start_col = e.col - 1u64
+            let end_col = start_col + e.length
+            if end_col > e.line_text.len() { end_col = e.line_text.len() }
+            marker_width = display_width(e.line_text, end_col) - display_width(e.line_text, start_col)
+        }
+        while i < e.line_text.len() {
+            let b = e.line_text.byte(i)
+            if b == 9u8 { expanded.push("    "); i += 1u64 }
+            else if b < 128u8 { expanded.push_byte(b); i += 1u64 }
+            else {
+                let res = utf8_codepoint(e.line_text.clone(), i)
+                expanded.push(e.line_text[i..i + res.1].clone())
+                i += res.1
+            }
+        }
+        if e.path.len() > 0u64 {
+            out.push(pad)
+            if color {
+                out.push("\x1b[1;34m——▶\x1b[0m ")
+            } else {
+                out.push("——▶ ")
+            }
+            out.push(e.path.clone())
+            out.push(":")
+            out.push(line_str)
+            out.push(":")
+            out.push(u64_str(e.col))
+            out.push("\n")
+        }
+        out.push(pad)
+        if color { out.push(" \x1b[1;34m│\x1b[0m\n") } else { out.push(" │\n") }
+        if color {
+            out.push("\x1b[1;34m")
+            out.push(line_str)
+            out.push(" │\x1b[0m ")
+        } else {
+            out.push(line_str)
+            out.push(" │ ")
+        }
+        out.push(expanded)
+        out.push("\n")
+        out.push(pad)
+        if color { out.push(" \x1b[1;34m│\x1b[0m ") } else { out.push(" │ ") }
+        let s = 0u64
+        while s < prefix_width {
+            out.push(" ")
+            s += 1u64
+        }
+        if color { out.push("\x1b[1;31m") }
+        let mw = if marker_width == 0u64 { 1u64 } else { marker_width }
+        let m = 0u64
+        while m < mw {
+            out.push("^")
+            m += 1u64
+        }
+        if color { out.push("\x1b[0m") }
+    }
+    if e.cause.len() > 0u64 {
+        out.push("\ncaused by: ")
+        out.push(e.cause)
+    }
+    out
+}
+
+pub fn write_stderr(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { e => false }
+    let _ = s.len()
+}
+
+pub fn write_error(e: JustError, color: bool) needs { std.sys.Stdio, std.sys.Process, std.sys.Env } {
+    let text = render_error(e, color)
+    write_stderr(text)
+    write_stderr("\n")
+}
+
+pub fn write_stdout(s: str) needs { std.sys.Stdio } {
+    let _ = try { std.sys.Stdio.write_out(s)?; true } catch { e => false }
+}
+
+/// Replace every occurrence of `from` in `s` with `to`.
+pub fn bytes_match_at(s: str, pos: u64, sub: str) -> bool {
+    if pos + sub.len() > s.len() { return false }
+    for j in 0..sub.len() {
+        if s.byte(pos + j) != sub.byte(j) { return false }
+    }
+    true
+}
+
+pub fn replace_all(s: str, from: str, to: str) -> str {
+    if from.len() == 0u64 { return s.clone() }
+    let out = ""
+    let i = 0u64
+    while i < s.len() {
+        if bytes_match_at(s.clone(), i, from.clone()) {
+            out.push(to)
+            i += from.len()
+        } else {
+            let b = s.byte(i)
+            if b < 128u8 { out.push_byte(b) }
+            else {
+                let k = 1u64
+                if b >= 240u8 { k = 4u64 }
+                else if b >= 224u8 { k = 3u64 }
+                else if b >= 192u8 { k = 2u64 }
+                let end = i + k
+                let bound = if end > s.len() { s.len() } else { end }
+                out.push(s[i..bound].clone())
+                i = bound
+                continue
+            }
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn startswith(s: str, prefix: str) -> bool {
+    bytes_match_at(s, 0u64, prefix)
+}
+
+pub fn endswith(s: str, suffix: str) -> bool {
+    if suffix.len() > s.len() { return false }
+    bytes_match_at(s, s.len() - suffix.len(), suffix)
+}
+
+pub fn str_eq(a: str, b: str) -> bool {
+    a == b
+}
+
+pub fn trim(s: str) -> str {
+    let start = 0u64
+    let end = s.len()
+    while start < end {
+        let b = s.byte(start)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { start += 1u64 } else { break }
+    }
+    while end > start {
+        let b = s.byte(end - 1u64)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { end -= 1u64 } else { break }
+    }
+    s[start..end].clone()
+}
+
+pub fn trim_end_nl(s: str) -> str {
+    let end = s.len()
+    while end > 0u64 && (s.byte(end - 1u64) == 10u8 || s.byte(end - 1u64) == 13u8) {
+        end -= 1u64
+    }
+    // split at end
+    if end == s.len() { return s.clone() }
+    s[0u64..end].clone()
+}
+
+pub fn shell_quote(s: str) -> str {
+    if s.len() == 0u64 { return "''".clone() }
+    let safe = true
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 46u8 || b == 45u8 || b == 47u8 || b == 58u8 || b == 64u8 || b == 43u8 || b == 44u8 || b == 61u8) {
+            safe = false
+            break
+        }
+    }
+    if safe { return s.clone() }
+    let out = "'"
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 39u8 {
+            out.push("'\\''")
+        } else {
+            out.push(s[i..i + 1u64].clone())
+        }
+    }
+    out.push("'")
+    out
+}
+
+pub fn shell_quote_arg(s: str) -> str {
+    shell_quote(s)
+}
+
+pub fn contains_byte(s: str, b: u8) -> bool {
+    let i = 0u64
+    while i < s.len() {
+        if s.byte(i) == b { return true }
+        i += 1u64
+    }
+    false
+}
+
+pub fn str_index_of(s: str, needle: str) -> Option<u64> {
+    if needle.len() == 0u64 { return .Some(0u64) }
+    if needle.len() > s.len() { return .None }
+    let i = 0u64
+    while i + needle.len() <= s.len() {
+        if s[i..i + needle.len()] == needle { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn unindent(text: str) -> str {
+    // Split into lines, each keeping its trailing "\n" if present.
+    let lines: Vec<str> = Vec.new()
+    let start = 0u64
+    let i = 0u64
+    while i < text.len() {
+        if text.byte(i) == 10u8 {
+            lines.push(text[start..i + 1u64].clone())
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if start < text.len() {
+        lines.push(text[start..text.len()].clone())
+    } else if text.len() == 0u64 {
+        // no lines
+    }
+    let common = ""
+    let common_set = false
+    for line in lines.clone() {
+        if line_is_blank(line.clone()) { continue }
+        let ind = line_indentation(line.clone())
+        if !common_set { common = ind.clone(); common_set = true }
+        else { common = common_prefix(common.clone(), ind.clone()) }
+    }
+    let clen = common.len()
+    let out = ""
+    let n = lines.len()
+    for li in 0..n {
+        let line = lines[li].clone()
+        let blank = line_is_blank(line.clone())
+        let first = li == 0u64
+        let last = li == n - 1u64
+        if blank {
+            if !first && !last {
+                if endswith(line.clone(), "\r\n") { out.push("\r\n") } else { out.push("\n") }
+            }
+        } else {
+            if line.len() >= clen { out.push(line[clen..line.len()].clone()) } else { out.push(line.clone()) }
+        }
+    }
+    out
+}
+
+pub fn line_is_blank(line: str) -> bool {
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b != 32u8 && b != 9u8 && b != 13u8 && b != 10u8 { return false }
+    }
+    true
+}
+
+pub fn line_indentation(line: str) -> str {
+    let i = 0u64
+    while i < line.len() {
+        let b = line.byte(i)
+        if b == 32u8 || b == 9u8 { i += 1u64 } else { break }
+    }
+    line[0u64..i].clone()
+}
+
+pub fn common_prefix(a: str, b: str) -> str {
+    let i = 0u64
+    while i < a.len() && i < b.len() && a.byte(i) == b.byte(i) {
+        i += 1u64
+    }
+    a[0u64..i].clone()
+}
+
+pub fn compile_error_at(path: str, text: str, line0: u64, col0: u64, length: u64, msg: str) -> JustError {
+    let lt = source_line(text, line0 + 1u64)
+    err_compile(msg, path.clone(), line0 + 1u64, col0 + 1u64, length, lt)
+}
+
+pub fn contains_replacement_char(s: str) -> bool {
+    if s.len() < 3u64 { return false }
+    let i = 0u64
+    while i + 2u64 < s.len() {
+        if s.byte(i) == 0xEFu8 && s.byte(i + 1u64) == 0xBFu8 && s.byte(i + 2u64) == 0xBDu8 { return true }
+        i += 1u64
+    }
+    false
+}
+
+pub fn current_directory() -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+    cwd()?
+}
+
+pub fn cwd() -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+    let r = run_capture("/bin/pwd".clone(), Vec.new(), "".clone(), default_env(), false)
+    if !r.io_error && r.ok {
+        let p = trim_end_nl(r.stdout.clone())
+        if p.len() > 0u64 {
+            if contains_replacement_char(p.clone()) {
+                fail err_runtime("current directory is not valid unicode: `$p`")
+            }
+            return p
+        }
+    }
+    match env_var("PWD") { .Some(p) => p, .None => ".".clone() }
+}
+
+pub fn str_find_byte(s: str, b: u8) -> Option<u64> {
+    let i = 0u64
+    while i < s.len() {
+        if s.byte(i) == b { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn fs_read_text(path: str) -> str needs { std.sys.Fs } fails { JustError } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+        std.Malformed { .. } => fail err_runtime("I/O error at `$path`: stream did not contain valid UTF-8"),
+    }
+}
+
+pub fn write_text_direct(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path.clone(), std.sys.OpenHow.Truncate)?
+    let b = std.bytes.of_str(text.clone())
+    try {
+        std.sys.Fs.write_all(fd, b.view_of())?
+    } catch {
+        e => {
+            std.sys.Fs.close_quiet(fd)
+            fail e
+        },
+    }
+    std.sys.Fs.close_quiet(fd)
+    ()
+}
+
+pub fn fs_write_text(path: str, text: str) needs { std.sys.Fs } fails { JustError } {
+    try {
+        std.sys.write_text(path, text)?
+    } catch {
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+    }
+}
+
+pub fn fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn fs_is_file(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.kind is .File
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn fs_is_dir(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.kind is .Dir
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn fs_list_names(path: str) -> Vec<str> needs { std.sys.Fs } fails { JustError } {
+    try {
+        let entries = std.sys.Fs.list(path)?
+        let out: Vec<str> = Vec.new()
+        for e in entries { out.push(e.name.clone()) }
+        out
+    } catch {
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+    }
+}
+
+pub fn fs_make_dir_all(path: str) needs { std.sys.Fs } fails { JustError } {
+    try {
+        std.sys.Fs.make_dir_all(path)?
+    } catch {
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+    }
+}
+
+pub fn env_var(name: str) -> Option<str> needs { std.sys.Env } {
+    std.sys.Env.var(name)
+}
+
+pub fn env_nonempty(name: str) -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(v) => if v.len() > 0u64 { .Some(v) } else { .None },
+        .None => .None,
+    }
+}
+
+pub fn abs_env(name: str) -> Option<str> needs { std.sys.Env } {
+    match env_nonempty(name) {
+        .Some(v) => if v.byte(0u64) == 47u8 { .Some(v) } else { .None },
+        .None => .None,
+    }
+}
+
+pub fn io_kind_os_error(kind: std.sys.IoKind) -> str {
+    let code = match kind {
+        .NotFound => 2i32,
+        .Denied => 13i32,
+        .Exists => 17i32,
+        .NotDir => 20i32,
+        .IsDir => 21i32,
+        .Invalid => 22i32,
+        .NotEmpty => 39i32,
+        .TimedOut => 110i32,
+        .BrokenPipe => 32i32,
+        .WouldBlock => 11i32,
+        .UnexpectedEof => 0i32,
+        .Other { code } => code,
+    }
+    let msg = kind.message()
+    if code == 0i32 { return msg }
+    "${msg} (os error $code)"
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 { out.push_byte(b + 32u8) } else { out.push_byte(b) }
+    }
+    out
+}
+
+pub fn ascii_lower_eq(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    ascii_lower(a.clone()) == ascii_lower(b.clone())
+}
+
+
+pub fn relative_display_path(path: str) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    if path.len() == 0u64 || path.byte(0u64) != 47u8 { return path.clone() }
+    let cwd_s = try { cwd()? } catch { e => return path.clone() }
+    let prefix = "$cwd_s/"
+    if startswith(path.clone(), prefix.clone()) {
+        return path[prefix.len()..path.len()].clone()
+    }
+    path.clone()
+}
+
+
+pub fn show_whitespace(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 9u8 { out.push("␉") }
+        else if b == 32u8 { out.push("␠") }
+        else { out.push_byte(b) }
+    }
+    out
+}
+
+pub fn hex4_upper(n: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = ""
+    for shift in [12u32, 8u32, 4u32, 0u32] {
+        let d = (n >> shift) & 15u32
+        out.push(digits[d.to_u64()..d.to_u64() + 1u64].clone())
+    }
+    out
+}
+
+pub fn is_platform_enabler(name: str) -> bool {
+    name == "unix" || name == "windows" || name == "linux" || name == "macos" || name == "android" || name == "openbsd" || name == "freebsd" || name == "dragonfly" || name == "netbsd"
+}
+
+pub fn platform_atom_active(name: str) -> bool {
+    let t = std.os.target_os()
+    if name == "windows" { return t == 2u8 }
+    if name == "macos" { return t == 1u8 }
+    if name == "linux" { return t == 0u8 }
+    if name == "unix" { return t == 0u8 || t == 1u8 }
+    false
+}
+
+pub fn platform_attrs_active(attrs: Vec<Attr>) -> bool {
+    let has_enabler = false
+    let any_active = false
+    for a in attrs {
+        if is_platform_enabler(a.name.clone()) {
+            has_enabler = true
+            if platform_atom_active(a.name.clone()) { any_active = true }
+        }
+    }
+    if !has_enabler { return true }
+    any_active
+}

@@ -1,0 +1,250 @@
+/// Child process execution, shell selection, and environment construction.
+namespace just
+
+pub struct Shell {
+    program: str,
+    args: Vec<str>,
+}
+
+pub struct ExitResult {
+    ok: bool,
+    code: i32,
+    signal: i32,
+    unknown: bool,
+    spawn_error: str,
+    io_error: bool,
+}
+
+pub struct CaptureResult {
+    ok: bool,
+    code: i32,
+    signal: i32,
+    stdout: str,
+    stderr: str,
+    spawn_error: str,
+    io_error: bool,
+}
+
+pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
+    if cfg.shell is .Some(s) {
+        let args: Vec<str> = Vec.new()
+        if cfg.clear_shell_args {
+            // no shell args
+        } else if cfg.shell_args is .Some(sa) {
+            for a in sa.clone() { args.push(a.clone()) }
+        } else {
+            args.push("-cu")
+        }
+        return Shell { program: s.clone(), args }
+    }
+    if cfg.shell_args is .Some(sa) && !cfg.clear_shell_args {
+        let args: Vec<str> = Vec.new()
+        for a in sa.clone() { args.push(a.clone()) }
+        return Shell { program: "sh".clone(), args }
+    }
+    if jf.settings.shell_evaluated is .Some(vec) && vec.len() > 0u64 {
+        let args: Vec<str> = Vec.new()
+        let i = 0u64
+        for a in vec.clone() {
+            if i > 0u64 { args.push(a.clone()) }
+            i += 1u64
+        }
+        return Shell { program: vec[0].clone(), args }
+    }
+    let args: Vec<str> = Vec.new()
+    args.push("-cu".clone())
+    Shell { program: "sh".clone(), args }
+}
+
+pub fn default_env() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = Vec.new()
+    for pair in std.sys.Env.vars() { out.push("${pair.0}=${pair.1}") }
+    out
+}
+
+pub fn env_set(mut env: Vec<str>, key: str, value: str) {
+    let prefix = "$key="
+    for i in 0..env.len() {
+        if startswith(env[i].clone(), prefix.clone()) {
+            env[i] = "${prefix}${value}"
+            return
+        }
+    }
+    env.push("${prefix}${value}")
+}
+
+pub fn env_unset(mut env: Vec<str>, key: str) {
+    let prefix = "$key="
+    for i in 0..env.len() {
+        if startswith(env[i].clone(), prefix.clone()) {
+            let _ = env.remove(i) ?? ""
+            return
+        }
+    }
+}
+
+pub fn env_has(env: Vec<str>, key: str) -> bool {
+    let prefix = "$key="
+    for e in env {
+        if startswith(e.clone(), prefix.clone()) { return true }
+    }
+    false
+}
+
+pub fn env_value(env: Vec<str>, key: str) -> Option<str> {
+    let prefix = "$key="
+    for e in env {
+        if startswith(e.clone(), prefix.clone()) {
+            return .Some(e[prefix.len()..e.len()].clone())
+        }
+    }
+    .None
+}
+
+pub fn build_command(program: str, args: Vec<str>, cwd: str, env: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(program.clone())
+    for a in args { std.sys.arg(mut cmd, a.clone()) }
+    if cwd.len() > 0u64 { std.sys.in_dir(mut cmd, cwd.clone()) }
+    cmd.env = .Some(env.clone())
+    cmd
+}
+
+/// Run a child with stdout captured, stderr and stdin inherited.
+pub fn run_capture(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Vec<str>,
+    quiet: bool,
+) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
+    let cmd = build_command(program.clone(), args, cwd, env)
+    let opts = std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: .Capture,
+        stderr: if quiet { .Null } else { .Inherit },
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, opts)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: "$kind", io_error: true }
+        },
+    }
+    let output = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: "$kind", io_error: true }
+        },
+    }
+    let exit = output.status
+    match exit {
+        .Code { code } => CaptureResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Signal { number } => CaptureResult { ok: false, code: 0i32, signal: number.to_i32(), stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Unknown => CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+    }
+}
+
+/// Run a child with inherited standard streams and wait for it.
+pub fn run_inherit(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Vec<str>,
+    quiet: bool,
+) -> ExitResult needs { std.sys.Process, std.sys.Stdio } {
+    let cmd = build_command(program.clone(), args, cwd, env)
+    let opts = std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: if quiet { .Null } else { .Inherit },
+        stderr: if quiet { .Null } else { .Inherit },
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, opts)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: "$kind", io_error: true }
+        },
+    }
+    let exit = try {
+        child.close_exit()?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: "$kind", io_error: true }
+        },
+    }
+    match exit {
+        .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, unknown: false, spawn_error: "", io_error: false },
+        .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), unknown: false, spawn_error: "", io_error: false },
+        .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: true, spawn_error: "", io_error: false },
+    }
+}
+
+pub fn run_capture_shell(
+    shell: Shell,
+    command: str,
+    cwd: str,
+    env: Vec<str>,
+    quiet: bool,
+) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
+    let args: Vec<str> = Vec.new()
+    for a in shell.args { args.push(a.clone()) }
+    args.push(command.clone())
+    run_capture(shell.program, args, cwd, env, quiet)
+}
+
+pub fn split_shebang(line: str) -> Option<(str, Option<str>)> {
+    if !startswith(line.clone(), "#!") { return .None }
+    let rest = trim(line[2u64..line.len()].clone())
+    if rest.len() == 0u64 { return .None }
+    // Split at first space or tab; the remainder is one optional argument.
+    let i = 0u64
+    while i < rest.len() && rest.byte(i) != 32u8 && rest.byte(i) != 9u8 { i += 1u64 }
+    let interp = rest[0u64..i].clone()
+    if interp.len() == 0u64 { return .None }
+    if i >= rest.len() { return .Some((interp, Option.None)) }
+    let arg = trim(rest[i..rest.len()].clone())
+    if arg.len() == 0u64 { return .Some((interp, Option.None)) }
+    // Preserve interior whitespace; only trailing whitespace was trimmed by just's splitn.
+    .Some((interp, Option.Some(arg)))
+}
+
+pub fn temp_script_path(recipe: str, extension: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { JustError } {
+    let pid = std.sys.Process.pid()
+    let dir = path_join(std.sys.temp_dir(), "blood-just-$pid")
+    if !fs_exists(dir.clone()) {
+        fs_make_dir_all(dir.clone())?
+    }
+    let safe = recipe.replace("::", "-")
+    let ext = if extension.len() == 0u64 { "" } else { extension.clone() }
+    path_join(dir, "${safe}${ext}")
+}
+
+pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recipe: str, extension: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { JustError } {
+    let base = ""
+    if cfg.tempdir_arg is .Some(t) {
+        let raw = t
+        if raw.len() > 0u64 && raw.byte(0u64) == 47u8 { base = path_normalize(raw) }
+        else { base = path_normalize(path_join(search.working_directory.clone(), raw)) }
+    } else if jf.settings.tempdir_evaluated is .Some(t) {
+        let raw = t
+        if raw.len() > 0u64 && raw.byte(0u64) == 47u8 { base = path_normalize(raw) }
+        else { base = path_normalize(path_join(search.working_directory.clone(), raw)) }
+    } else {
+        match abs_env("XDG_RUNTIME_DIR") {
+            .Some(r) => base = path_join(r, "just".clone()),
+            .None => base = std.sys.temp_dir(),
+        }
+    }
+    if !fs_exists(base.clone()) { fs_make_dir_all(base.clone())? }
+    let pid = std.sys.Process.pid()
+    let dir = path_join(base, "just-$pid")
+    if !fs_exists(dir.clone()) { fs_make_dir_all(dir.clone())? }
+    let safe = recipe.replace("::", "-")
+    let ext = if extension.len() == 0u64 { "" } else { extension.clone() }
+    path_join(dir, "${safe}${ext}")
+}

@@ -1,0 +1,520 @@
+/// Core data types for `just`: tokens, syntax tree, configuration, runtime values and errors.
+namespace just
+
+@derive(Copy, std.Eq)
+pub enum TokKind {
+    Eof,
+    Eol,
+    Indent,
+    Dedent,
+    Whitespace,
+    Comment,
+    Identifier,
+    StringTok,
+    Backtick,
+    Text,
+    InterpStart,
+    InterpEnd,
+    FormatStart,
+    FormatContinue,
+    FormatEnd,
+    At,
+    Dollar,
+    Question,
+    Comma,
+    Slash,
+    Star,
+    Plus,
+    PlusPlus,
+    Colon,
+    ColonColon,
+    ColonEquals,
+    Equals,
+    EqualsEquals,
+    EqualsTilde,
+    Bang,
+    BangEquals,
+    BangTilde,
+    AmpersandAmpersand,
+    BarBar,
+    ParenL,
+    ParenR,
+    BracketL,
+    BracketR,
+    BraceL,
+    BraceR,
+    ByteOrderMark,
+}
+
+pub struct Token {
+    kind: TokKind,
+    text: str,
+    line: u64,
+    col: u64,
+    offset: u64,
+    length: u64,
+}
+
+@derive(Copy, std.Eq)
+pub enum CompOp {
+    Eq,
+    Ne,
+    RegexMatch,
+    RegexMismatch,
+}
+
+pub enum Expr {
+    Str { value: str, raw: str },
+    ExpandString { value: str, raw: str, line: u64, col: u64, length: u64 },
+    Backtick { contents: str, raw: str, line: u64, col: u64 },
+    Var { name: str, line: u64, col: u64 },
+    Call { name: str, args: Vec<Expr>, line: u64, col: u64 },
+    Concat { lhs: Expr, rhs: Expr, line: u64, col: u64 },
+    Join { lhs: Option<Expr>, rhs: Expr, line: u64, col: u64 },
+    ListConcat { lhs: Expr, rhs: Expr },
+    And { lhs: Expr, rhs: Expr },
+    Or { lhs: Expr, rhs: Expr },
+    Not { operand: Expr },
+    Comparison { lhs: Expr, op: CompOp, rhs: Expr, line: u64, col: u64 },
+    Conditional { condition: Expr, then_expr: Expr, else_expr: Option<Expr> },
+    Group { inner: Expr },
+    List { elements: Vec<Expr> },
+    Assert { condition: Expr, message: Option<Expr>, line: u64, col: u64 },
+    FormatString { parts: Vec<FormatPart>, indented: bool, raw: str },
+}
+
+pub struct FormatPart {
+    text: str,
+    expr: Option<Expr>,
+}
+
+@derive(Copy, std.Eq)
+pub enum ParamKind {
+    Singular,
+    Plus,
+    Star,
+}
+
+pub struct Param {
+    name: str,
+    default: Option<Expr>,
+    export: bool,
+    kind: ParamKind,
+    flag: bool,
+    long: Option<str>,
+    short: Option<str>,
+    help: Option<str>,
+    value_name: Option<str>,
+    min: Option<u64>,
+    max: Option<u64>,
+    multiple: bool,
+    patterns: Vec<str>,
+    value_expr: Option<Expr>,
+    line: u64,
+    col: u64,
+}
+
+pub struct DepArg {
+    expr: Expr,
+    starred: bool,
+    star_line: u64,
+    star_col: u64,
+}
+
+pub struct Dependency {
+    target: Vec<str>,
+    args: Vec<DepArg>,
+    starred: bool,
+    line: u64,
+    col: u64,
+    star_line: u64,
+    star_col: u64,
+}
+
+pub struct ImportItem {
+    path: str,
+    optional: bool,
+    glob: bool,
+    shell_expanded: bool,
+    line: u64,
+    col: u64,
+    length: u64,
+    order: u64,
+    attributes: Vec<Attr>,
+}
+
+pub enum Fragment {
+    Text { text: str },
+    Interp { expr: Expr },
+}
+
+pub struct BodyLine {
+    fragments: Vec<Fragment>,
+    number: u64,
+}
+
+pub struct KwArg {
+    name: str,
+    value: Option<Expr>,
+    line: u64,
+    col: u64,
+    length: u64,
+    value_line: u64,
+    value_col: u64,
+    value_len: u64,
+}
+
+pub struct Attr {
+    name: str,
+    positional: Vec<Expr>,
+    keywords: Vec<KwArg>,
+    pos_line: Vec<u64>,
+    pos_col: Vec<u64>,
+    pos_len: Vec<u64>,
+    line: u64,
+    col: u64,
+}
+
+pub struct Recipe {
+    name: str,
+    line: u64,
+    col: u64,
+    quiet: bool,
+    private: bool,
+    doc: Option<str>,
+    params: Vec<Param>,
+    deps: Vec<Dependency>,
+    priors: u64,
+    body: Vec<BodyLine>,
+    shebang: bool,
+    attributes: Vec<Attr>,
+    source_path: str,
+    source_dir: str,
+    order: u64,
+    file_depth: u64,
+}
+
+pub struct Alias {
+    name: str,
+    target: Vec<str>,
+    private: bool,
+    attributes: Vec<Attr>,
+    line: u64,
+    col: u64,
+    source_path: str,
+    order: u64,
+}
+
+pub struct Assignment {
+    name: str,
+    value: Expr,
+    export: bool,
+    eager: bool,
+    private: bool,
+    attributes: Vec<Attr>,
+    line: u64,
+    col: u64,
+    source_path: str,
+    order: u64,
+    file_depth: u64,
+}
+
+pub struct FunctionDef {
+    name: str,
+    params: Vec<str>,
+    body: Expr,
+    line: u64,
+    col: u64,
+    order: u64,
+    attributes: Vec<Attr>,
+    source_path: str,
+}
+
+pub struct Module {
+    name: str,
+    optional: bool,
+    relative: Option<str>,
+    relative_shell: bool,
+    inline_jf: Option<Justfile>,
+    loaded: Option<Justfile>,
+    private: bool,
+    doc: Option<str>,
+    attributes: Vec<Attr>,
+    line: u64,
+    col: u64,
+    source_path: str,
+    order: u64,
+}
+
+pub struct SettingItem {
+    name: str,
+    attributes: Vec<Attr>,
+    args: Vec<Expr>,
+    arg_line: u64,
+    arg_col: u64,
+    arg_len: u64,
+    bool_value: bool,
+    is_bool: bool,
+    line: u64,
+    col: u64,
+    source_path: str,
+    order: u64,
+}
+
+pub struct UnexportItem {
+    name: str,
+    line: u64,
+    col: u64,
+    source_path: str,
+    attributes: Vec<Attr>,
+}
+
+pub struct FeatureItem {
+    kind: str,
+    line: u64,
+    col: u64,
+    length: u64,
+    path: str,
+}
+
+pub struct Justfile {
+    path: str,
+    text: str,
+    directory: str,
+    settings: Settings,
+    setting_items: Vec<SettingItem>,
+    assignments: Vec<Assignment>,
+    recipes: Vec<Recipe>,
+    aliases: Vec<Alias>,
+    modules: Vec<Module>,
+    imports: Vec<ImportItem>,
+    functions: Vec<FunctionDef>,
+    unexports: Vec<str>,
+    unexport_items: Vec<UnexportItem>,
+    doc: Option<str>,
+    module_path: Vec<str>,
+    loaded_files: Vec<str>,
+    features: Vec<FeatureItem>,
+    order_counter: u64,
+}
+
+pub struct Settings {
+    allow_duplicate_recipes: bool = false,
+    allow_duplicate_variables: bool = false,
+    default_list: bool = false,
+    default_script: bool = false,
+    dotenv_command: Option<Expr> = .None,
+    dotenv_filename: Option<Expr> = .None,
+    dotenv_load: bool = false,
+    dotenv_override: bool = false,
+    dotenv_path: Option<Expr> = .None,
+    dotenv_required: bool = false,
+    dry_run: str = "",
+    export: bool = false,
+    fallback: bool = false,
+    guards: bool = false,
+    ignore_comments: bool = false,
+    indentation: Option<str> = .None,
+    lazy: bool = false,
+    lists: bool = false,
+    no_cd: bool = false,
+    no_exit_message: bool = false,
+    positional_arguments: bool = false,
+    quiet: bool = false,
+    script_interpreter: Option<Vec<Expr>> = .None,
+    shell: Option<Vec<Expr>> = .None,
+    tempdir: Option<Expr> = .None,
+    unstable: bool = false,
+    windows_powershell: bool = false,
+    windows_shell: Option<Vec<Expr>> = .None,
+    working_directory: Option<Expr> = .None,
+    shell_evaluated: Option<Vec<str>> = .None,
+    windows_shell_evaluated: Option<Vec<str>> = .None,
+    script_interpreter_evaluated: Option<Vec<str>> = .None,
+    working_directory_evaluated: Option<str> = .None,
+    tempdir_evaluated: Option<str> = .None,
+    dotenv_filename_evaluated: Option<str> = .None,
+    dotenv_path_evaluated: Option<str> = .None,
+    dotenv_command_evaluated: Option<str> = .None,
+    dotenv_filename_list: Option<Vec<str>> = .None,
+    dotenv_path_list: Option<Vec<str>> = .None,
+    dotenv_command_list: Option<Vec<str>> = .None,
+}
+
+/// Command-line configuration.
+pub struct Config {
+    subcommand: str = "run",
+    justfile: Option<str> = .None,
+    working_directory: Option<str> = .None,
+    justfile_names: Option<Vec<str>> = .None,
+    search_directory: Option<str> = .None,
+    global_justfile: bool = false,
+    global_fallback_justfile: Option<str> = .None,
+    ceiling: Option<str> = .None,
+    dry_run: bool = false,
+    quiet: bool = false,
+    verbosity: u64 = 1,
+    shell: Option<str> = .None,
+    shell_args: Option<Vec<str>> = .None,
+    clear_shell_args: bool = false,
+    shell_command: bool = false,
+    color: str = "auto",
+    highlight: bool = true,
+    command_color: Option<str> = .None,
+    timestamp: bool = false,
+    time: bool = false,
+    timestamp_format: str = "%H:%M:%S",
+    list_heading: str = "Available recipes:\n",
+    list_prefix: str = "    ",
+    unsorted: bool = false,
+    no_aliases: bool = false,
+    include_private: bool = false,
+    complete_aliases: bool = false,
+    list_submodules: bool = false,
+    groups_filter: Vec<str> = [],
+    alias_style: str = "right",
+    evaluate_format: str = "just",
+    dump_format: str = "just",
+    indentation: Option<str> = .None,
+    chooser: Option<str> = .None,
+    one: bool = false,
+    check: bool = false,
+    fmt_files: Vec<str> = [],
+    no_dotenv: bool = false,
+    dotenv_filename_args: Vec<str> = [],
+    dotenv_path_args: Vec<str> = [],
+    dotenv_command_arg: Option<str> = .None,
+    dotenv_command_args: Vec<str> = [],
+    no_dependencies: bool = false,
+    allow_missing: bool = false,
+    yes: bool = false,
+    explain: bool = false,
+    no_exit_message: bool = false,
+    unstable: bool = false,
+    jobs: Option<u64> = .None,
+    tempdir_arg: Option<str> = .None,
+    request_json: str = "",
+    no_cache: bool = false,
+    no_aliases_arg: bool = false,
+    default_list_cli: bool = false,
+    overrides: Vec<(str, str)> = [],
+    positional: Vec<str> = [],
+    command: Vec<str> = [],
+    subcommand_args: Vec<str> = [],
+    invocation_directory: str = "",
+}
+
+@derive(Copy, std.Eq)
+pub enum ErrKind {
+    Compile,
+    Runtime,
+}
+
+pub struct JustError {
+    kind: ErrKind,
+    message: str,
+    path: str = "",
+    line: u64 = 1,
+    col: u64 = 1,
+    length: u64 = 1,
+    line_text: str = "",
+    cause: str = "",
+    help_text: str = "",
+    exit_code: u8 = 1,
+    print_message: bool = true,
+    has_context: bool = false,
+}
+
+/// A value is a list of string elements. A plain string has one element.
+pub struct Value {
+    elements: Vec<str>,
+}
+
+pub struct Binding {
+    name: str,
+    value: Value,
+    export: bool,
+    private: bool,
+}
+
+pub struct Scope {
+    bindings: Vec<Binding>,
+    locals: Vec<(str, Value)>,
+    overrides: Vec<(str, str)>,
+    env: Vec<(str, str)>,
+    dotenv: Vec<(str, str)>,
+    recipe_env: Vec<(str, str)>,
+    recipe_unsets: Vec<str>,
+    lists: bool,
+}
+
+pub struct EvalExtra {
+    recipe: Option<str>,
+    module_path: Vec<str>,
+    module_file: str,
+    module_dir: str,
+    source_file: str,
+    source_dir: str,
+    root_justfile: str,
+    is_dependency: bool,
+    working_dir: str,
+    invocation_dir: str,
+    just_executable: str,
+    env_vars: Vec<str>,
+    dotenv: Vec<(str, str)>,
+    overrides: Vec<(str, str)>,
+}
+
+pub fn err_runtime(message: str) -> JustError {
+    JustError { kind: .Runtime, message: message.clone() }
+}
+
+pub fn err_compile(
+    message: str,
+    path: str,
+    line: u64,
+    col: u64,
+    length: u64,
+    line_text: str,
+) -> JustError {
+    JustError { kind: .Compile, message: message.clone(), path: path.clone(), line, col, length, line_text: line_text.clone(), has_context: true }
+}
+
+pub fn Value.one(s: str) -> Value {
+    let elements: Vec<str> = Vec.new()
+    elements.push(s.clone())
+    Value { elements }
+}
+
+pub fn Value.empty() -> Value {
+    Value { elements: Vec.new() }
+}
+
+pub fn Value.from_list(move elements: Vec<str>) -> Value {
+    Value { elements }
+}
+
+pub fn Value.len(v: Value) -> u64 {
+    v.elements.len()
+}
+
+pub fn Value.join(v: Value) -> str {
+    let out = ""
+    let i = 0u64
+    for e in v.elements {
+        if i > 0u64 { out.push(" ") }
+        out.push(e)
+        i += 1u64
+    }
+    out
+}
+
+pub fn Value.first(v: Value) -> Option<str> {
+    if v.elements.len() == 0u64 { return .None }
+    .Some(v.elements[0].clone())
+}
+
+pub fn Value.is_truthy(v: Value) -> bool {
+    v.elements.len() > 0u64
+}
+

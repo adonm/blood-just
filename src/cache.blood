@@ -1,0 +1,700 @@
+/// Recipe caching (`[cache]` attribute, `--clean`, `--no-cache`).
+namespace just
+
+pub struct CacheState {
+    active: bool,
+    hit: bool,
+    entry_path: str,
+    recipe_path: str,
+    outputs: Vec<(str, str)>,
+}
+
+pub fn cache_empty_state() -> CacheState {
+    CacheState { active: false, hit: false, entry_path: "".clone(), recipe_path: "".clone(), outputs: Vec.new() }
+}
+
+pub fn cache_pair_set(mut pairs: Vec<(str, Option<str>)>, key: str, value: Option<str>) {
+    for i in 0..pairs.len() {
+        if pairs[i].0 == key { pairs[i] = (key.clone(), value.clone()); return }
+    }
+    pairs.push((key.clone(), value.clone()))
+}
+
+pub fn cache_pair_sort(pairs: Vec<(str, Option<str>)>) -> Vec<(str, Option<str>)> {
+    let out: Vec<(str, Option<str>)> = Vec.new()
+    for p in pairs { out.push(p.clone()) }
+    let i = 1u64
+    while i < out.len() {
+        let key = out[i].clone()
+        let j = i
+        while j > 0u64 && out[j - 1u64].0 > key.0 {
+            out[j] = out[j - 1u64].clone()
+            j -= 1u64
+        }
+        out[j] = key
+        i += 1u64
+    }
+    out
+}
+
+pub fn cache_pairs_json(pairs: Vec<(str, Option<str>)>) -> str {
+    let sorted = cache_pair_sort(pairs)
+    let out = "{"
+    for i in 0..sorted.len() {
+        if i > 0u64 { out.push(",") }
+        out.push(jstr(sorted[i].0.clone()))
+        out.push(":")
+        match sorted[i].1.clone() {
+            .Some(v) => out.push(jstr(v)),
+            .None => out.push("null".clone()),
+        }
+    }
+    out.push("}")
+    out
+}
+
+pub fn cache_hash_map_json(pairs: Vec<(str, str)>) -> str {
+    let out: Vec<(str, str)> = Vec.new()
+    for p in pairs { out.push(p.clone()) }
+    let i = 1u64
+    while i < out.len() {
+        let key = out[i].clone()
+        let j = i
+        while j > 0u64 && out[j - 1u64].0 > key.0 {
+            out[j] = out[j - 1u64].clone()
+            j -= 1u64
+        }
+        out[j] = key
+        i += 1u64
+    }
+    let s = "{"
+    for k in 0..out.len() {
+        if k > 0u64 { s.push(",") }
+        s.push(jstr(out[k].0.clone()))
+        s.push(":")
+        s.push(jstr(out[k].1.clone()))
+    }
+    s.push("}")
+    s
+}
+
+pub fn cache_string_array_json(items: Vec<str>) -> str {
+    let out = "["
+    for i in 0..items.len() {
+        if i > 0u64 { out.push(",") }
+        out.push(jstr(items[i].clone()))
+    }
+    out.push("]")
+    out
+}
+
+pub fn cache_hash_hex(text: str) -> str {
+    let digest = std.hash.blake3(std.bytes.of_str(text.clone()))
+    std.enc.hex_str(digest)
+}
+
+pub fn cache_file_hash_hex(path: str) -> str needs { std.sys.Fs } fails { JustError } {
+    let bytes = try { std.sys.Fs.read(path.clone())? } catch {
+        std.sys.IoError { kind, .. } => fail err_runtime("failed to read cache file `$path`: ${kind.message()}"),
+    }
+    let digest = std.hash.blake3(bytes)
+    std.enc.hex_str(digest)
+}
+
+pub fn json_pretty_insert(mut tab: str, level: u64) {
+    let i = 0u64
+    while i < level { tab.push("  "); i += 1u64 }
+    ()
+}
+
+pub fn json_pretty_text(s: str) -> str {
+    let out = ""
+    let level = 0u64
+    let i = 0u64
+    let in_str = false
+    while i < s.len() {
+        let b = s.byte(i)
+        if in_str {
+            out.push_byte(b)
+            if b == 92u8 && i + 1u64 < s.len() {
+                i += 1u64
+                out.push_byte(s.byte(i))
+            } else if b == 34u8 {
+                in_str = false
+            }
+            i += 1u64
+            continue
+        }
+        if b == 34u8 {
+            in_str = true
+            out.push_byte(b)
+            i += 1u64
+        } else if b == 123u8 || b == 91u8 {
+            // Check for empty container.
+            let j = i + 1u64
+            while j < s.len() && (s.byte(j) == 32u8 || s.byte(j) == 9u8) { j += 1u64 }
+            let closing = if b == 123u8 { 125u8 } else { 93u8 }
+            if j < s.len() && s.byte(j) == closing {
+                out.push_byte(b)
+                out.push_byte(closing)
+                i = j + 1u64
+                continue
+            }
+            out.push_byte(b)
+            level += 1u64
+            out.push("\n")
+            json_pretty_insert(mut out, level)
+            i += 1u64
+        } else if b == 125u8 || b == 93u8 {
+            level -= 1u64
+            out.push("\n")
+            json_pretty_insert(mut out, level)
+            out.push_byte(b)
+            i += 1u64
+        } else if b == 44u8 {
+            out.push(",")
+            out.push("\n")
+            json_pretty_insert(mut out, level)
+            i += 1u64
+        } else if b == 58u8 {
+            out.push(": ".clone())
+            i += 1u64
+        } else {
+            out.push_byte(b)
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn cache_attr_keyword(a: Attr, key: str) -> Option<Expr> {
+    for kw in a.keywords.clone() {
+        if kw.name == key {
+            return kw.value.clone()
+        }
+    }
+    .None
+}
+
+pub fn cache_outputs_config(value: Value, wd: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = Vec.new()
+    for name in value.elements.clone() {
+        out.push((name.clone(), path_join(wd.clone(), name.clone())))
+    }
+    out
+}
+
+pub fn cache_output_status(path: str) -> (str, str) needs { std.sys.Fs } fails { JustError } {
+    if fs_is_dir(path.clone()) { return ("directory".clone(), "".clone()) }
+    let bytes_res: Result<Vec<u8>, std.sys.IoKind> = try {
+        .Ok(std.sys.Fs.read(path.clone())?)
+    } catch {
+        std.sys.IoError { kind, .. } => .Err(kind),
+    }
+    match bytes_res {
+        .Ok(bytes) => {
+            if bytes.len() == 0u64 {
+                // std.sys.Fs.read on a directory may return empty; distinguish by stat.
+                if fs_is_dir(path.clone()) { return ("directory".clone(), "".clone()) }
+            }
+            let digest = std.hash.blake3(bytes)
+            ("file".clone(), std.enc.hex_str(digest))
+        },
+        .Err(kind) => {
+            match kind {
+                .IsDir => ("directory".clone(), "".clone()),
+                _ => ("missing".clone(), "".clone()),
+            }
+        },
+    }
+}
+
+pub fn cache_outputs_match(outputs: Vec<(str, str)>, entry_outputs: Vec<(str, str, str)>) -> bool needs { std.sys.Fs } fails { JustError } {
+    if outputs.len() != entry_outputs.len() { return false }
+    for pair in outputs.clone() {
+        let st = cache_output_status(pair.1.clone())?
+        if st.0 == "missing" { return false }
+        let found = false
+        for eo in entry_outputs.clone() {
+            if eo.0 == pair.0 {
+                if eo.1 == st.0 && eo.2 == st.1 { found = true }
+            }
+        }
+        if !found { return false }
+    }
+    true
+}
+
+pub struct CacheEntryParsed {
+    outputs: Vec<(str, str, str)>,
+    recipe: str,
+}
+
+pub struct CacheJsonParser {
+    s: str,
+    i: u64,
+    path: str,
+}
+
+pub fn cjp_err(p: CacheJsonParser) -> JustError {
+    err_runtime("failed to read cache entry at `${p.path}`: expected ident at line 1 column 2")
+}
+
+pub fn cjp_ws(mut p: CacheJsonParser) {
+    while p.i < p.s.len() {
+        let b = p.s.byte(p.i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { p.i += 1u64 } else { break }
+    }
+}
+
+pub fn cjp_string(mut p: CacheJsonParser) -> str fails { JustError } {
+    cjp_ws(mut p)
+    if p.i >= p.s.len() || p.s.byte(p.i) != 34u8 { fail cjp_err(p.clone()) }
+    p.i += 1u64
+    let out = ""
+    while p.i < p.s.len() {
+        let b = p.s.byte(p.i)
+        if b == 34u8 { p.i += 1u64; return out }
+        if b == 92u8 {
+            p.i += 1u64
+            if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+            let e = p.s.byte(p.i)
+            if e == 110u8 { out.push_byte(10u8) }
+            else if e == 116u8 { out.push_byte(9u8) }
+            else if e == 114u8 { out.push_byte(13u8) }
+            else if e == 117u8 {
+                // Skip 4 hex digits, emitting replacement-ish if needed.
+                let k = 0u64
+                while k < 4u64 && p.i + 1u64 < p.s.len() { p.i += 1u64; k += 1u64 }
+            } else { out.push_byte(e) }
+            p.i += 1u64
+        } else {
+            out.push_byte(b)
+            p.i += 1u64
+        }
+    }
+    fail cjp_err(p.clone())
+}
+
+pub fn cjp_skip_value(mut p: CacheJsonParser) -> () fails { JustError } {
+    cjp_ws(mut p)
+    if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+    let b = p.s.byte(p.i)
+    if b == 34u8 { let _ = cjp_string(mut p)?; return }
+    if b == 123u8 {
+        p.i += 1u64
+        cjp_ws(mut p)
+        if p.i < p.s.len() && p.s.byte(p.i) == 125u8 { p.i += 1u64; return }
+        while p.i < p.s.len() {
+            let _ = cjp_string(mut p)?
+            cjp_ws(mut p)
+            if p.i >= p.s.len() || p.s.byte(p.i) != 58u8 { fail cjp_err(p.clone()) }
+            p.i += 1u64
+            cjp_skip_value(mut p)?
+            cjp_ws(mut p)
+            if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+            if p.s.byte(p.i) == 44u8 { p.i += 1u64; continue }
+            if p.s.byte(p.i) == 125u8 { p.i += 1u64; return }
+            fail cjp_err(p.clone())
+        }
+        fail cjp_err(p.clone())
+    }
+    if b == 91u8 {
+        p.i += 1u64
+        cjp_ws(mut p)
+        if p.i < p.s.len() && p.s.byte(p.i) == 93u8 { p.i += 1u64; return }
+        while p.i < p.s.len() {
+            cjp_skip_value(mut p)?
+            cjp_ws(mut p)
+            if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+            if p.s.byte(p.i) == 44u8 { p.i += 1u64; continue }
+            if p.s.byte(p.i) == 93u8 { p.i += 1u64; return }
+            fail cjp_err(p.clone())
+        }
+        fail cjp_err(p.clone())
+    }
+    // literal/number
+    let start = p.i
+    while p.i < p.s.len() {
+        let c = p.s.byte(p.i)
+        if c == 44u8 || c == 125u8 || c == 93u8 || c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 { break }
+        p.i += 1u64
+    }
+    if p.i == start { fail cjp_err(p.clone()) }
+    ()
+}
+
+pub fn cjp_parse_outputs(mut p: CacheJsonParser, mut outputs: Vec<(str, str, str)>) -> () fails { JustError } {
+    cjp_ws(mut p)
+    if p.i >= p.s.len() || p.s.byte(p.i) != 123u8 { fail cjp_err(p.clone()) }
+    p.i += 1u64
+    cjp_ws(mut p)
+    if p.i < p.s.len() && p.s.byte(p.i) == 125u8 { p.i += 1u64; return }
+    while p.i < p.s.len() {
+        let name = cjp_string(mut p)?
+        cjp_ws(mut p)
+        if p.i >= p.s.len() || p.s.byte(p.i) != 58u8 { fail cjp_err(p.clone()) }
+        p.i += 1u64
+        cjp_ws(mut p)
+        if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+        let b = p.s.byte(p.i)
+        if b == 34u8 {
+            let kind = cjp_string(mut p)?
+            if kind == "directory" { outputs.push((name.clone(), "directory".clone(), "".clone())) }
+            else { fail cjp_err(p.clone()) }
+        } else if b == 123u8 {
+            p.i += 1u64
+            cjp_ws(mut p)
+            let hash = "".clone()
+            if p.i < p.s.len() && p.s.byte(p.i) != 125u8 {
+                while p.i < p.s.len() {
+                    let k = cjp_string(mut p)?
+                    cjp_ws(mut p)
+                    if p.i >= p.s.len() || p.s.byte(p.i) != 58u8 { fail cjp_err(p.clone()) }
+                    p.i += 1u64
+                    let v = cjp_string(mut p)?
+                    if k == "file" { hash = v }
+                    cjp_ws(mut p)
+                    if p.i < p.s.len() && p.s.byte(p.i) == 44u8 { p.i += 1u64; cjp_ws(mut p); continue }
+                    break
+                }
+            }
+            cjp_ws(mut p)
+            if p.i >= p.s.len() || p.s.byte(p.i) != 125u8 { fail cjp_err(p.clone()) }
+            p.i += 1u64
+            outputs.push((name.clone(), "file".clone(), hash))
+        } else {
+            fail cjp_err(p.clone())
+        }
+        cjp_ws(mut p)
+        if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+        if p.s.byte(p.i) == 44u8 { p.i += 1u64; continue }
+        if p.s.byte(p.i) == 125u8 { p.i += 1u64; return }
+        fail cjp_err(p.clone())
+    }
+    fail cjp_err(p.clone())
+}
+
+pub fn cache_parse_entry(text: str, path: str) -> CacheEntryParsed fails { JustError } {
+    let p = CacheJsonParser { s: text.clone(), i: 0u64, path: path.clone() }
+    cjp_ws(mut p)
+    if p.i >= p.s.len() || p.s.byte(p.i) != 123u8 { fail cjp_err(p.clone()) }
+    p.i += 1u64
+    let outputs: Vec<(str, str, str)> = Vec.new()
+    let recipe = "".clone()
+    cjp_ws(mut p)
+    if p.i < p.s.len() && p.s.byte(p.i) == 125u8 { p.i += 1u64 }
+    else {
+        while p.i < p.s.len() {
+            let key = cjp_string(mut p)?
+            cjp_ws(mut p)
+            if p.i >= p.s.len() || p.s.byte(p.i) != 58u8 { fail cjp_err(p.clone()) }
+            p.i += 1u64
+            if key == "outputs" {
+                cjp_parse_outputs(mut p, mut outputs)?
+            } else if key == "recipe" {
+                recipe = cjp_string(mut p)?
+            } else {
+                cjp_skip_value(mut p)?
+            }
+            cjp_ws(mut p)
+            if p.i >= p.s.len() { fail cjp_err(p.clone()) }
+            if p.s.byte(p.i) == 44u8 { p.i += 1u64; cjp_ws(mut p); continue }
+            if p.s.byte(p.i) == 125u8 { p.i += 1u64; break }
+            fail cjp_err(p.clone())
+        }
+    }
+    CacheEntryParsed { outputs, recipe }
+}
+
+pub fn cache_normalize_env(jf: Justfile, scope: Scope, st: EvalState) -> Vec<(str, Option<str>)> {
+    let map: Vec<(str, Option<str>)> = Vec.new()
+    for pair in st.ex.dotenv.clone() { cache_pair_set(mut map, pair.0.clone(), .Some(pair.1.clone())) }
+    for pair in scope.dotenv.clone() { cache_pair_set(mut map, pair.0.clone(), .Some(pair.1.clone())) }
+    for b in scope.bindings.clone() {
+        if (b.export || jf.settings.export) && b.value.elements.len() > 0u64 {
+            cache_pair_set(mut map, b.name.clone(), .Some(b.value.join()))
+        }
+    }
+    for pair in scope.env.clone() { cache_pair_set(mut map, pair.0.clone(), .Some(pair.1.clone())) }
+    for pair in scope.recipe_env.clone() { cache_pair_set(mut map, pair.0.clone(), .Some(pair.1.clone())) }
+    for u in jf.unexports.clone() { cache_pair_set(mut map, u.clone(), Option.None) }
+    for u in scope.recipe_unsets.clone() { cache_pair_set(mut map, u.clone(), Option.None) }
+    map
+}
+
+pub fn cache_env_lookup(map: Vec<(str, Option<str>)>, key: str) -> Option<Option<str>> {
+    for pair in map {
+        if pair.0 == key { return .Some(pair.1.clone()) }
+    }
+    .None
+}
+
+pub fn cache_prepare(
+    recipe: Recipe,
+    jf: Justfile,
+    md: ModuleData,
+    cfg: Config,
+    search: SearchInfo,
+    scope: Scope,
+    st: EvalState,
+    evaluated_lines: Vec<str>,
+    positional: Vec<str>,
+    exec_type: str,
+    exec_command: str,
+    exec_argument: Option<str>,
+    exec_args: Vec<str>,
+    actual_wd: str,
+ ) -> CacheState needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if cfg.no_cache { return cache_empty_state() }
+    let ca = match attr_find(recipe.attributes.clone(), "cache") { .Some(a) => a, .None => return cache_empty_state() }
+    // Environment variables map.
+    let default_env_map = cache_normalize_env(jf.clone(), scope.clone(), st.clone())
+    let env_map: Vec<(str, Option<str>)> = Vec.new()
+    match cache_attr_keyword(ca.clone(), "environment".clone()) {
+        .Some(e) => {
+            let v = eval_expr(e, jf.clone(), scope.clone(), st.clone())?
+            for name in v.elements.clone() {
+                match cache_env_lookup(default_env_map.clone(), name.clone()) {
+                    .Some(val) => cache_pair_set(mut env_map, name.clone(), val),
+                    .None => cache_pair_set(mut env_map, name.clone(), env_var(name.clone())),
+                }
+            }
+        },
+        .None => { for p in default_env_map.clone() { env_map.push(p.clone()) } },
+    }
+    env_map = cache_pair_sort(env_map)
+    // Extra.
+    let extra_json = match cache_attr_keyword(ca.clone(), "extra".clone()) {
+        .Some(e) => {
+            let v = eval_expr(e, jf.clone(), scope.clone(), st.clone())?
+            cache_string_array_json(v.elements.clone())
+        },
+        .None => "null".clone(),
+    }
+    // Inputs.
+    let inputs_json = "null".clone()
+    match cache_attr_keyword(ca.clone(), "inputs".clone()) {
+        .Some(e) => {
+            let v = eval_expr(e, jf.clone(), scope.clone(), st.clone())?
+            let pairs: Vec<(str, str)> = Vec.new()
+            for name in v.elements.clone() {
+                let full = path_join(actual_wd.clone(), name.clone())
+                if !fs_exists(full.clone()) { fail err_runtime("cache input does not exist: `$full`") }
+                let bytes_res: Result<Vec<u8>, std.sys.IoKind> = try {
+                    .Ok(std.sys.Fs.read(full.clone())?)
+                } catch {
+                    std.sys.IoError { kind, .. } => .Err(kind),
+                }
+                let bytes = match bytes_res {
+                    .Ok(b) => b,
+                    .Err(kind) => {
+                        match kind {
+                            .IsDir => fail err_runtime("cache input is directory: `$full`"),
+                            .NotFound => fail err_runtime("cache input does not exist: `$full`"),
+                            _ => fail err_runtime("cache input is directory: `$full`"),
+                        }
+                    },
+                }
+                if fs_is_dir(full.clone()) { fail err_runtime("cache input is directory: `$full`") }
+                let digest = std.hash.blake3(bytes)
+                pairs.push((name.clone(), std.enc.hex_str(digest)))
+            }
+            inputs_json = "SOME${cache_hash_map_json(pairs)}".clone()
+        },
+        .None => (),
+    }
+    if startswith(inputs_json.clone(), "SOME".clone()) { inputs_json = inputs_json[4u64..inputs_json.len()].clone() }
+    // Outputs config.
+    let outputs: Vec<(str, str)> = Vec.new()
+    match cache_attr_keyword(ca.clone(), "outputs".clone()) {
+        .Some(e) => {
+            let v = eval_expr(e, jf.clone(), scope.clone(), st.clone())?
+            outputs = cache_outputs_config(v, actual_wd.clone())
+        },
+        .None => (),
+    }
+    // Executor.
+    let exec_json = if exec_type == "shebang" {
+        let s = "{\"type\":\"shebang\",\"argument\":"
+        match exec_argument.clone() { .Some(a) => s.push(jstr(a)), .None => s.push("null".clone()) }
+        s.push(",\"interpreter\":")
+        s.push(jstr(exec_command.clone()))
+        s.push("}")
+        s
+    } else {
+        let s = "{\"type\":\"command\",\"command\":"
+        s.push(jstr(exec_command.clone()))
+        s.push(",\"arguments\":")
+        s.push(cache_string_array_json(exec_args.clone()))
+        s.push("}")
+        s
+    }
+    // Extension attribute.
+    let ext_json = "null".clone()
+    match attr_find(recipe.attributes.clone(), "extension") {
+        .Some(ea) => {
+            let ev = eval_attr_string(ea, 0u64, jf.clone(), scope.clone(), st.clone())?
+            ext_json = jstr(ev)
+        },
+        .None => (),
+    }
+    // Positional.
+    let uses_positional = jf.settings.positional_arguments || has_attr(recipe.attributes.clone(), "positional-arguments")
+    let pos_json = if uses_positional { cache_string_array_json(positional.clone()) } else { "null".clone() }
+    let recipe_path_vec: Vec<str> = Vec.new()
+    for p in md.path.clone() { recipe_path_vec.push(p.clone()) }
+    recipe_path_vec.push(recipe.name.clone())
+    let recipe_path = join_path_components(recipe_path_vec, "::".clone())
+    // Build compact key JSON in upstream field order.
+    let key_json = "{\"body\":"
+    let key_json2 = key_json.clone()
+    key_json2.push(cache_string_array_json(evaluated_lines.clone()))
+    key_json2.push(",\"environment\":")
+    key_json2.push(cache_pairs_json(env_map.clone()))
+    key_json2.push(",\"executor\":")
+    key_json2.push(exec_json)
+    key_json2.push(",\"extension\":")
+    key_json2.push(ext_json)
+    key_json2.push(",\"extra\":")
+    key_json2.push(extra_json)
+    key_json2.push(",\"inputs\":")
+    key_json2.push(inputs_json)
+    key_json2.push(",\"positional\":")
+    key_json2.push(pos_json)
+    key_json2.push(",\"recipe\":")
+    key_json2.push(jstr(recipe_path.clone()))
+    key_json2.push(",\"working_directory\":")
+    key_json2.push(jstr(actual_wd.clone()))
+    key_json2.push("}")
+    let hash = cache_hash_hex(key_json2.clone())
+    let cache_dir = path_join(path_dirname(search.justfile.clone()), ".justcache".clone())
+    fs_make_dir_all(cache_dir.clone())?
+    let entry_path = path_join(cache_dir, "${hash}.json".clone())
+    // Check existing entry.
+    if fs_exists(entry_path.clone()) {
+        let text = fs_read_text(entry_path.clone())?
+        if text.len() > 0u64 {
+            let parsed = cache_parse_entry(text, entry_path.clone())?
+            if cache_outputs_match(outputs.clone(), parsed.outputs.clone())? {
+                if cfg.verbosity >= 2u64 && !cfg.quiet {
+                    stderr_write("===> cache hit, skipping invocation\n".clone())
+                }
+                return CacheState { active: false, hit: true, entry_path: entry_path.clone(), recipe_path: recipe_path.clone(), outputs: outputs.clone() }
+            }
+        }
+    }
+    if cfg.verbosity >= 3u64 && !cfg.quiet {
+        stderr_write("===> cache key $hash:\n".clone())
+        stderr_write(json_pretty_text(key_json2.clone()))
+        stderr_write("\n".clone())
+    }
+    if !fs_exists(entry_path.clone()) {
+        fs_write_text(entry_path.clone(), "".clone())?
+    }
+    CacheState { active: true, hit: false, entry_path: entry_path.clone(), recipe_path: recipe_path.clone(), outputs: outputs.clone() }
+}
+
+pub fn cache_finalize(state: CacheState, recipe: Recipe) needs { std.sys.Fs } fails { JustError } {
+    if !state.active { return }
+    let entries: Vec<(str, str, str)> = Vec.new()
+    for pair in state.outputs.clone() {
+        let st = cache_output_status(pair.1.clone())?
+        if st.0 == "missing" {
+            fail err_runtime("recipe `${recipe.name}` failed to create cache output `${pair.0}`")
+        }
+        entries.push((pair.0.clone(), st.0.clone(), st.1.clone()))
+    }
+    // Sort by name.
+    let i = 1u64
+    while i < entries.len() {
+        let key = entries[i].clone()
+        let j = i
+        while j > 0u64 && entries[j - 1u64].0 > key.0 {
+            entries[j] = entries[j - 1u64].clone()
+            j -= 1u64
+        }
+        entries[j] = key
+        i += 1u64
+    }
+    let text = "{\"outputs\":{"
+    for k in 0..entries.len() {
+        if k > 0u64 { text.push(",") }
+        text.push(jstr(entries[k].0.clone()))
+        text.push(":")
+        if entries[k].1 == "directory" {
+            text.push("\"directory\"".clone())
+        } else {
+            text.push("{\"file\":")
+            text.push(jstr(entries[k].2.clone()))
+            text.push("}")
+        }
+    }
+    text.push("},\"recipe\":")
+    text.push(jstr(state.recipe_path.clone()))
+    text.push("}")
+    try {
+        write_text_direct(state.entry_path.clone(), text)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail err_runtime("failed to write cache entry at `${state.entry_path}`: ${kind.message()}"),
+    }
+    ()
+}
+
+pub fn cache_entry_name_ok(name: str) -> bool {
+    if name.len() != 69u64 { return false }
+    if !endswith(name.clone(), ".json".clone()) { return false }
+    for i in 0..64u64 {
+        let b = name.byte(i)
+        let hex = (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+        if !hex { return false }
+    }
+    true
+}
+
+pub fn cache_prefix_match(recipe: str, prefix: Vec<str>) -> bool {
+    let parts = recipe.split("::")
+    if parts.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if parts[i] != prefix[i] { return false }
+    }
+    true
+}
+
+pub fn cache_clean(search: SearchInfo, cfg: Config) -> () needs { std.sys.Fs, std.sys.Stdio } fails { JustError } {
+    let cache_dir = path_join(path_dirname(search.justfile.clone()), ".justcache".clone())
+    if !fs_exists(cache_dir.clone()) || !fs_is_dir(cache_dir.clone()) {
+        if !cfg.quiet { stderr_write("recipe cache not found\n".clone()) }
+        return
+    }
+    let prefix: Vec<str> = Vec.new()
+    let use_prefix = cfg.subcommand_args.len() > 0u64
+    if use_prefix {
+        let raw = cfg.subcommand_args[0].clone()
+        for part in split_module_path(raw) { prefix.push(part.clone()) }
+    }
+    let entries = fs_list_names(cache_dir.clone())?
+    let removed = 0u64
+    for name in entries {
+        if !cache_entry_name_ok(name.clone()) { continue }
+        let path = path_join(cache_dir.clone(), name.clone())
+        let remove_it = true
+        if use_prefix {
+            let text = fs_read_text(path.clone())?
+            if text.len() > 0u64 {
+                let parsed = cache_parse_entry(text, path.clone())?
+                if !cache_prefix_match(parsed.recipe.clone(), prefix.clone()) { remove_it = false }
+            }
+        }
+        if remove_it {
+            try { std.sys.Fs.remove(path.clone())? } catch { std.sys.IoError { .. } => () }
+            removed += 1u64
+        }
+    }
+    try { std.sys.Fs.remove(cache_dir.clone())? } catch { std.sys.IoError { .. } => () }
+    if !cfg.quiet {
+        if removed == 1u64 { stderr_write("removed 1 cache entry\n".clone()) }
+        else { stderr_write("removed $removed cache entries\n".clone()) }
+    }
+    ()
+}

@@ -1,0 +1,718 @@
+/// Justfile search, import expansion, module loading and settings evaluation.
+namespace just
+
+pub struct SearchInfo {
+    justfile: str,
+    working_directory: str,
+    invocation_directory: str,
+    stdin_temp: str,
+}
+
+pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {
+    let inv = if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }
+    let invn = path_normalize(inv.clone())
+    let forced: Option<str> = .None
+    if cfg.justfile is .Some(path) {
+        forced = .Some(path.clone())
+    }
+    if cfg.global_justfile {
+        let gf = find_global_justfile()?
+        let wd = project_root(invn.clone())?
+        return SearchInfo { justfile: gf, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
+    }
+    if forced is .Some(path) {
+        if path == "-" {
+            // Read the justfile from standard input into a temporary file.
+            let pid = std.sys.Process.pid()
+            let dir = path_join(std.sys.temp_dir(), "blood-just-$pid")
+            fs_make_dir_all(dir.clone())?
+            let jf_path = path_join(dir, "justfile")
+            let bytes = try {
+                let b = std.sys.Stdio.read_all_bytes(67108864u64)?
+                b.to_str()?
+            } catch {
+                std.sys.IoError { kind, .. } => fail err_runtime("error reading from standard input: $kind"),
+                std.Malformed { .. } => fail err_runtime("error reading from standard input: invalid UTF-8"),
+            }
+            fs_write_text(jf_path.clone(), bytes)?
+            let wd = match cfg.working_directory {
+                .Some(w) => path_normalize(path_join(invn.clone(), w.clone())),
+                .None => invn.clone(),
+            }
+            return SearchInfo { justfile: jf_path, working_directory: wd, invocation_directory: invn, stdin_temp: dir }
+        }
+        if path == "/" || path == "\\" {
+            fail err_runtime("justfile path had no parent: $path")
+        }
+        let jf_path = path_normalize(path_join(invn.clone(), path.clone()))
+        let wd = match cfg.working_directory {
+            .Some(w) => path_normalize(path_join(invn.clone(), w.clone())),
+            .None => path_dirname(jf_path.clone()),
+        }
+        if is_markdown_path(jf_path.clone()) {
+            return tangle_to_temp(jf_path, wd, invn)?
+        }
+        return SearchInfo { justfile: jf_path, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
+    }
+    let start = if cfg.working_directory is .Some(w) {
+        path_normalize(path_join(invn.clone(), w.clone()))
+    } else if cfg.search_directory is .Some(s) {
+        path_normalize(path_join(invn.clone(), s.clone()))
+    } else {
+        invn.clone()
+    }
+    let ceiling: Option<str> = match cfg.ceiling {
+        Option.Some(c) => Option.Some(path_normalize(path_join(invn.clone(), c.clone()))),
+        Option.None => Option.None,
+    }
+    let found = search_upward(start.clone(), cfg.justfile_names.clone(), ceiling)?
+    let wd = match cfg.working_directory {
+        .Some(_) => start.clone(),
+        .None => path_dirname(found.clone()),
+    }
+    if is_markdown_path(found.clone()) {
+        return tangle_to_temp(found, wd, invn)?
+    }
+    SearchInfo { justfile: found, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
+}
+
+pub fn find_global_justfile() -> str needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let dirs: Vec<(str, str)> = Vec.new()
+    let home = env_nonempty("HOME")
+    match abs_env("XDG_CONFIG_HOME") {
+        .Some(cd) => dirs.push((path_join(cd, "just".clone()), "justfile".clone())),
+        .None => match home.clone() {
+            .Some(h) => dirs.push((path_join(path_join(h, ".config".clone()), "just".clone()), "justfile".clone())),
+            .None => (),
+        },
+    }
+    match home.clone() {
+        .Some(h) => {
+            let c = path_join(path_join(h.clone(), ".config".clone()), "just".clone())
+            let dup = false
+            for d in dirs.clone() { if d.0 == c { dup = true } }
+            if !dup { dirs.push((c, "justfile".clone())) }
+            dirs.push((h.clone(), "justfile".clone()))
+            dirs.push((h, ".justfile".clone()))
+        },
+        .None => (),
+    }
+    for pair in dirs {
+        let dir = pair.0.clone()
+        let want = pair.1.clone()
+        let entries = try { fs_list_names(dir.clone())? } catch { e => Vec.new() }
+        for e in entries {
+            if ascii_lower(e.clone()) == ascii_lower(want.clone()) {
+                return path_join(dir.clone(), e.clone())
+            }
+        }
+    }
+    fail err_runtime("global justfile not found")
+}
+
+pub fn search_upward(start: str, names: Option<Vec<str>>, ceiling: Option<str>) -> str needs { std.sys.Fs } fails { JustError } {
+    let dir = path_normalize(start.clone())
+    loop {
+        let matches: Vec<str> = match_justfile_names(dir.clone(), names)?
+        if matches.len() == 1u64 {
+            return matches[0].clone()
+        }
+        if matches.len() > 1u64 {
+            let names: Vec<str> = Vec.new()
+            for m in matches { names.push(path_basename(m)) }
+            let list = and_ticked(names)
+            fail err_runtime("multiple candidate justfiles found in `$dir`: $list")
+        }
+        if ceiling is .Some(c) {
+            if dir == c { break }
+        }
+        let parent = path_dirname(dir.clone())
+        if parent == dir { break }
+        dir = parent
+    }
+    fail err_runtime("no justfile found")
+}
+
+pub fn match_justfile_names(dir: str, names: Option<Vec<str>>) -> Vec<str> needs { std.sys.Fs } fails { JustError } {
+    let wanted: Vec<str> = Vec.new()
+    match names {
+        .Some(ns) => { for n in ns { wanted.push(n.clone()) } },
+        .None => {
+            wanted.push("justfile".clone())
+            wanted.push(".justfile".clone())
+        },
+    }
+    let out: Vec<str> = Vec.new()
+    let entries = try {
+        fs_list_names(dir.clone())?
+    } catch {
+        e => {
+            // Missing directories are not an error during upward search.
+            return out
+        },
+    }
+    for entry in entries {
+        let low = ascii_lower(entry.clone())
+        for w in wanted {
+            if low == ascii_lower(w.clone()) {
+                let p = path_join(dir.clone(), entry.clone())
+                let dup = false
+                for x in out { if x == p { dup = true } }
+                if !dup { out.push(p) }
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+pub fn and_ticked(items: Vec<str>) -> str {
+    let out = ""
+    let n = items.len()
+    let i = 0u64
+    for it in items {
+        if i > 0u64 {
+            if n == 2u64 { out.push(" and ") }
+            else if i + 1u64 == n { out.push(", and ") }
+            else { out.push(", ") }
+        }
+        out.push("`")
+        out.push(it)
+        out.push("`")
+        i += 1u64
+    }
+    out
+}
+
+pub fn load_root(path: str, working_dir: str, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let stack: Vec<str> = Vec.new()
+    stack.push(path.clone())
+    let mpath: Vec<str> = Vec.new()
+    let jf = load_file(path, working_dir, mpath, stack, unstable_ok)?
+    jf
+}
+
+pub fn load_file(path: str, working_dir: str, module_path: Vec<str>, stack: Vec<str>, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let text = fs_read_text(path.clone())?
+    let jf = parse_justfile(text, path.clone(), working_dir, module_path)?
+    let depth = if stack.len() > 0u64 { stack.len() - 1u64 } else { 0u64 }
+    for i in 0..jf.recipes.len() {
+        let r = jf.recipes[i].clone()
+        r.file_depth = depth
+        jf.recipes[i] = r
+    }
+    for i in 0..jf.assignments.len() {
+        let a = jf.assignments[i].clone()
+        a.file_depth = depth
+        jf.assignments[i] = a
+    }
+    finish_loading(move jf, stack, unstable_ok)?
+}
+
+pub fn setting_unstable_enabled(items: Vec<SettingItem>) -> bool {
+    for it in items {
+        if it.name == "unstable" && it.bool_value { return true }
+    }
+    false
+}
+
+pub fn finish_loading(move jf: Justfile, stack: Vec<str>, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let unstable_u = unstable_ok || setting_unstable_enabled(jf.setting_items.clone())
+    let out = blank_justfile(jf.path.clone(), jf.text.clone(), jf.directory.clone(), jf.module_path.clone())
+    for s in jf.setting_items.clone() {
+        if platform_attrs_active(s.attributes.clone()) { out.setting_items.push(s.clone()) }
+    }
+    for a in jf.assignments.clone() {
+        if platform_attrs_active(a.attributes.clone()) { out.assignments.push(a.clone()) }
+    }
+    for f in jf.functions.clone() {
+        if platform_attrs_active(f.attributes.clone()) { out.functions.push(f.clone()) }
+    }
+    for a in jf.aliases.clone() {
+        if platform_attrs_active(a.attributes.clone()) { out.aliases.push(a.clone()) }
+    }
+    for r in jf.recipes.clone() {
+        if platform_attrs_active(r.attributes.clone()) { out.recipes.push(r.clone()) }
+    }
+    for m in jf.modules.clone() {
+        if platform_attrs_active(m.attributes.clone()) { out.modules.push(m.clone()) }
+    }
+    // Imports are expanded after the importing file's own items, in import order.
+    for imp in jf.imports.clone() {
+        if !platform_attrs_active(imp.attributes.clone()) { continue }
+        let imported = load_import(jf.path.clone(), jf.directory.clone(), jf.module_path.clone(), imp.clone(), jf.text.clone(), stack.clone(), unstable_u)?
+        append_justfile(mut out, imported)
+    }
+    for u in jf.unexport_items.clone() {
+        if platform_attrs_active(u.attributes.clone()) {
+            out.unexports.push(u.name.clone())
+            out.unexport_items.push(u.clone())
+        }
+    }
+    out.doc = jf.doc.clone()
+    for f in jf.features { out.features.push(f.clone()) }
+    dedupe_same_positions(mut out)
+    // 2. Load external modules and finish inline modules.
+    for i in 0..out.modules.len() {
+        let m = out.modules[i].clone()
+        if m.inline_jf is .Some(child) {
+            let child_stack: Vec<str> = stack.clone()
+            let finished = finish_loading(move child.clone(), child_stack, unstable_u)?
+            finished.module_path = append_path(out.module_path.clone(), m.name.clone())
+            let nm = m
+            nm.loaded = .Some(finished)
+            nm.inline_jf = .None
+            out.modules[i] = nm
+        } else if m.loaded is .None {
+            let parent_dir = path_dirname(m.source_path.clone())
+            let rel_opt: Option<str> = match m.relative {
+                .Some(r) => {
+                    if m.relative_shell { .Some(expand_process_env(r)?) } else { .Some(expand_tilde_path(r)?) }
+                },
+                .None => .None,
+            }
+            let found = find_module_file(parent_dir, m.name.clone(), rel_opt, m.source_path.clone(), m.line, m.col, m.name.len(), jf.clone())?
+            match found {
+                .Some(file) => {
+                    if vec_has(stack.clone(), file.clone()) {
+                        fail err_runtime("import `$file` in `${m.source_path}` is circular")
+                    }
+                    let child_stack: Vec<str> = append_stack(stack.clone(), file.clone())
+                    let child = load_file(file.clone(), path_dirname(file.clone()), append_path(out.module_path.clone(), m.name.clone()), child_stack, unstable_u)?
+                    let nm = m
+                    nm.loaded = .Some(child)
+                    out.modules[i] = nm
+                },
+                .None => {
+                    if !m.optional {
+                        let line = source_line(jf.text.clone(), m.line + 1u64)
+                        fail err_compile("could not find source file for module `${m.name}`", jf.path.clone(), m.line + 1u64, m.col + 1u64, if m.name.len() == 0u64 { 1u64 } else { m.name.len() }, line)
+                    }
+                },
+            }
+        }
+    }
+    out.order_counter = jf.order_counter
+    out
+}
+
+pub fn dedupe_pos_key(path: str, line: u64, col: u64) -> str {
+    let k = path.clone()
+    k.push(":")
+    k.push(u64_str(line))
+    k.push(":")
+    k.push(u64_str(col))
+    k
+}
+
+pub fn dedupe_same_positions(mut jf: Justfile) -> () {
+    // Recipes
+    let seen: Vec<str> = Vec.new()
+    let nr: Vec<Recipe> = Vec.new()
+    for r in jf.recipes.clone() {
+        let k = dedupe_pos_key(r.source_path.clone(), r.line, r.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            nr.push(r.clone())
+        }
+    }
+    jf.recipes = nr
+    // Assignments
+    let seen: Vec<str> = Vec.new()
+    let na: Vec<Assignment> = Vec.new()
+    for a in jf.assignments.clone() {
+        let k = dedupe_pos_key(a.source_path.clone(), a.line, a.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            na.push(a.clone())
+        }
+    }
+    jf.assignments = na
+    // Functions
+    let seen: Vec<str> = Vec.new()
+    let nf: Vec<FunctionDef> = Vec.new()
+    for f in jf.functions.clone() {
+        let k = dedupe_pos_key(f.source_path.clone(), f.line, f.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            nf.push(f.clone())
+        }
+    }
+    jf.functions = nf
+    // Aliases
+    let seen: Vec<str> = Vec.new()
+    let nal: Vec<Alias> = Vec.new()
+    for a in jf.aliases.clone() {
+        let k = dedupe_pos_key(a.source_path.clone(), a.line, a.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            nal.push(a.clone())
+        }
+    }
+    jf.aliases = nal
+    // Modules
+    let seen: Vec<str> = Vec.new()
+    let nm: Vec<Module> = Vec.new()
+    for m in jf.modules.clone() {
+        let k = dedupe_pos_key(m.source_path.clone(), m.line, m.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            nm.push(m.clone())
+        }
+    }
+    jf.modules = nm
+    // Settings
+    let seen: Vec<str> = Vec.new()
+    let ns: Vec<SettingItem> = Vec.new()
+    for it in jf.setting_items.clone() {
+        let k = dedupe_pos_key(it.source_path.clone(), it.line, it.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            ns.push(it.clone())
+        }
+    }
+    jf.setting_items = ns
+    // Unexports
+    let seen: Vec<str> = Vec.new()
+    let nu: Vec<UnexportItem> = Vec.new()
+    for u in jf.unexport_items.clone() {
+        let k = dedupe_pos_key(u.source_path.clone(), u.line, u.col)
+        if !vec_has(seen.clone(), k.clone()) {
+            seen.push(k)
+            nu.push(u.clone())
+        }
+    }
+    jf.unexport_items = nu
+    let ue: Vec<str> = Vec.new()
+    for u in jf.unexports.clone() {
+        if !vec_has(ue.clone(), u.clone()) { ue.push(u.clone()) }
+    }
+    jf.unexports = ue
+}
+
+pub fn vec_has(v: Vec<str>, s: str) -> bool {
+    for x in v { if x == s { return true } }
+    false
+}
+
+pub fn append_stack(stack: Vec<str>, p: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for s in stack { out.push(s.clone()) }
+    out.push(p.clone())
+    out
+}
+
+pub fn append_justfile(mut out: Justfile, other: Justfile) {
+    for s in other.setting_items { out.setting_items.push(s.clone()) }
+    for a in other.assignments { out.assignments.push(a.clone()) }
+    for f in other.functions { out.functions.push(f.clone()) }
+    for a in other.aliases { out.aliases.push(a.clone()) }
+    for r in other.recipes { out.recipes.push(r.clone()) }
+    for m in other.modules { out.modules.push(m.clone()) }
+    for u in other.unexports { out.unexports.push(u.clone()) }
+    for u in other.unexport_items { out.unexport_items.push(u.clone()) }
+    for f in other.features { out.features.push(f.clone()) }
+}
+
+pub fn expand_tilde_path(text: str) -> str needs { std.sys.Env } fails { JustError } {
+    if text == "~" || startswith(text.clone(), "~/") {
+        let home = match env_var("HOME") {
+            .Some(h) => h.clone(),
+            .None => fail err_runtime("could not expand `~`: HOME is not set"),
+        }
+        if text == "~" { return home.clone() }
+        let rest = text[2u64..text.len()].clone()
+        return path_join(home, rest)
+    }
+    text.clone()
+}
+
+pub fn expand_process_env(text: str) -> str needs { std.sys.Env } fails { JustError } {
+    let out = ""
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 36u8 {
+            if i + 1u64 < text.len() && text.byte(i + 1u64) == 36u8 {
+                out.push("$")
+                i += 2u64
+                continue
+            }
+            i += 1u64
+            let name = ""
+            if i < text.len() && text.byte(i) == 123u8 {
+                i += 1u64
+                while i < text.len() && text.byte(i) != 125u8 {
+                    name.push_byte(text.byte(i))
+                    i += 1u64
+                }
+                if i < text.len() { i += 1u64 }
+            } else {
+                while i < text.len() && (is_ident_continue(text.byte(i)) || text.byte(i) == 63u8) {
+                    name.push_byte(text.byte(i))
+                    i += 1u64
+                }
+            }
+            if name.len() == 0u64 {
+                out.push("$")
+                continue
+            }
+            let n2 = name.clone()
+            match env_var(n2.clone()) {
+                .Some(v) => out.push(v),
+                .None => fail err_runtime("shell expansion failed: error looking key '$n2' up: environment variable not found"),
+            }
+        } else {
+            out.push_byte(b)
+            i += 1u64
+        }
+    }
+    out
+}
+
+pub fn load_import(
+    source_file: str,
+    working_dir: str,
+    module_path: Vec<str>,
+    imp: ImportItem,
+    source_text: str,
+    stack: Vec<str>,
+    unstable_ok: bool,
+) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let base_dir = path_dirname(source_file.clone())
+    let line = source_line(source_text.clone(), imp.line + 1u64)
+    let raw_path = if imp.shell_expanded { expand_process_env(imp.path.clone())? } else { imp.path.clone() }
+    if imp.glob {
+        if !unstable_ok {
+            fail err_runtime("glob imports are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features")
+        }
+        let expanded_pat = expand_tilde_path(raw_path.clone())?
+        if contains_substr(expanded_pat.clone(), "**") {
+            fail err_compile("failed to parse glob: `**` is reserved", source_file.clone(), imp.line + 1u64, imp.col + 1u64, imp.length, line)
+        }
+        let full_pat = path_normalize(path_join(base_dir.clone(), expanded_pat.clone()))
+        let matches = expand_glob(full_pat.clone())?
+        if matches.len() == 0u64 {
+            if imp.optional {
+                return blank_justfile(source_file.clone(), "".clone(), working_dir, module_path)
+            }
+            fail err_compile("could not find source file for import", source_file.clone(), imp.line + 1u64, imp.col + 1u64, imp.length, line)
+        }
+        let sorted: Vec<str> = Vec.new()
+        for m in matches {
+            if !fs_is_file(m.clone()) {
+                fail err_compile("glob import matched non-file `$m`", source_file.clone(), imp.line + 1u64, imp.col + 1u64, imp.length, line)
+            }
+            sorted.push(m.clone())
+        }
+        sorted.sort()
+        let merged = blank_justfile(source_file.clone(), "".clone(), working_dir.clone(), module_path.clone())
+        for m in sorted {
+            let child = load_import_target(m.clone(), source_file.clone(), working_dir.clone(), module_path.clone(), stack.clone(), unstable_ok)?
+            append_justfile(mut merged, child)
+        }
+        return merged
+    }
+    let expanded = expand_tilde_path(raw_path.clone())?
+    let base = path_normalize(path_join(base_dir.clone(), expanded))
+    if !fs_is_file(base.clone()) {
+        if imp.optional {
+            return blank_justfile(source_file.clone(), "".clone(), working_dir, module_path)
+        }
+        fail err_compile("could not find source file for import", source_file.clone(), imp.line + 1u64, imp.col + 1u64, imp.length, line)
+    }
+    load_import_target(base, source_file, working_dir, module_path, stack, unstable_ok)?
+}
+
+pub fn load_import_target(
+    base: str,
+    source_file: str,
+    working_dir: str,
+    module_path: Vec<str>,
+    stack: Vec<str>,
+    unstable_ok: bool,
+) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    for s in stack.clone() {
+        if s == base {
+            fail err_runtime("import `$base` in `$source_file` is circular")
+        }
+    }
+    let next = append_stack(stack, base.clone())
+    load_file(base, working_dir, module_path, next, unstable_ok)?
+}
+
+pub fn stack_with_importer(stack: Vec<str>, importer: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for s in stack { out.push(s.clone()) }
+    out.push(importer.clone())
+    out
+}
+
+pub fn append_import_stack(stack: Vec<str>, importer: str, target: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for s in stack { out.push(s.clone()) }
+    out.push(importer.clone())
+    out.push(target.clone())
+    out
+}
+
+pub fn expand_glob(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { JustError } {
+    let absolute = pattern.len() > 0u64 && pattern.byte(0u64) == 47u8
+    let parts = pattern.split("/")
+    let candidates: Vec<str> = Vec.new()
+    if absolute { candidates.push("/".clone()) } else { candidates.push(".".clone()) }
+    for comp in parts {
+        if comp.len() == 0u64 { continue }
+        let next: Vec<str> = Vec.new()
+        if contains_byte(comp.clone(), 42u8) || contains_byte(comp.clone(), 63u8) || contains_byte(comp.clone(), 91u8) {
+            for c in candidates.clone() {
+                if !fs_is_dir(c.clone()) { continue }
+                let names = try { fs_list_names(c.clone())? } catch { e => Vec.new() }
+                for n in names {
+                    if n.len() > 0u64 && n.byte(0u64) == 46u8 && (comp.len() == 0u64 || comp.byte(0u64) != 46u8) { continue }
+                    if glob_match(comp.clone(), n.clone()) {
+                        next.push(path_join(c.clone(), n.clone()))
+                    }
+                }
+            }
+        } else {
+            for c in candidates.clone() {
+                let p = path_join(c.clone(), comp.clone())
+                if fs_exists(p.clone()) { next.push(p) }
+            }
+        }
+        candidates = next
+    }
+    let out: Vec<str> = Vec.new()
+    for c in candidates {
+        if fs_exists(c.clone()) { out.push(c.clone()) }
+    }
+    out
+}
+
+pub fn glob_match(pat: str, text: str) -> bool {
+    // Iterative backtracking wildcard match: '*' matches any sequence, '?' one byte.
+    let p = 0u64
+    let t = 0u64
+    let star = -1i64.to_u64()
+    let mark = 0u64
+    while t < text.len() {
+        if p < pat.len() && (pat.byte(p) == 63u8 || pat.byte(p) == text.byte(t)) {
+            p += 1u64
+            t += 1u64
+        } else if p < pat.len() && pat.byte(p) == 42u8 {
+            star = p
+            p += 1u64
+            mark = t
+        } else if star != -1i64.to_u64() {
+            p = star + 1u64
+            mark += 1u64
+            t = mark
+        } else {
+            return false
+        }
+    }
+    while p < pat.len() && pat.byte(p) == 42u8 { p += 1u64 }
+    p == pat.len()
+}
+
+pub fn find_module_file(parent: str, name: str, relative: Option<str>, context_path: str, context_line: u64, context_col: u64, context_len: u64, context_jf: Justfile) -> Option<str> needs { std.sys.Fs } fails { JustError } {
+    let found: Vec<str> = Vec.new()
+    if relative is .Some(rel) {
+        let full = path_normalize(path_join(parent.clone(), rel.clone()))
+        if fs_is_file(full.clone()) { return .Some(full) }
+        add_module_matches(mut found, parent.clone(), path_join(rel.clone(), "mod.just"), true)?
+        add_module_matches(mut found, parent.clone(), path_join(rel.clone(), "justfile"), false)?
+        add_module_matches(mut found, parent.clone(), path_join(rel.clone(), ".justfile"), false)?
+    } else {
+        add_module_matches(mut found, parent.clone(), "${name}.just", true)?
+        add_module_matches(mut found, parent.clone(), path_join(name.clone(), "mod.just"), true)?
+        add_module_matches(mut found, parent.clone(), path_join(name.clone(), "justfile"), false)?
+        add_module_matches(mut found, parent.clone(), path_join(name.clone(), ".justfile"), false)?
+    }
+    if found.len() == 0u64 { return .None }
+    if found.len() > 1u64 {
+        sort_paths(mut found)
+        let display: Vec<str> = Vec.new()
+        for f in found {
+            let rel = if startswith(f.clone(), parent.clone()) {
+                let cut = parent.len()
+                let s = f[cut..f.len()].clone()
+                if s.len() > 0u64 && s.byte(0u64) == 47u8 { s = s[1u64..s.len()].clone() }
+                s
+            } else { f.clone() }
+            display.push(rel)
+        }
+        let lt = if context_path == context_jf.path { source_line(context_jf.text.clone(), context_line + 1u64) } else {
+            let t = try { fs_read_text(context_path.clone())? } catch { e => "".clone() }
+            source_line(t, context_line + 1u64)
+        }
+        fail err_compile("found multiple source files for module `$name`: ${and_ticked(display)}", context_path, context_line + 1u64, context_col + 1u64, context_len, lt)
+    }
+    .Some(found[0].clone())
+}
+
+pub fn str_less(a: str, b: str) -> bool {
+    let n = a.len()
+    if b.len() < n { n = b.len() }
+    for i in 0..n {
+        let x = a.byte(i)
+        let y = b.byte(i)
+        if x < y { return true }
+        if x > y { return false }
+    }
+    a.len() < b.len()
+}
+
+pub fn path_less(a: str, b: str) -> bool {
+    let pa = a.split("/")
+    let pb = b.split("/")
+    let n = pa.len()
+    if pb.len() < n { n = pb.len() }
+    for i in 0..n {
+        if pa[i] != pb[i] { return str_less(pa[i].clone(), pb[i].clone()) }
+    }
+    pa.len() < pb.len()
+}
+
+pub fn sort_paths(mut v: Vec<str>) -> () {
+    let i = 1u64
+    while i < v.len() {
+        let x = v[i].clone()
+        let j = i
+        while j > 0u64 && path_less(x.clone(), v[j - 1u64].clone()) {
+            v[j] = v[j - 1u64].clone()
+            j -= 1u64
+        }
+        v[j] = x
+        i += 1u64
+    }
+}
+
+pub fn add_module_matches(
+    mut found: Vec<str>,
+    parent: str,
+    rel: str,
+    case_sensitive: bool,
+) -> () needs { std.sys.Fs } fails { JustError } {
+    let full = path_normalize(path_join(parent.clone(), rel.clone()))
+    let dir = path_dirname(full.clone())
+    let base = path_basename(full.clone())
+    if case_sensitive {
+        if fs_is_file(full.clone()) { push_unique(mut found, full) }
+        return
+    }
+    // Case-insensitive: list the directory if it exists.
+    let names = try { fs_list_names(dir.clone())? } catch { e => return }
+    for n in names {
+        if ascii_lower(n.clone()) == ascii_lower(base.clone()) {
+            let p = path_join(dir.clone(), n.clone())
+            if fs_is_file(p.clone()) { push_unique(mut found, p) }
+        }
+    }
+}
+
+pub fn push_unique(mut v: Vec<str>, s: str) {
+    for x in v { if x == s { return } }
+    v.push(s.clone())
+}

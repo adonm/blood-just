@@ -1,0 +1,1493 @@
+/// Recursive-descent parser producing the `just` syntax tree.
+namespace just
+
+pub struct Parser {
+    tokens: Vec<Token>,
+    pos: u64,
+    path: str,
+    text: str,
+    source_dir: str,
+    module_path: Vec<str>,
+    file_depth: u64,
+    recursion: u64,
+    features: Vec<FeatureItem>,
+}
+
+pub fn parse_justfile(
+    text: str,
+    path: str,
+    source_dir: str,
+    module_path: Vec<str>,
+) -> Justfile fails { JustError } {
+    let tokens = lex(text, path.clone())?
+    let p = Parser {
+        tokens,
+        pos: 0u64,
+        path: path.clone(),
+        text: text.clone(),
+        source_dir: source_dir.clone(),
+        module_path: module_path.clone(),
+        file_depth: 0u64,
+        recursion: 0u64,
+        features: Vec.new(),
+    }
+    let jf = blank_justfile(path, text, p.source_dir.clone(), p.module_path.clone())
+    jf = p.parse_items(move jf, false)?
+    jf.features = p.features.clone()
+    jf
+}
+
+pub fn blank_justfile(path: str, text: str, directory: str, module_path: Vec<str>) -> Justfile {
+    Justfile {
+        path: path.clone(),
+        text: text.clone(),
+        directory: directory.clone(),
+        settings: Settings {},
+        setting_items: Vec.new(),
+        assignments: Vec.new(),
+        recipes: Vec.new(),
+        aliases: Vec.new(),
+        modules: Vec.new(),
+        imports: Vec.new(),
+        functions: Vec.new(),
+        unexports: Vec.new(),
+        unexport_items: Vec.new(),
+        doc: .None,
+        module_path: module_path.clone(),
+        loaded_files: Vec.new(),
+        features: Vec.new(),
+        order_counter: 0u64,
+    }
+}
+
+pub fn Parser.error(p: Parser, tok: Token, message: str) -> JustError {
+    let len = if tok.length == 0u64 { 1u64 } else { tok.length }
+    let lt = source_line(p.text, tok.line + 1u64)
+    err_compile(message, p.path.clone(), tok.line + 1u64, tok.col + 1u64, len, lt)
+}
+
+pub fn tok_desc(tok: Token) -> str {
+    match tok.kind {
+        .Eol => "end of line".clone(),
+        .Eof => "end of file".clone(),
+        .Identifier => "identifier `${tok.text}`",
+        .StringTok => "string `${tok.text}`",
+        .Backtick => "backtick `${tok.text}`",
+        .Text => "command text",
+        .Comment => "comment",
+        .Indent => "indent",
+        .Dedent => "dedent",
+        .Whitespace => "whitespace",
+        .Colon => "`:`",
+        .ColonEquals => "`:=`",
+        .ColonColon => "`::`",
+        .Equals => "`=`",
+        .EqualsEquals => "`==`",
+        .BangEquals => "`!=`",
+        .BangTilde => "`!~`",
+        .EqualsTilde => "`=~`",
+        .Bang => "`!`",
+        .Plus => "`+`",
+        .PlusPlus => "`++`",
+        .Star => "`*`",
+        .Slash => "`/`",
+        .Comma => "`,`",
+        .At => "`@`",
+        .Dollar => "`$`",
+        .Question => "`?`",
+        .AmpersandAmpersand => "`&&`",
+        .BarBar => "`||`",
+        .ParenL => "`(`",
+        .ParenR => "`)`",
+        .BracketL => "`[`",
+        .BracketR => "`]`",
+        .BraceL => "`{`",
+        .BraceR => "`}`",
+        .InterpStart => "`{{`",
+        .InterpEnd => "`}}`",
+        .FormatStart => "format string",
+        .FormatContinue => "format string continue",
+        .FormatEnd => "format string end",
+        .ByteOrderMark => "byte order mark",
+    }
+}
+
+pub fn token_kind_word(tok: Token) -> str {
+    match tok.kind {
+        .Eol => "end of line".clone(),
+        .Eof => "end of file".clone(),
+        .Identifier => "identifier".clone(),
+        .Backtick => "backtick".clone(),
+        .StringTok => "string".clone(),
+        .Text => "command text".clone(),
+        .Comment => "comment".clone(),
+        .Colon => "':'".clone(),
+        .ColonEquals => "':='".clone(),
+        .Equals => "'='".clone(),
+        .EqualsEquals => "'=='".clone(),
+        .BangEquals => "'!='".clone(),
+        .BangTilde => "'!~'".clone(),
+        .EqualsTilde => "'=~'".clone(),
+        .Bang => "'!'".clone(),
+        .Plus => "'+'".clone(),
+        .PlusPlus => "'++'".clone(),
+        .Star => "'*'".clone(),
+        .Slash => "'/'".clone(),
+        .Comma => "','".clone(),
+        .At => "'@'".clone(),
+        .Dollar => "'$'".clone(),
+        .Question => "'?'".clone(),
+        .ParenL => "'('".clone(),
+        .ParenR => "')'".clone(),
+        .BracketL => "'['".clone(),
+        .BracketR => "']'".clone(),
+        .BraceL => "'{'".clone(),
+        .BraceR => "'}'".clone(),
+        .AmpersandAmpersand => "'&&'".clone(),
+        .BarBar => "'||'".clone(),
+        _ => tok_desc(tok),
+    }
+}
+
+pub fn Parser.unexpected(p: Parser, tok: Token, expected: str) -> JustError {
+    p.error(tok, "expected $expected, but found ${tok_desc(tok.clone())}")
+}
+
+/// Index of the nth significant (non-whitespace) token starting from p.pos, or -1.
+pub fn Parser.sig_index(p: Parser, n: u64) -> u64 {
+    let i = p.pos
+    let seen = 0u64
+    while i < p.tokens.len() {
+        let k = p.tokens[i].kind
+        if k != .Whitespace {
+            if seen == n { return i }
+            seen += 1u64
+        }
+        i += 1u64
+    }
+    -1i64.to_u64()
+}
+
+pub fn Parser.peek_tok(p: Parser) -> Token {
+    let idx = p.sig_index(0u64)
+    if idx >= p.tokens.len() { return p.tokens[p.tokens.len() - 1u64].clone() }
+    p.tokens[idx].clone()
+}
+
+pub fn Parser.peek_kind(p: Parser) -> TokKind {
+    p.peek_tok().kind
+}
+
+pub fn Parser.peek_n(p: Parser, n: u64) -> Token {
+    let idx = p.sig_index(n)
+    if idx >= p.tokens.len() { return p.tokens[p.tokens.len() - 1u64].clone() }
+    p.tokens[idx].clone()
+}
+
+pub fn Parser.peek_is_ident(p: Parser, word: str) -> bool {
+    let t = p.peek_tok()
+    t.kind == .Identifier && t.text == word
+}
+
+pub fn Parser.advance(mut p: Parser) -> Token {
+    while p.pos < p.tokens.len() && p.tokens[p.pos].kind == .Whitespace {
+        p.pos += 1u64
+    }
+    if p.pos >= p.tokens.len() {
+        return p.tokens[p.tokens.len() - 1u64].clone()
+    }
+    let tok = p.tokens[p.pos].clone()
+    p.pos += 1u64
+    tok
+}
+
+pub fn Parser.feature(mut p: Parser, kind: str, tok: Token) {
+    let len = if tok.length == 0u64 { 1u64 } else { tok.length }
+    p.features.push(FeatureItem { kind: kind.clone(), line: tok.line, col: tok.col, length: len, path: p.path.clone() })
+}
+
+pub fn Parser.accept(mut p: Parser, kind: TokKind) -> Option<Token> {
+    if p.peek_kind() == kind {
+        return .Some(p.advance())
+    }
+    .None
+}
+
+pub fn Parser.expect(mut p: Parser, kind: TokKind, expected: str) -> Token fails { JustError } {
+    let t = p.peek_tok()
+    if t.kind == kind {
+        return p.advance()
+    }
+    fail p.unexpected(t, expected)
+}
+
+pub fn Parser.accept_ident(mut p: Parser, word: str) -> Option<Token> {
+    if p.peek_is_ident(word) { .Some(p.advance()) } else { .None }
+}
+
+pub fn Parser.expect_eol(mut p: Parser) -> () fails { JustError } {
+    let _ = p.accept(.Comment)
+    if p.peek_kind() == .Eof { return }
+    let t = p.peek_tok()
+    if t.kind == .Eol { let _ = p.advance(); return }
+    fail p.unexpected(t, "`\\n`")
+}
+
+pub fn Parser.line_ended(p: Parser) -> bool {
+    let k = p.peek_kind()
+    k == .Eol || k == .Eof || k == .Comment
+}
+
+/// Whether `prefix` (x or f) is immediately adjacent to a string token, with no whitespace.
+pub fn Parser.prefixed_string(p: Parser, prefix: str) -> bool {
+    let idx = p.sig_index(0u64)
+    if idx < 0i64.to_u64() || idx + 1u64 >= p.tokens.len() { return false }
+    let a = p.tokens[idx]
+    let b = p.tokens[idx + 1u64]
+    a.kind == .Identifier && a.text == prefix && (b.kind == .StringTok || (prefix == "f" && b.kind == .FormatStart))
+}
+
+pub fn Parser.parse_items(mut p: Parser, move jf: Justfile, inline: bool) -> Justfile fails { JustError } {
+    let doc: Option<str> = .None
+    let doc_line: u64 = 0u64
+    loop {
+        let t = p.peek_tok()
+        if t.kind == .Eof {
+            if inline {
+                fail p.unexpected(t, "`dedent`")
+            }
+            break
+        }
+        if inline && t.kind == .Dedent {
+            let _ = p.advance()
+            break
+        }
+        if t.kind == .Eol {
+            let _ = p.advance()
+            doc = .None
+            continue
+        }
+        if t.kind == .Comment {
+            let c = p.advance()
+            let raw = c.text.clone()
+            if raw.len() > 1u64 && raw.byte(0u64) == 35u8 {
+                let body = trim(raw[1u64..raw.len()].clone())
+                if body.len() > 0u64 && !startswith(raw.clone(), "#!") {
+                    doc = .Some(body)
+                    doc_line = c.line
+                } else {
+                    doc = .None
+                }
+            }
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        // Attributes.
+        let attrs: Vec<Attr> = Vec.new()
+        while p.peek_kind() == .BracketL {
+            p.parse_attribute_line(mut attrs)?
+        }
+        if attrs.len() > 0u64 {
+            let pk = p.peek_kind()
+            if pk == .Eof {
+                let t = p.peek_tok()
+                fail p.error(t.clone(), "expected '@', '[', comment, end of line, or identifier, but found end of file")
+            }
+            if pk == .Eol || pk == .Comment || pk == .Dedent {
+                let lt = source_line(p.text.clone(), attrs[0].line + 1u64)
+                fail err_compile("extraneous attribute", p.path.clone(), attrs[0].line + 1u64, 1u64, 1u64, lt)
+            }
+        }
+        let item_doc: Option<str> = match doc {
+            .Some(d) => .Some(d.clone()),
+            .None => .None,
+        }
+        doc = .None
+        let _ = item_doc
+        let _ = doc_line
+        let line_now = p.peek_tok().line
+        let item_attrs = attrs
+        // Determine the item kind.
+        let tk = p.peek_tok()
+        if tk.kind == .At {
+            let _ = p.advance()
+            let r = p.parse_recipe(mut jf, move item_attrs, true, item_doc)?
+            let _ = r
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        if tk.kind != .Identifier {
+            fail p.error(tk.clone(), "expected '@', '[', comment, end of file, end of line, or identifier, but found ${token_kind_word(tk)}")
+        }
+        let words = p.peek_is_ident("alias") && p.peek_n(1u64).kind == .Identifier && p.peek_n(2u64).kind == .ColonEquals
+        if words {
+            p.parse_alias(mut jf, move item_attrs, true)?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        let is_export = p.peek_is_ident("export") && p.peek_n(1u64).kind == .Identifier && p.peek_n(2u64).kind == .ColonEquals
+        let is_eager = p.peek_is_ident("eager") && p.peek_n(1u64).kind == .Identifier && p.peek_n(2u64).kind == .ColonEquals
+        if is_export || is_eager {
+            let kw = p.advance()
+            p.parse_assignment(mut jf, true, move item_attrs, kw.text == "export", kw.text == "eager")?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        if p.peek_is_ident("unexport") && p.peek_n(1u64).kind == .Identifier && (p.peek_n(2u64).kind == .Eol || p.peek_n(2u64).kind == .Eof || p.peek_n(2u64).kind == .Comment) {
+            let _ = p.advance()
+            let name = p.expect(.Identifier, "identifier")?
+            jf.unexports.push(name.text.clone())
+            jf.unexport_items.push(UnexportItem { name: name.text.clone(), line: name.line, col: name.col, source_path: p.path.clone(), attributes: move item_attrs })
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        if p.peek_is_ident("import") && (p.peek_n(1u64).kind == .StringTok || p.peek_n(1u64).kind == .Question || p.peek_n(1u64).kind == .Identifier) {
+            p.parse_import(mut jf, move item_attrs)?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        if p.peek_is_ident("mod") && (p.peek_n(1u64).kind == .Identifier || p.peek_n(1u64).kind == .Question) && !(p.peek_n(1u64).kind == .Identifier && p.peek_n(2u64).kind == .Colon) {
+            p.parse_module(mut jf, move item_attrs, item_doc)?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        if p.peek_is_ident("set") && p.peek_n(1u64).kind == .Identifier {
+            p.parse_set(mut jf, move item_attrs)?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        // Function definition: name ( params ) :=
+        if tk.kind == .Identifier && p.peek_n(1u64).kind == .ParenL {
+            p.parse_function(mut jf, move item_attrs)?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        // Assignment: name :=
+        if tk.kind == .Identifier && p.peek_n(1u64).kind == .ColonEquals {
+            p.parse_assignment(mut jf, false, move item_attrs, false, false)?
+            if p.peek_kind() == .Eol { let _ = p.advance() }
+            continue
+        }
+        // Recipe.
+        p.parse_recipe(mut jf, move item_attrs, false, item_doc)?
+        if p.peek_kind() == .Eol { let _ = p.advance() }
+    }
+    jf
+}
+
+pub fn known_attribute(name: str) -> bool {
+    if name == "android" || name == "arg" || name == "cache" || name == "confirm" || name == "continue" || name == "default" { return true }
+    if name == "doc" || name == "dotenv" || name == "dragonfly" || name == "env" || name == "exit-message" || name == "extension" { return true }
+    if name == "freebsd" || name == "group" || name == "linux" || name == "macos" || name == "metadata" || name == "netbsd" { return true }
+    if name == "no-cd" || name == "no-exit-message" || name == "no-quiet" || name == "openbsd" || name == "parallel" || name == "positional-arguments" { return true }
+    if name == "private" || name == "script" || name == "shell" || name == "timestamp" || name == "unix" || name == "windows" || name == "working-directory" { return true }
+    false
+}
+
+pub fn Parser.parse_attribute_line(mut p: Parser, mut attrs: Vec<Attr>) -> () fails { JustError } {
+    let _ = p.expect(.BracketL, "`[`")?
+    loop {
+        let nt = p.peek_tok()
+        if nt.kind != .Identifier {
+            if nt.kind == .BracketR {
+                fail p.error(nt, "expected identifier, but found ']'")
+            }
+            fail p.unexpected(nt, "identifier")
+        }
+        let name_tok = p.advance()
+        let name = name_tok.text.clone()
+        if !known_attribute(name.clone()) {
+            fail p.error(name_tok.clone(), "unknown attribute `$name`")
+        }
+        if name == "cache" { p.feature("unstable_cache", name_tok.clone()) }
+        let positional: Vec<Expr> = Vec.new()
+        let keywords: Vec<KwArg> = Vec.new()
+        let pos_line: Vec<u64> = Vec.new()
+        let pos_col: Vec<u64> = Vec.new()
+        let pos_len: Vec<u64> = Vec.new()
+        if p.accept(.Colon) is .Some(_) {
+            let st = p.peek_tok()
+            let e = p.parse_expression()?
+            positional.push(e)
+            pos_line.push(st.line); pos_col.push(st.col); pos_len.push(if st.length == 0u64 { 1u64 } else { st.length })
+        } else if p.accept(.ParenL) is .Some(_) {
+            if p.peek_kind() != .ParenR {
+                loop {
+                    let kw_capable = name == "arg" || name == "cache" || name == "dotenv"
+                    if kw_capable && p.peek_kind() == .Identifier {
+                        let a = p.peek_tok()
+                        let b = p.peek_n(1u64)
+                        if b.kind == .Equals {
+                            let _ = p.advance()
+                            let _ = p.advance()
+                            let vt = p.peek_tok()
+                            let e = p.parse_expression()?
+                            keywords.push(KwArg { name: a.text.clone(), value: .Some(e), line: a.line, col: a.col, length: a.length, value_line: vt.line, value_col: vt.col, value_len: if vt.length == 0u64 { 1u64 } else { vt.length } })
+                        } else if b.kind == .Comma || b.kind == .ParenR {
+                            let _ = p.advance()
+                            keywords.push(KwArg { name: a.text.clone(), value: .None, line: a.line, col: a.col, length: a.length, value_line: a.line, value_col: a.col, value_len: if a.length == 0u64 { 1u64 } else { a.length } })
+                        } else {
+                            if keywords.len() > 0u64 {
+                                fail p.error(a.clone(), "positional attribute arguments cannot follow keyword attribute arguments")
+                            }
+                            let e = p.parse_expression()?
+                            positional.push(e)
+                            pos_line.push(a.line); pos_col.push(a.col); pos_len.push(if a.length == 0u64 { 1u64 } else { a.length })
+                        }
+                    } else {
+                        let st = p.peek_tok()
+                        if keywords.len() > 0u64 {
+                            fail p.error(st.clone(), "positional attribute arguments cannot follow keyword attribute arguments")
+                        }
+                        let e = p.parse_expression()?
+                        positional.push(e)
+                        pos_line.push(st.line); pos_col.push(st.col); pos_len.push(if st.length == 0u64 { 1u64 } else { st.length })
+                    }
+                    if p.accept(.Comma) is .None { break }
+                    if p.peek_kind() == .ParenR { break }
+                }
+            }
+            let _ = p.expect(.ParenR, "`)`")?
+        }
+        if name == "dotenv" {
+            let has_path = false
+            let has_value = false
+            for kw in keywords.clone() {
+                if kw.name == "path" { has_path = true; if kw.value is .Some(_) { has_value = true } }
+            }
+            if !has_path {
+                fail p.error(name_tok.clone(), "attribute `[dotenv]` requires key `path`")
+            }
+            if !has_value {
+                fail p.error(name_tok.clone(), "attribute key `path` requires value")
+            }
+        }
+        // Duplicate attribute checks.
+        let repeatable = name == "arg" || name == "env" || name == "group" || name == "metadata"
+        let dup_first: Option<u64> = .None
+        for prev in attrs.clone() {
+            if repeatable {
+                if prev.name == name {
+                    if name == "group" {
+                        if prev.positional.len() > 0u64 && positional.len() > 0u64 {
+                            match prev.positional[0] {
+                                .Str { value: pv, .. } => match positional[0] {
+                                    .Str { value: cv, .. } => if pv == cv {
+                                        let msg = "`[group('${cv}')]` attribute first used on line ${prev.line + 1u64} is duplicated on line ${name_tok.line + 1u64}"
+                                        fail p.error(name_tok.clone(), msg)
+                                    },
+                                    _ => (),
+                                },
+                                _ => (),
+                            }
+                        }
+                    } else if name == "arg" {
+                        if prev.positional.len() > 0u64 && positional.len() > 0u64 {
+                            match prev.positional[0] {
+                                .Str { value: pv, .. } => match positional[0] {
+                                    .Str { value: cv, .. } => if pv == cv {
+                                        let msg = "attribute for argument `${cv}` first used on line ${prev.line + 1u64} is duplicated on line ${name_tok.line + 1u64}"
+                                        fail p.error(name_tok.clone(), msg)
+                                    },
+                                    _ => (),
+                                },
+                                _ => (),
+                            }
+                        }
+                    }
+                }
+            } else if prev.name == name {
+                dup_first = .Some(prev.line)
+            }
+        }
+        if dup_first is .Some(fl) {
+            let msg = "attribute `$name` first used on line ${fl + 1u64} is duplicated on line ${name_tok.line + 1u64}"
+            fail p.error(name_tok.clone(), msg)
+        }
+        attrs.push(Attr { name, positional, keywords, pos_line, pos_col, pos_len, line: name_tok.line, col: name_tok.col })
+        if p.accept(.Comma) is .Some(_) { continue }
+        if p.peek_kind() == .BracketR { break }
+        let bad = p.peek_tok()
+        fail p.error(bad.clone(), "expected ']', ':', ',', or '(', but found ${token_kind_word(bad)}")
+    }
+    let _ = p.expect(.BracketR, "`]`")?
+    let _ = p.accept(.Comment)
+    if p.peek_kind() == .Eol { let _ = p.advance() }
+    ()
+}
+
+pub fn Parser.parse_alias(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>, top: bool) -> () fails { JustError } {
+    let _ = p.advance() // alias
+    let name_tok = p.expect(.Identifier, "identifier")?
+    for a in attrs.clone() {
+        if a.name != "private" && !is_platform_enabler(a.name.clone()) {
+            fail p.error(name_tok.clone(), "alias `${name_tok.text}` has invalid attribute `${a.name}`")
+        }
+    }
+    let _ = p.expect(.ColonEquals, "`:=`")?
+    let target_toks: Vec<Token> = Vec.new()
+    target_toks.push(p.expect(.Identifier, "identifier")?)
+    while p.accept(.ColonColon) is .Some(_) {
+        target_toks.push(p.expect(.Identifier, "identifier")?)
+    }
+    let target: Vec<str> = Vec.new()
+    for t in target_toks { target.push(t.text.clone()) }
+    let _ = p.accept(.Comment)
+    let private = name_tok.text.byte(0u64) == 95u8 || has_attr(attrs, "private")
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    let a = Alias {
+        name: name_tok.text.clone(),
+        target,
+        private,
+        attributes: attrs,
+        line: name_tok.line,
+        col: name_tok.col,
+        source_path: p.path.clone(),
+        order,
+    }
+    jf.aliases.push(a)
+    let _ = top
+    ()
+}
+
+pub fn Parser.parse_assignment(mut p: Parser, mut jf: Justfile, attr_public: bool, move attrs: Vec<Attr>, export: bool, eager: bool) -> () fails { JustError } {
+    let _ = attr_public
+    let name_tok = p.expect(.Identifier, "identifier")?
+    for a in attrs.clone() {
+        if a.name != "private" && !is_platform_enabler(a.name.clone()) {
+            fail p.error(name_tok.clone(), "assignment `${name_tok.text}` has invalid attribute `${a.name}`")
+        }
+    }
+    let _ = p.expect(.ColonEquals, "`:=`")?
+    let value = p.parse_expression()?
+    let _ = p.accept(.Comment)
+    if p.peek_kind() != .Eol && p.peek_kind() != .Eof && p.peek_kind() != .Comment {
+        let t = p.peek_tok()
+        let fd = token_kind_word(t.clone())
+        let msg = "expected '&&', '!=', '!~', '||', comment, end of file, end of line, '==', '=~', '(', '+', '++', or '/', but found $fd"
+        let is_cond = value is .Conditional { .. }
+        let is_cmp = value is .Comparison { .. }
+        if is_cmp && (t.kind == .EqualsEquals || t.kind == .BangEquals || t.kind == .EqualsTilde || t.kind == .BangTilde) {
+            let m2 = "expected '&&', '||', comment, end of file, end of line, '+', '++', or '/', but found $fd"
+            fail p.error(t, m2)
+        }
+        if is_cond {
+            let m2 = "expected '&&', '!=', '!~', '||', comment, end of file, end of line, '==', or '=~', but found $fd"
+            fail p.error(t, m2)
+        }
+        fail p.error(t, msg)
+    }
+    let private = name_tok.text.byte(0u64) == 95u8 || has_attr(attrs, "private")
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    let a = Assignment {
+        name: name_tok.text.clone(),
+        value,
+        export,
+        eager,
+        private,
+        attributes: attrs,
+        line: name_tok.line,
+        col: name_tok.col,
+        source_path: p.path.clone(),
+        order,
+        file_depth: p.file_depth,
+    }
+    jf.assignments.push(a)
+    ()
+}
+
+pub fn Parser.parse_function(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>) -> () fails { JustError } {
+    let name_tok = p.expect(.Identifier, "identifier")?
+    let _ = p.expect(.ParenL, "`(`")?
+    let params: Vec<str> = Vec.new()
+    while p.peek_kind() != .ParenR {
+        let pt = p.expect(.Identifier, "identifier")?
+        // duplicate parameter check
+        for existing in params {
+            if existing == pt.text {
+                fail p.error(pt.clone(), "function `${name_tok.text}` has duplicate parameter `${pt.text}`")
+            }
+        }
+        params.push(pt.text.clone())
+        if p.accept(.Comma) is .None { break }
+    }
+    let _ = p.expect(.ParenR, "`)`")?
+    let _ = p.expect(.ColonEquals, "`:=`")?
+    let body = p.parse_expression()?
+    let _ = p.accept(.Comment)
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    jf.functions.push(FunctionDef { name: name_tok.text.clone(), params, body, line: name_tok.line, col: name_tok.col, order, attributes: attrs, source_path: p.path.clone() })
+    ()
+}
+
+pub fn Parser.parse_import(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>) -> () fails { JustError } {
+    let kw = p.advance() // import
+    let optional = p.accept(.Question) is .Some(_)
+    let glob = false
+    match p.accept_ident("glob") {
+        .Some(gt) => { glob = true; p.feature("unstable_glob", gt) },
+        .None => (),
+    }
+    let shell_expanded = false
+    if p.peek_kind() == .Identifier {
+        let pt = p.advance()
+        if pt.text != "x" {
+            fail p.error(pt, "expected keyword `x` but found identifier `${pt.text}`")
+        }
+        shell_expanded = true
+    }
+    if p.peek_kind() != .StringTok {
+        fail p.unexpected(p.peek_tok(), "string")
+    }
+    let st = p.advance()
+    if glob && shell_expanded {
+        fail p.error(st, "glob patterns cannot be shell-expanded strings")
+    }
+    let path = p.cook_string(st.clone())?
+    let _ = p.accept(.Comment)
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    jf.imports.push(ImportItem { path, optional, glob, shell_expanded, line: st.line, col: st.col, length: st.length, order, attributes: move attrs })
+    ()
+}
+
+pub fn Parser.parse_module(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>, doc: Option<str>) -> () fails { JustError } {
+    let _ = p.advance() // mod
+    let optional = p.accept(.Question) is .Some(_)
+    let name_tok = p.expect(.Identifier, "identifier")?
+    let name = name_tok.text.clone()
+    let private = name.byte(0u64) == 95u8 || has_attr(attrs.clone(), "private")
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    // Inline module: `mod name::`
+    let cc = p.accept(.ColonColon)
+    if cc is .Some(_) {
+        p.feature("unstable_inline", name_tok.clone())
+        let _ = p.accept(.Comment)
+        // Skip newlines before an indented body.
+        while p.peek_kind() == .Eol { let _ = p.advance() }
+        let child = blank_justfile(p.path.clone(), p.text.clone(), path_dirname(p.path.clone()), append_path(p.module_path.clone(), name.clone()))
+        if p.peek_kind() == .Indent {
+            let _ = p.advance()
+            p.recursion += 1u64
+            if p.recursion > 256u64 {
+                fail p.error(name_tok.clone(), "parsing recursion depth exceeded")
+            }
+            child = p.parse_items(move child, true)?
+            p.recursion -= 1u64
+        }
+        let m = Module {
+            name,
+            optional,
+            relative: .None,
+            relative_shell: false,
+            inline_jf: .Some(child),
+            loaded: .None,
+            private,
+            doc: doc.clone(),
+            attributes: attrs,
+            line: name_tok.line,
+            col: name_tok.col,
+            source_path: p.path.clone(),
+            order,
+        }
+        jf.modules.push(m)
+        return
+    }
+    // External module, maybe with an explicit path.
+    let relative: Option<str> = .None
+    let relative_shell = false
+    if p.peek_kind() == .StringTok {
+        let st = p.advance()
+        relative = .Some(p.cook_string(st)?)
+    } else if p.prefixed_string("x") {
+        let _ = p.advance()
+        let st = p.expect(.StringTok, "string")?
+        relative = .Some(p.cook_string(st)?)
+        relative_shell = true
+    }
+    let _ = p.accept(.Comment)
+    let m = Module {
+        name,
+        optional,
+        relative,
+        relative_shell,
+        inline_jf: .None,
+        loaded: .None,
+        private,
+        doc: doc.clone(),
+        attributes: attrs,
+        line: name_tok.line,
+        col: name_tok.col,
+        source_path: p.path.clone(),
+        order,
+    }
+    jf.modules.push(m)
+    ()
+}
+
+pub fn append_path(base: Vec<str>, child: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for b in base { out.push(b.clone()) }
+    out.push(child.clone())
+    out
+}
+
+pub fn bool_setting(name: str) -> bool {
+    name == "allow-duplicate-recipes" || name == "allow-duplicate-variables" || name == "default-list" || name == "default-script" || name == "dotenv-load" || name == "dotenv-override" || name == "dotenv-required" || name == "export" || name == "fallback" || name == "guards" || name == "ignore-comments" || name == "lazy" || name == "lists" || name == "no-cd" || name == "no-exit-message" || name == "positional-arguments" || name == "quiet" || name == "unstable" || name == "windows-powershell"
+}
+
+pub fn known_setting(name: str) -> bool {
+    if bool_setting(name) { return true }
+    name == "dotenv-command" || name == "dotenv-filename" || name == "dotenv-path" || name == "dry-run" || name == "indentation" || name == "minimum-version" || name == "script-interpreter" || name == "shell" || name == "tempdir" || name == "windows-shell" || name == "working-directory"
+}
+
+pub fn Parser.parse_set(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>) -> () fails { JustError } {
+    let _ = p.advance() // set
+    let name_tok = p.expect(.Identifier, "identifier")?
+    for a in attrs.clone() {
+        if !is_platform_enabler(a.name.clone()) {
+            let lt = source_line(p.text.clone(), name_tok.line + 1u64)
+            let msg = "setting `${name_tok.text}` has invalid attribute `${a.name}`"
+            fail err_compile(msg, p.path.clone(), name_tok.line + 1u64, name_tok.col + 1u64, name_tok.text.len(), lt)
+        }
+    }
+    let name = name_tok.text.clone()
+    if !known_setting(name.clone()) {
+        fail p.error(name_tok.clone(), "unknown setting `$name`")
+    }
+    let is_bool = bool_setting(name.clone())
+    let args: Vec<Expr> = Vec.new()
+    let bool_value = true
+    let arg_line = name_tok.line
+    let arg_col = name_tok.col
+    let arg_len = name_tok.text.len()
+    if is_bool {
+        if p.accept(.ColonEquals) is .Some(_) {
+            let v = p.expect(.Identifier, "identifier")?
+            if v.text == "true" {
+                bool_value = true
+            } else if v.text == "false" {
+                bool_value = false
+            } else {
+                fail p.error(v.clone(), "expected keyword `true` or `false` but found identifier `${v.text}`")
+            }
+        }
+    } else {
+        let _ = p.expect(.ColonEquals, "`:=`")?
+        let a0 = p.peek_tok()
+        arg_line = a0.line
+        arg_col = a0.col
+        arg_len = if a0.length == 0u64 { 1u64 } else { a0.length }
+        if name == "shell" || name == "windows-shell" || name == "script-interpreter" {
+            let items = p.parse_interpreter_list()?
+            for e in items { args.push(e.clone()) }
+        } else {
+            let e = p.parse_expression()?
+            args.push(e)
+        }
+    }
+    let _ = p.accept(.Comment)
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    jf.setting_items.push(SettingItem {
+        name,
+        attributes: attrs,
+        args,
+        arg_line,
+        arg_col,
+        arg_len,
+        bool_value,
+        is_bool,
+        line: name_tok.line,
+        col: name_tok.col,
+        source_path: p.path.clone(),
+        order,
+    })
+    ()
+}
+
+pub fn Parser.parse_interpreter_list(mut p: Parser) -> Vec<Expr> fails { JustError } {
+    let _ = p.expect(.BracketL, "`[`")?
+    let items: Vec<Expr> = Vec.new()
+    while p.peek_kind() != .BracketR {
+        let e = p.parse_expression()?
+        items.push(e)
+        if p.accept(.Comma) is .None { break }
+    }
+    let _ = p.expect(.BracketR, "`]`")?
+    items
+}
+
+pub fn Parser.parse_recipe(
+    mut p: Parser,
+    mut jf: Justfile,
+    move attrs: Vec<Attr>,
+    quiet: bool,
+    doc: Option<str>,
+) -> () fails { JustError } {
+    let name_tok = p.expect(.Identifier, "identifier")?
+    let name = name_tok.text.clone()
+    let params: Vec<Param> = Vec.new()
+    while p.peek_kind() == .Identifier || p.peek_kind() == .Dollar {
+        let param = p.parse_parameter(.Singular)?
+        for prev in params.clone() {
+            if prev.name == param.name {
+                let tok = Token { kind: .Identifier, text: param.name.clone(), line: param.line, col: param.col, offset: 0u64, length: param.name.len() }
+                fail p.error(tok, "recipe `$name` has duplicate parameter `${param.name}`")
+            }
+        }
+        params.push(param)
+    }
+    let variant: Option<ParamKind> = if p.peek_kind() == .Plus {
+        let _ = p.advance()
+        .Some(.Plus)
+    } else if p.peek_kind() == .Star {
+        let _ = p.advance()
+        .Some(.Star)
+    } else {
+        .None
+    }
+    if variant is .Some(kind) {
+        let param = p.parse_parameter(kind)?
+        for prev in params.clone() {
+            if prev.name == param.name {
+                let tok = Token { kind: .Identifier, text: param.name.clone(), line: param.line, col: param.col, offset: 0u64, length: param.name.len() }
+                fail p.error(tok, "recipe `$name` has duplicate parameter `${param.name}`")
+            }
+        }
+        params.push(param)
+        if p.peek_kind() == .Identifier || p.peek_kind() == .Dollar {
+            let t = p.peek_tok()
+            fail p.error(t, "parameter `${t.text}` follows variadic parameter")
+        }
+        let t2 = p.peek_tok()
+        if t2.kind != .Colon {
+            fail p.error(t2.clone(), "expected ':' or '=', but found ${token_kind_word(t2)}")
+        }
+    }
+    let ct = p.peek_tok()
+    if ct.kind != .Colon {
+        fail p.error(ct.clone(), "expected '*', ':', '$', identifier, or '+', but found ${token_kind_word(ct)}")
+    }
+    let _ = p.advance()
+    if has_attr(attrs.clone(), "script") && has_attr(attrs.clone(), "shell") {
+        fail p.error(name_tok.clone(), "recipe `$name` has both `[script]` and `[shell]` attributes")
+    }
+    if has_attr(attrs.clone(), "no-cd") && has_attr(attrs.clone(), "working-directory") {
+        fail p.error(name_tok.clone(), "recipe `$name` has both `[no-cd]` and `[working-directory]` attributes")
+    }
+    if has_attr(attrs.clone(), "exit-message") && has_attr(attrs.clone(), "no-exit-message") {
+        fail p.error(name_tok.clone(), "recipe `$name` has both `[exit-message]` and `[no-exit-message]` attributes")
+    }
+    let deps: Vec<Dependency> = Vec.new()
+    loop {
+        if p.peek_kind() == .Identifier || p.peek_kind() == .Star || p.peek_kind() == .ParenL {
+            let d = p.parse_dependency()?
+            deps.push(d)
+        } else {
+            break
+        }
+    }
+    let priors = deps.len()
+    if p.accept(.AmpersandAmpersand) is .Some(_) {
+        let before = deps.len()
+        loop {
+            if p.peek_kind() == .Identifier || p.peek_kind() == .Star || p.peek_kind() == .ParenL {
+                let d = p.parse_dependency()?
+                deps.push(d)
+            } else {
+                break
+            }
+        }
+        if deps.len() == before {
+            let t = p.peek_tok()
+            fail p.unexpected(t, "dependency")
+        }
+    }
+    if p.peek_kind() != .Eol && p.peek_kind() != .Eof && p.peek_kind() != .Comment && p.peek_kind() != .Indent {
+        let t = p.peek_tok()
+        fail p.error(t.clone(), "expected '&&', '*', comment, end of file, end of line, identifier, indent, or '(', but found ${token_kind_word(t)}")
+    }
+    let _ = p.accept(.Comment)
+    if p.peek_kind() == .Eol || p.peek_kind() == .Indent {
+        let _ = p.advance()
+    }
+    let body: Vec<BodyLine> = Vec.new()
+    if p.accept(.Indent) is .Some(_) {
+        loop {
+            if p.accept(.Dedent) is .Some(_) { break }
+            if p.peek_kind() == .Eof { break }
+            let line_no = p.peek_tok().line
+            let frags: Vec<Fragment> = Vec.new()
+            if p.accept(.Eol) is .None {
+                loop {
+                    if p.accept(.Eol) is .Some(_) { break }
+                    if p.peek_kind() == .Dedent { break }
+                    let k = p.peek_kind()
+                    if k == .Text {
+                        let t = p.advance()
+                        frags.push(Fragment.Text { text: t.text.clone() })
+                    } else if k == .InterpStart {
+                        let _ = p.advance()
+                        let e = p.parse_expression()?
+                        if p.peek_kind() != .InterpEnd {
+                            let t = p.peek_tok()
+                            fail p.error(t.clone(), "expected '&&', '!=', '!~', '||', '==', '=~', '}}', '(', '+', '++', or '/', but found ${token_kind_word(t)}")
+                        }
+                        let _ = p.advance()
+                        frags.push(Fragment.Interp { expr: e })
+                    } else {
+                        let t = p.peek_tok()
+                        fail p.unexpected(t, "command text")
+                    }
+                }
+            }
+            body.push(BodyLine { fragments: frags, number: line_no })
+        }
+    }
+    // Remove trailing empty body lines.
+    while body.len() > 0u64 && body[body.len() - 1u64].fragments.len() == 0u64 {
+        let _ = body.pop() ?? BodyLine { fragments: Vec.new(), number: 0u64 }
+    }
+    let shebang = body.len() > 0u64 && line_starts_shebang(body[0].clone())
+    let is_script = has_attr(attrs.clone(), "script")
+    let private = name.byte(0u64) == 95u8 || has_attr(attrs.clone(), "private")
+    let order = jf.order_counter
+    jf.order_counter += 1u64
+    let r = Recipe {
+        name,
+        line: name_tok.line,
+        col: name_tok.col,
+        quiet,
+        private,
+        doc: doc.clone(),
+        params,
+        deps,
+        priors,
+        body,
+        shebang: shebang || is_script,
+        attributes: attrs,
+        source_path: p.path.clone(),
+        source_dir: p.source_dir.clone(),
+        order,
+        file_depth: p.file_depth,
+    }
+    jf.recipes.push(r)
+    ()
+}
+
+pub fn line_starts_shebang(line: BodyLine) -> bool {
+    if line.fragments.len() == 0u64 { return false }
+    match line.fragments[0] {
+        .Text { text } => startswith(text.clone(), "#!"),
+        .Interp { .. } => false,
+    }
+}
+
+pub fn Parser.parse_parameter(mut p: Parser, kind: ParamKind) -> Param fails { JustError } {
+    let export = p.accept(.Dollar) is .Some(_)
+    let name_tok = p.expect(.Identifier, "identifier")?
+    let default: Option<Expr> = if p.accept(.Equals) is .Some(_) {
+        if p.peek_kind() == .Slash {
+            let t0 = p.peek_tok()
+            fail p.error(t0, "expected backtick, '!', '[', identifier, '(', or string, but found '/'")
+        }
+        .Some(p.parse_value()?)
+    } else {
+        .None
+    }
+    Param {
+        name: name_tok.text.clone(),
+        default,
+        export,
+        kind,
+        flag: false,
+        long: .None,
+        short: .None,
+        help: .None,
+        value_name: .None,
+        min: .None,
+        max: .None,
+        multiple: false,
+        patterns: Vec.new(),
+        value_expr: Option.None,
+        line: name_tok.line,
+        col: name_tok.col,
+    }
+}
+
+pub fn Parser.parse_dependency(mut p: Parser) -> Dependency fails { JustError } {
+    let start = p.peek_tok()
+    let dep_star_opt = p.accept(.Star)
+    let starred_dep = dep_star_opt is .Some(_)
+    let star_line = start.line
+    let star_col = start.col
+    match dep_star_opt {
+        .Some(st) => { star_line = st.line; star_col = st.col },
+        .None => (),
+    }
+    let mapped = if starred_dep || p.peek_kind() == .ParenL {
+        let _ = p.expect(.ParenL, "`(`")?
+        true
+    } else {
+        false
+    }
+    let target: Vec<str> = Vec.new()
+    let first = p.expect(.Identifier, "identifier")?
+    let tline = first.line
+    let tcol = first.col
+    let _ = tline
+    let _ = tcol
+    let lline = first.line
+    let lcol = first.col
+    target.push(first.text.clone())
+    while p.accept(.ColonColon) is .Some(_) {
+        let n = p.expect(.Identifier, "identifier")?
+        lline = n.line
+        lcol = n.col
+        target.push(n.text.clone())
+    }
+    let args: Vec<DepArg> = Vec.new()
+    if mapped {
+        while p.peek_kind() != .ParenR {
+            let star_opt = p.accept(.Star)
+            let star = star_opt is .Some(_)
+            let sline = 0u64
+            let scol = 0u64
+            match star_opt {
+                .Some(st) => { sline = st.line; scol = st.col },
+                .None => (),
+            }
+            if p.peek_kind() == .Plus {
+                let bad = p.peek_tok()
+                fail p.error(bad.clone(), "expected '*', backtick, '!', '[', identifier, '(', ')', '/', or string, but found ${token_kind_word(bad)}")
+            }
+            let e = if star { p.parse_value()? } else { p.parse_expression()? }
+            args.push(DepArg { expr: e, starred: star, star_line: sline, star_col: scol })
+            if p.peek_kind() == .Eof { break }
+        }
+        let _ = p.expect(.ParenR, "`)`")?
+    }
+    Dependency { target, args, starred: starred_dep, line: lline, col: lcol, star_line, star_col }
+}
+
+pub fn has_attr(attrs: Vec<Attr>, name: str) -> bool {
+    for a in attrs {
+        if a.name == name { return true }
+    }
+    false
+}
+
+pub fn Parser.parse_expression(mut p: Parser) -> Expr fails { JustError } {
+    p.parse_expression_cond(false)?
+}
+
+pub fn Parser.parse_expression_cond(mut p: Parser, condition: bool) -> Expr fails { JustError } {
+    let lhs = p.parse_and(condition)?
+    match p.accept(.BarBar) {
+        .Some(op) => {
+            p.feature("logical", op)
+            let rhs = p.parse_expression_cond(false)?
+            .Or { lhs, rhs }
+        },
+        .None => lhs,
+    }
+}
+
+pub fn Parser.parse_and(mut p: Parser, condition: bool) -> Expr fails { JustError } {
+    let lhs = p.parse_comparison(condition)?
+    match p.accept(.AmpersandAmpersand) {
+        .Some(op) => {
+            p.feature("logical", op.clone())
+            let rhs = p.parse_and(false)?
+            .And { lhs, rhs }
+        },
+        .None => lhs,
+    }
+}
+
+pub fn Parser.parse_comparison(mut p: Parser, condition: bool) -> Expr fails { JustError } {
+    let lhs = p.parse_conjunct()?
+    let t = p.peek_tok()
+    let k = p.peek_kind()
+    let op: Option<CompOp> = if k == .EqualsEquals {
+        let _ = p.advance()
+        .Some(.Eq)
+    } else if k == .BangEquals {
+        let _ = p.advance()
+        .Some(.Ne)
+    } else if k == .EqualsTilde {
+        let _ = p.advance()
+        .Some(.RegexMatch)
+    } else if k == .BangTilde {
+        let _ = p.advance()
+        .Some(.RegexMismatch)
+    } else {
+        .None
+    }
+    match op {
+        .Some(operator) => {
+            if !condition { p.feature("comparison", t.clone()) }
+            let rhs = p.parse_conjunct()?
+            .Comparison { lhs, op: operator, rhs, line: t.line, col: t.col }
+        },
+        .None => lhs,
+    }
+}
+
+pub fn Parser.parse_conjunct(mut p: Parser) -> Expr fails { JustError } {
+    if p.peek_is_ident("if") {
+        return p.parse_conditional()?
+    }
+    match p.accept(.Slash) {
+        .Some(op) => {
+            let rhs = p.parse_conjunct()?
+            return .Join { lhs: .None, rhs, line: op.line, col: op.col }
+        },
+        .None => (),
+    }
+    let value = p.parse_value()?
+    match p.accept(.Slash) {
+        .Some(op) => {
+            let rhs = p.parse_conjunct()?
+            return .Join { lhs: .Some(value), rhs, line: op.line, col: op.col }
+        },
+        .None => (),
+    }
+    match p.accept(.PlusPlus) {
+        .Some(op) => {
+            p.feature("list_concat", op)
+            let rhs = p.parse_conjunct()?
+            return .ListConcat { lhs: value, rhs }
+        },
+        .None => (),
+    }
+    match p.accept(.Plus) {
+        .Some(op) => {
+            let rhs = p.parse_conjunct()?
+            return .Concat { lhs: value, rhs, line: op.line, col: op.col }
+        },
+        .None => (),
+    }
+    value
+}
+
+pub fn Parser.parse_conditional(mut p: Parser) -> Expr fails { JustError } {
+    let if_tok = p.advance() // if
+    let cond_start = p.peek_tok()
+    let condition = p.parse_expression_cond(true)?
+    if !expr_is_comparison(condition.clone()) {
+        p.feature("non_comparison", cond_start)
+    }
+    if p.peek_kind() != .BraceL {
+        let bt = p.peek_tok()
+        fail p.error(bt.clone(), "expected '&&', '!=', '!~', '||', '{', '==', '=~', '+', '++', or '/', but found ${token_kind_word(bt)}")
+    }
+    let _ = p.expect(.BraceL, "`{`")?
+    let then_expr = p.parse_expression()?
+    let _ = p.expect(.BraceR, "`}`")?
+    let else_expr: Option<Expr> = if p.accept_ident("else") is .Some(_) {
+        if p.peek_is_ident("if") {
+            .Some(p.parse_conditional()?)
+        } else {
+            let _ = p.expect(.BraceL, "`{`")?
+            let e = p.parse_expression()?
+            let _ = p.expect(.BraceR, "`}`")?
+            .Some(e)
+        }
+    } else {
+        p.feature("if_without_else", if_tok)
+        .None
+    }
+    .Conditional { condition, then_expr, else_expr }
+}
+
+pub fn expr_is_comparison(e: Expr) -> bool {
+    match e {
+        .Comparison { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn Parser.parse_value(mut p: Parser) -> Expr fails { JustError } {
+    let tok = p.peek_tok()
+    if tok.kind == .Bang {
+        let _ = p.advance()
+        p.feature("negation", tok.clone())
+        let operand = p.parse_value()?
+        return .Not { operand }
+    }
+    if tok.kind == .StringTok {
+        let st = p.advance()
+        let cooked = p.cook_string(st.clone())?
+        return .Str { value: cooked, raw: st.text.clone() }
+    }
+    if p.prefixed_string("x") {
+        let _ = p.advance() // x
+        let st = p.advance()
+        let cooked = p.cook_string(st.clone())?
+        return .ExpandString { value: cooked, raw: st.text.clone(), line: st.line, col: st.col, length: st.length }
+    }
+    if p.prefixed_string("f") {
+        let _ = p.advance() // f
+        let st = p.advance()
+        return p.parse_format_string(st.clone())?
+    }
+    if tok.kind == .Backtick {
+        let bt = p.advance()
+        let raw = bt.text.clone()
+        let contents = strip_backtick(raw.clone())
+        if startswith(contents.clone(), "#!") {
+            fail p.error(bt.clone(), "backticks may not start with `#!`")
+        }
+        return .Backtick { contents, raw: raw.clone(), line: bt.line, col: bt.col }
+    }
+    if tok.kind == .Identifier {
+        if tok.text == "assert" && p.peek_n(1u64).kind == .ParenL {
+            let _ = p.advance() // assert
+            let _ = p.advance() // (
+            let cond_start = p.peek_tok()
+            let condition = p.parse_expression_cond(true)?
+            if !expr_is_comparison(condition.clone()) {
+                p.feature("non_comparison", cond_start)
+            }
+            let message: Option<Expr> = if p.accept(.Comma) is .Some(_) {
+                .Some(p.parse_expression()?)
+            } else {
+                .None
+            }
+            let _ = p.expect(.ParenR, "`)`")?
+            return .Assert { condition, message, line: tok.line, col: tok.col }
+        }
+        let _ = p.advance()
+        let name = tok.text.clone()
+        if p.peek_kind() == .ParenL {
+            if name == "bool" { p.feature("fn_bool", tok.clone()) }
+            else if name == "join_list" { p.feature("fn_join_list", tok.clone()) }
+            else if name == "num_jobs" { p.feature("fn_num_jobs", tok.clone()) }
+            else if name == "show" { p.feature("fn_show", tok.clone()) }
+            else if name == "split" { p.feature("fn_split", tok.clone()) }
+            else if name == "which" { p.feature("fn_which", tok.clone()) }
+            let _ = p.advance()
+            let args: Vec<Expr> = Vec.new()
+            while p.peek_kind() != .ParenR {
+                let e = p.parse_expression()?
+                args.push(e)
+                if p.accept(.Comma) is .None { break }
+            }
+            let _ = p.expect(.ParenR, "`)`")?
+            return .Call { name, args, line: tok.line, col: tok.col }
+        }
+        return .Var { name, line: tok.line, col: tok.col }
+    }
+    if tok.kind == .ParenL {
+        let _ = p.advance()
+        p.recursion += 1u64
+        if p.recursion > 256u64 {
+            fail p.error(tok.clone(), "parsing recursion depth exceeded")
+        }
+        let inner = p.parse_expression()?
+        p.recursion -= 1u64
+        let _ = p.expect(.ParenR, "`)`")?
+        return .Group { inner }
+    }
+    if tok.kind == .BracketL {
+        let _ = p.advance()
+        p.feature("list_literal", tok.clone())
+        let elements: Vec<Expr> = Vec.new()
+        while p.peek_kind() != .BracketR {
+            let e = p.parse_expression()?
+            elements.push(e)
+            if p.accept(.Comma) is .None { break }
+        }
+        let _ = p.expect(.BracketR, "`]`")?
+        return .List { elements }
+    }
+    fail p.unexpected(tok, "backtick, '!', '[', identifier, '(', '/', or string")
+}
+
+pub fn Parser.parse_format_string(mut p: Parser, st: Token) -> Expr fails { JustError } {
+    if st.kind == .StringTok {
+        let cooked = p.cook_string(st.clone())?
+        let cooked2 = replace_all(cooked, "{{{{", "{{")
+        let raw = "f"
+        raw.push(st.text.clone())
+        let parts: Vec<FormatPart> = Vec.new()
+        parts.push(FormatPart { text: cooked2, expr: .None })
+        return .FormatString { parts, indented: false, raw }
+    }
+    let text = st.text.clone()
+    let dq = p.text.byte(st.offset) == 34u8
+    let triple_double = startswith(text.clone(), "\"\"\"")
+    let triple_single = startswith(text.clone(), "'''")
+    let indented = triple_double || triple_single
+    let dlen = if indented { 3u64 } else { 1u64 }
+    let start_raw = text[dlen..text.len() - 2u64].clone()
+    let parts: Vec<FormatPart> = Vec.new()
+    let seg0 = clean_format_segment(p, st.clone(), start_raw, dq)?
+    parts.push(FormatPart { text: seg0, expr: .None })
+    let last_off = st.offset + st.length
+    while true {
+        let expr = p.parse_expression()?
+        let t = p.peek_tok()
+        if t.kind != .FormatContinue && t.kind != .FormatEnd {
+            let msg = "expected '&&', '!=', '!~', '||', '==', '=~', format string continue, format string end, '(', '+', '++', or '/', but found ${token_kind_word(t.clone())}"
+            fail p.error(t, msg)
+        }
+        let tok = p.advance()
+        let tail = if tok.kind == .FormatContinue { 2u64 } else { dlen }
+        let rawseg = tok.text[2u64..tok.text.len() - tail].clone()
+        let seg = clean_format_segment(p, tok.clone(), rawseg, dq)?
+        parts.push(FormatPart { text: seg, expr: .Some(expr) })
+        last_off = tok.offset + tok.length
+        if tok.kind == .FormatEnd { break }
+    }
+    let raw = "f"
+    raw.push(p.text[st.offset..last_off].clone())
+    .FormatString { parts, indented, raw }
+}
+
+pub fn clean_format_segment(p: Parser, tok: Token, raw: str, double_q: bool) -> str fails { JustError } {
+    let replaced = replace_all(raw, "{{{{", "{{")
+    if double_q {
+        return cook_escapes(p, tok, replaced)?
+    }
+    replaced
+}
+
+pub fn extract_first_assignment_expr(a: Assignment) -> Expr {
+    a.value.clone()
+}
+
+pub fn strip_backtick(raw: str) -> str {
+    if startswith(raw.clone(), "```") {
+        let inner = raw[3u64..raw.len() - 3u64].clone()
+        return unindent(inner)
+    }
+    raw[1u64..raw.len() - 1u64].clone()
+}
+
+/// Parse a string literal token into its cooked value.
+pub fn Parser.cook_string(p: Parser, tok: Token) -> str fails { JustError } {
+    let raw = tok.text.clone()
+    let cooked = startswith(raw.clone(), "\"")
+    let indented = startswith(raw.clone(), "\"\"\"") || startswith(raw.clone(), "'''") || startswith(raw.clone(), "```")
+    if cooked {
+        let dlen = if indented { 3u64 } else { 1u64 }
+        let inner = if indented {
+            unindent(raw[dlen..raw.len() - dlen].clone())
+        } else {
+            raw[dlen..raw.len() - dlen].clone()
+        }
+        return cook_escapes(p, tok.clone(), inner)?
+    }
+    let dlen = if indented { 3u64 } else { 1u64 }
+    if indented {
+        return unindent(raw[dlen..raw.len() - dlen].clone())
+    }
+    raw[dlen..raw.len() - dlen].clone()
+}
+
+pub fn cook_escapes(p: Parser, tok: Token, text: str) -> str fails { JustError } {
+    let out = ""
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b != 92u8 {
+            if b < 128u8 {
+                out.push_byte(b)
+            } else {
+                let k = 1u64
+                if b >= 240u8 { k = 4u64 }
+                else if b >= 224u8 { k = 3u64 }
+                else if b >= 192u8 { k = 2u64 }
+                let end = i + k
+                let bound = if end > text.len() { text.len() } else { end }
+                out.push(text[i..bound].clone())
+                i = bound
+                continue
+            }
+            i += 1u64
+            continue
+        }
+        i += 1u64
+        if i >= text.len() {
+            fail p.error(tok.clone(), "unterminated escape sequence")
+        }
+        let c = text.byte(i)
+        if c == 110u8 { out.push("\n"); i += 1u64 }
+        else if c == 114u8 { out.push("\r"); i += 1u64 }
+        else if c == 116u8 { out.push("\t"); i += 1u64 }
+        else if c == 92u8 { out.push("\\"); i += 1u64 }
+        else if c == 34u8 { out.push("\""); i += 1u64 }
+        else if c == 10u8 { i += 1u64 }
+        else if c == 13u8 {
+            i += 1u64
+            if i < text.len() && text.byte(i) == 10u8 { i += 1u64 } else {
+                let tl = tok.length
+                let tok2 = Token { kind: tok.kind, text: tok.text.clone(), line: tok.line, col: tok.col, offset: tok.offset, length: if tl > 0u64 { tl - 1u64 } else { tl } }
+                fail p.error(tok2, "`\\\\r` is not a valid escape sequence")
+            }
+        }
+        else if c == 117u8 { // \u{XXXX}
+            i += 1u64
+            if i >= text.len() || text.byte(i) != 123u8 {
+                let ch = if i < text.len() { text[i..i + 1u64].clone() } else { "".clone() }
+                fail p.error(tok.clone(), "expected unicode escape sequence delimiter `{` but found `$ch`")
+            }
+            i += 1u64
+            let hex = ""
+            while i < text.len() && text.byte(i) != 125u8 {
+                let hb = text.byte(i)
+                if !((hb >= 48u8 && hb <= 57u8) || (hb >= 65u8 && hb <= 70u8) || (hb >= 97u8 && hb <= 102u8)) {
+                    let hc = text[i..i + 1u64].clone()
+                    fail p.error(tok.clone(), "expected hex digit [0-9A-Fa-f] but found `$hc`")
+                }
+                hex.push_byte(hb)
+                if hex.len() > 6u64 {
+                    fail p.error(tok.clone(), "unicode escape sequence starting with `\\u{${hex}` longer than six hex digits")
+                }
+                i += 1u64
+            }
+            if hex.len() == 0u64 {
+                fail p.error(tok.clone(), "unicode escape sequences must not be empty")
+            }
+            if i >= text.len() {
+                fail p.error(tok.clone(), "unterminated unicode escape sequence")
+            }
+            i += 1u64
+            let cp = parse_hex(hex.clone())
+            if cp > 1114111u64 || (cp >= 55296u64 && cp <= 57343u64) {
+                fail p.error(tok.clone(), "unicode escape sequence value `$hex` greater than maximum valid code point `10FFFF`")
+            }
+            out.push(std.text.from_scalar(cp.to_u32()))
+        } else {
+            let ch = if c < 128u8 {
+                let s = ""
+                std.text.push_byte(mut s, c)
+                s
+            } else {
+                "non-ASCII".clone()
+            }
+            fail p.error(tok.clone(), "`\\$ch` is not a valid escape sequence")
+        }
+    }
+    out
+}
+
+pub fn parse_hex(s: str) -> u64 {
+    let v = 0u64
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let d = if b >= 48u8 && b <= 57u8 { b - 48u8 }
+        else if b >= 65u8 && b <= 70u8 { b - 55u8 }
+        else if b >= 97u8 && b <= 102u8 { b - 87u8 }
+        else { 0u8 }
+        v = v * 16u64 + d.to_u64()
+    }
+    v
+}
