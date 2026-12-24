@@ -90,12 +90,12 @@ median subprocess wall time; 300-recipe justfile for large workloads):
 | Workload | `blood-just` | upstream `just` |
 |---|---:|---:|
 | `--version` | 0.53 ms | 0.88 ms |
-| `--list` small justfile | 1.28 ms | 1.50 ms |
-| `--evaluate` small | 1.30 ms | 1.41 ms |
-| `--list` 300 recipes | 4.2 ms | 4.1 ms |
+| `--list` small justfile | 1.28 ms | 1.51 ms |
+| `--evaluate` small | 1.27 ms | 1.36 ms |
+| `--list` 300 recipes | 4.2 ms | 4.2 ms |
 | `--variables` 300 recipes | 3.8 ms | 3.3 ms |
-| `--dump` 300 recipes | 4.6 ms | 3.9 ms |
-| `--dump --dump-format json` 300 recipes | 4.9 ms | 3.4 ms |
+| `--dump` 300 recipes | 4.9 ms | 4.1 ms |
+| `--dump --dump-format json` 300 recipes | 5.3 ms | 3.6 ms |
 | `--list` 200 recipes + 200 aliases | 2.7 ms | 2.4 ms |
 | `--list` 400-recipe dependency chain | 4.9 ms | 3.2 ms |
 | `--fmt --check` 6400 lines | 2.9 ms | 5.5 ms |
