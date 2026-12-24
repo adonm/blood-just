@@ -22,7 +22,9 @@ The implementation targets behavioral parity with upstream `just`
 
 ## Building
 
-Requires Blood 0.0.22 or later.
+Requires Blood 0.0.22 or later. The build is also exposed as a
+[Thorn](https://github.com/anomalyco/thorn) recipe; the regex engine is
+vendored under `vendor/regex` so the build step needs no network access.
 
 The compact release build uses `--opt s` and `--strip-blame`:
 
@@ -30,11 +32,11 @@ The compact release build uses `--opt s` and `--strip-blame`:
 scripts/build-release.sh blood-just
 ```
 
-Or manually:
+Or manually (pass `--db DIR` to keep the Blood store outside the tree):
 
 ```sh
-blood check --all-errors
-blood build --opt s --strip-blame -o blood-just
+blood --db "$HOME/.cache/blood-just/store-main" check --all-errors
+blood --db "$HOME/.cache/blood-just/store-main" build --opt s --strip-blame -o blood-just
 ```
 
 `--strip-blame` removes embedded source-location/blame metadata. It keeps
@@ -42,6 +44,24 @@ normal behavior and error messages intact, while panic diagnostics omit
 function/file:line blame data. For a diagnostic build, omit `--strip-blame`.
 The build requires only the system dynamic loader and libc (no embedded
 runtime or custom FFI).
+
+### Reproducible build with Thorn
+
+On Linux x86-64, `thorn.js` pins Blood 0.0.22 and a minimal Clang/LLD seed
+with verified archive hashes; `thorn.lock` records every recipe and source.
+`thorn.js` defines local tool recipes so the Blood compiler binary is not
+RPATH-patched (which would break its std-store hash) and avoids building
+`cxxruntime`, `xz`, and `ncurses` just to link Clang.
+
+```sh
+thorn lock          # only needed after editing thorn.js
+out=$(thorn build)
+cp "$out/bin/blood-just" ./blood-just
+./blood-just --version
+```
+
+Thorn runs the build offline in a sandbox; `source: "."` snapshots the whole
+recipe directory except `.git`, so keep `.blood/` outside the repository.
 
 ### Binary size
 
