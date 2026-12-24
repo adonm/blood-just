@@ -24,12 +24,43 @@ The implementation targets behavioral parity with upstream `just`
 
 Requires Blood 0.0.22 or later.
 
+The compact release build uses `--opt s` and `--strip-blame`:
+
 ```sh
-blood check --all-errors
-blood build -o blood-just
+scripts/build-release.sh blood-just
 ```
 
-The package entry point is `just.main`.
+Or manually:
+
+```sh
+blood check --all-errors
+blood build --opt s --strip-blame -o blood-just
+```
+
+`--strip-blame` removes embedded source-location/blame metadata. It keeps
+normal behavior and error messages intact, while panic diagnostics omit
+function/file:line blame data. For a diagnostic build, omit `--strip-blame`.
+The build requires only the system dynamic loader and libc (no embedded
+runtime or custom FFI).
+
+### Binary size
+
+Measured on Linux x86-64 with Blood 0.0.22:
+
+| Binary | Size |
+|---|---:|
+| `blood-just` release (`--opt s --strip-blame`) | 2.36 MB |
+| `blood-just` (`--opt 3 --strip-blame`) | 2.94 MB |
+| `blood-just` initial unstripped-blame release | 3.67 MB |
+| upstream `just` 1.60 release (stripped) | 6.23 MB |
+| upstream `just` 1.60 release | 6.88 MB |
+
+The compact binary is about **62% smaller** than a stripped upstream
+release (66% smaller than the unstripped release). The embedded upstream
+changelog and man page are stored compressed with a tiny LZSS/base64
+decoder; `--changelog` and `--man` still reproduce the exact upstream
+text. Completions, man page, and changelog are all included in the single
+binary.
 
 ## Usage
 
@@ -50,6 +81,29 @@ The package entry point is `just.main`.
 
 `JUST_COMPLETE=bash|zsh|fish|elvish|powershell` enables dynamic
 completion.
+
+## Performance
+
+Measured against upstream `just` 1.60 on the same host (warm cache,
+median subprocess wall time; 300-recipe justfile for large workloads):
+
+| Workload | `blood-just` | upstream `just` |
+|---|---:|---:|
+| `--version` | 0.53 ms | 0.88 ms |
+| `--list` small justfile | 1.28 ms | 1.50 ms |
+| `--evaluate` small | 1.30 ms | 1.41 ms |
+| `--list` 300 recipes | 4.2 ms | 4.1 ms |
+| `--variables` 300 recipes | 3.8 ms | 3.3 ms |
+| `--dump` 300 recipes | 4.6 ms | 3.9 ms |
+| `--dump --dump-format json` 300 recipes | 4.9 ms | 3.4 ms |
+| `--list` 200 recipes + 200 aliases | 2.7 ms | 2.4 ms |
+| `--list` 400-recipe dependency chain | 4.9 ms | 3.2 ms |
+| `--fmt --check` 6400 lines | 2.9 ms | 5.5 ms |
+
+The implementation is near startup/execution parity with upstream and
+scales linearly on large justfiles. Run `scripts/benchmark.py --blood
+./blood-just --just /path/to/upstream/just` to reproduce the core table on
+your machine.
 
 ## Conformance Testing
 
