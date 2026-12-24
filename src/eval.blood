@@ -18,8 +18,11 @@ pub fn scope_lookup(s: Scope, name: str) -> Option<Value> {
         }
         i = idx
     }
-    for b in s.bindings {
-        if b.name == name { return .Some(b.value.clone()) }
+    let bi = s.bindings.len()
+    while bi > 0u64 {
+        let idx = bi - 1u64
+        if s.bindings[idx].name == name { return .Some(s.bindings[idx].value.clone()) }
+        bi = idx
     }
     .None
 }
@@ -44,6 +47,11 @@ pub fn scope_bind(mut s: Scope, name: str, value: Value, export: bool, private: 
 
 pub fn scope_bind_new(mut s: Scope, name: str, value: Value, export: bool, private: bool) {
     s.bindings.push(Binding { name: name.clone(), value: value.clone(), export, private })
+    ()
+}
+
+pub fn scope_bind_new_moved(mut s: Scope, name: str, move value: Value, export: bool, private: bool) {
+    s.bindings.push(Binding { name: name.clone(), value, export, private })
     ()
 }
 
@@ -129,57 +137,90 @@ pub fn value_eq(a: Value, b: Value) -> bool {
     true
 }
 
-pub fn value_apply(a: Value, b: Value, sep: str, op: str, line: u64, col: u64, jf: Justfile) -> Value fails { JustError } {
+priv fn concat3(left: str, sep: str, right: str) -> str {
+    let total = left.len() + sep.len() + right.len()
+    if total <= 23u64 {
+        let s = left.clone()
+        if sep.len() > 0u64 { s.push(sep) }
+        s.push(right)
+        return s
+    }
+    let out = std.bytes.Bytes.with_capacity(total)
+    out.push_str(left)
+    if sep.len() > 0u64 { out.push_str(sep) }
+    out.push_str(right)
+    bytes_to_str(move out)
+}
+
+pub fn value_apply_owned(move a: Value, move b: Value, sep: str, op: str, line: u64, col: u64, jf: Justfile) -> Value fails { JustError } {
     let na = a.elements.len()
     let nb = b.elements.len()
-    let out: Vec<str> = Vec.new()
     if na == 0u64 && nb == 0u64 {
         return Value.empty()
     }
+    if na == 1u64 && nb == 1u64 {
+        let first = ""
+        for x in move a.elements { first = x }
+        let second = ""
+        for y in move b.elements { second = y }
+        let out: Vec<str> = Vec.new()
+        out.push(concat3(first, sep, second))
+        return Value { elements: out }
+    }
+    let out: Vec<str> = Vec.new()
     if na == 1u64 && nb >= 1u64 {
-        for be in b.elements {
-            let s = a.elements[0].clone()
-            s.push(sep.clone())
-            s.push(be)
-            out.push(s)
+        for be in move b.elements {
+            out.push(concat3(a.elements[0], sep, be))
         }
         return Value { elements: out }
     }
     if na >= 1u64 && nb == 1u64 {
-        for ae in a.elements {
-            let s = ae.clone()
-            s.push(sep.clone())
-            s.push(b.elements[0].clone())
-            out.push(s)
+        for ae in move a.elements {
+            out.push(concat3(ae, sep, b.elements[0]))
         }
         return Value { elements: out }
     }
     if na == nb && na > 0u64 {
         let i = 0u64
         while i < na {
-            let s = a.elements[i].clone()
-            s.push(sep.clone())
-            s.push(b.elements[i].clone())
-            out.push(s)
+            out.push(concat3(a.elements[i], sep, b.elements[i]))
             i += 1u64
         }
         return Value { elements: out }
     }
     if na == 0u64 || nb == 0u64 {
-        let lt = source_line(jf.text.clone(), line + 1u64)
-        fail err_compile("operator `$op` cannot be applied to empty lists", jf.path.clone(), line + 1u64, col + 1u64, 1u64, lt)
+        let lt = source_line(jf.text, line + 1u64)
+        fail err_compile("operator `$op` cannot be applied to empty lists", jf.path, line + 1u64, col + 1u64, 1u64, lt)
     }
-    let lt = source_line(jf.text.clone(), line + 1u64)
-    let msg = "operator `$op` cannot be applied to lists of different lengths: ${show_value(a.clone())} $op ${show_value(b.clone())}"
-    fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 1u64, lt)
+    let lt = source_line(jf.text, line + 1u64)
+    let msg = "operator `$op` cannot be applied to lists of different lengths: ${show_value(a)} $op ${show_value(b)}"
+    fail err_compile(msg, jf.path, line + 1u64, col + 1u64, 1u64, lt)
+}
+
+pub fn value_apply(a: Value, b: Value, sep: str, op: str, line: u64, col: u64, jf: Justfile) -> Value fails { JustError } {
+    value_apply_owned(a.clone(), b.clone(), sep, op, line, col, jf)?
+}
+priv fn locals_lookup(locals: Vec<(str, Value)>, name: str) -> Option<Value> {
+    let i = locals.len()
+    while i > 0u64 {
+        let idx = i - 1u64
+        if locals[idx].0 == name { return .Some(locals[idx].1.clone()) }
+        i = idx
+    }
+    .None
 }
 
 pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let locals: Vec<(str, Value)> = Vec.new()
+    eval_expr_ctx(expr, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
+}
+
+priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     match expr {
         .Str { value, .. } => Value.one(value),
         .ExpandString { value, line, col, length, .. } => {
             let res: Result<Value, JustError> = try {
-                .Ok(Value.one(expand_shell_string(value, st)?))
+                .Ok(Value.one(expand_shell_string(value, base)?))
             } catch {
                 e => .Err(e),
             }
@@ -196,24 +237,24 @@ pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value
             }
         },
         .Backtick { contents, line, col, .. } => {
-            if st.const_only {
+            if const_only {
                 let lt = source_line(jf.text, line + 1u64)
                 fail err_compile("cannot call backticks in const context", jf.path, line + 1u64, col + 1u64, contents.len() + 2u64, lt)
             }
-            if st.cfg.dry_run && jf.settings.dry_run != "recipes" {
+            if base.cfg.dry_run && jf.settings.dry_run != "recipes" {
                 let s = "`"
                 s.push(contents)
                 s.push("`")
                 return Value.one(s)
             }
-            let shell = resolve_shell(jf, st.cfg)
+            let shell = resolve_shell(jf, base.cfg)
             let shell_prog = shell.program.clone()
-            if st.ex.working_dir.len() > 0u64 && !fs_is_dir(st.ex.working_dir) {
-                let reason = if fs_exists(st.ex.working_dir) { "Not a directory".clone() } else { "No such file or directory".clone() }
-                fail err_runtime("backtick could not be run: could not access working directory `${st.ex.working_dir}`: $reason")
+            if base.ex.working_dir.len() > 0u64 && !fs_is_dir(base.ex.working_dir) {
+                let reason = if fs_exists(base.ex.working_dir) { "Not a directory".clone() } else { "No such file or directory".clone() }
+                fail err_runtime("backtick could not be run: could not access working directory `${base.ex.working_dir}`: $reason")
             }
-            let env = build_child_env(jf, scope, st)
-            let res = run_capture_shell(shell, contents, st.ex.working_dir, env, st.cfg.quiet)
+            let env = build_child_env(jf, scope, base)
+            let res = run_capture_shell(shell, contents, base.ex.working_dir, env, base.cfg.quiet)
             let lt = source_line(jf.text, line + 1u64)
             if res.io_error {
                 fail err_runtime("backtick could not be run because just could not find the shell `$shell_prog`:\n${res.spawn_error}")
@@ -231,13 +272,19 @@ pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value
             Value.one(strip_one_newline(res.stdout))
         },
         .Var { name, line, col } => {
+            if locals.len() > 0u64 {
+                match locals_lookup(locals, name) {
+                    .Some(v) => return v,
+                    .None => (),
+                }
+            }
             match scope_lookup(scope, name) {
                 .Some(v) => return v,
                 .None => (),
             }
             if assignment_exists(jf, name) {
                 let lt = source_line(jf.text, line + 1u64)
-                if st.const_only {
+                if const_only {
                     fail err_compile("cannot access non-const variable `$name` in const context", jf.path, line + 1u64, col + 1u64, name.len(), lt)
                 }
                 fail err_compile("variable `$name` not defined", jf.path, line + 1u64, col + 1u64, name.len(), lt)
@@ -249,78 +296,78 @@ pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value
             let lt = source_line(jf.text, line + 1u64)
             fail err_compile("variable `$name` not defined", jf.path, line + 1u64, col + 1u64, name.len(), lt)
         },
-        .Call { name, args, line, col } => eval_call(name, args, line, col, jf, scope, st)?,
+        .Call { name, args, line, col } => eval_call_ctx(name, args, line, col, jf, scope, base, depth, const_only, in_params, mut locals)?,
         .Concat { lhs, rhs, line, col } => {
-            let a = eval_expr(lhs, jf, scope, st)?
-            let b = eval_expr(rhs, jf, scope, st)?
-            value_apply(a, b, "", "+".clone(), line, col, jf)?
+            let a = eval_expr_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)?
+            let b = eval_expr_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
+            value_apply_owned(a, b, "", "+", line, col, jf)?
         },
         .Join { lhs, rhs, line, col } => {
             let a = match lhs {
-                .Some(inner) => eval_expr(inner, jf, scope, st)?,
+                .Some(inner) => eval_expr_ctx(inner, jf, scope, base, depth, const_only, in_params, mut locals)?,
                 .None => Value.one(""),
             }
-            let b = eval_expr(rhs, jf, scope, st)?
-            value_apply(a, b, "/".clone(), "/".clone(), line, col, jf)?
+            let b = eval_expr_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
+            value_apply_owned(a, b, "/", "/", line, col, jf)?
         },
         .ListConcat { lhs, rhs } => {
-            let a = eval_expr(lhs, jf, scope, st)?
-            let b = eval_expr(rhs, jf, scope, st)?
+            let a = eval_expr_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)?
+            let b = eval_expr_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             let out: Vec<str> = Vec.new()
             for x in move a.elements { out.push(x) }
             for x in move b.elements { out.push(x) }
             Value { elements: out }
         },
         .And { lhs, rhs } => {
-            let a = eval_expr(lhs, jf, scope, st)?
+            let a = eval_expr_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             if a.is_truthy() {
-                eval_expr(rhs, jf, scope, st)?
+                eval_expr_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             } else {
                 Value.empty()
             }
         },
         .Or { lhs, rhs } => {
-            let a = eval_expr(lhs, jf, scope, st)?
+            let a = eval_expr_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             if a.is_truthy() {
                 a
             } else {
-                eval_expr(rhs, jf, scope, st)?
+                eval_expr_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             }
         },
         .Not { operand } => {
-            let a = eval_expr(operand, jf, scope, st)?
+            let a = eval_expr_ctx(operand, jf, scope, base, depth, const_only, in_params, mut locals)?
             if a.is_truthy() { Value.empty() } else { Value.one("true") }
         },
         .Comparison { .. } => {
-            let b = eval_boolean(expr, jf, scope, st)?
+            let b = eval_boolean_ctx(expr, jf, scope, base, depth, const_only, in_params, mut locals)?
             if b { Value.one("true") } else { Value.empty() }
         },
         .Conditional { condition, then_expr, else_expr } => {
-            if eval_boolean(condition, jf, scope, st)? {
-                eval_expr(then_expr, jf, scope, st)?
+            if eval_boolean_ctx(condition, jf, scope, base, depth, const_only, in_params, mut locals)? {
+                eval_expr_ctx(then_expr, jf, scope, base, depth, const_only, in_params, mut locals)?
             } else {
                 match else_expr {
-                    .Some(e) => eval_expr(e, jf, scope, st)?,
+                    .Some(e) => eval_expr_ctx(e, jf, scope, base, depth, const_only, in_params, mut locals)?,
                     .None => Value.empty(),
                 }
             }
         },
-        .Group { inner } => eval_expr(inner, jf, scope, st)?,
+        .Group { inner } => eval_expr_ctx(inner, jf, scope, base, depth, const_only, in_params, mut locals)?,
         .List { elements } => {
             let out: Vec<str> = Vec.new()
             for e in elements {
-                let v = eval_expr(e, jf, scope, st)?
+                let v = eval_expr_ctx(e, jf, scope, base, depth, const_only, in_params, mut locals)?
                 for x in move v.elements { out.push(x) }
             }
             Value { elements: out }
         },
         .Assert { condition, message, line, col } => {
-            let cond_val = eval_expr(condition, jf, scope, st)?
-            if eval_boolean(condition, jf, scope, st)? {
+            let cond_val = eval_expr_ctx(condition, jf, scope, base, depth, const_only, in_params, mut locals)?
+            if eval_boolean_ctx(condition, jf, scope, base, depth, const_only, in_params, mut locals)? {
                 if jf.settings.lists { cond_val } else { Value.one("") }
             } else {
                 let msg = match message {
-                    .Some(m) => eval_expr(m, jf, scope, st)?.join(),
+                    .Some(m) => eval_expr_ctx(m, jf, scope, base, depth, const_only, in_params, mut locals)?.join(),
                     .None => {
                         let s = "`"
                         s.push(expr_source(condition))
@@ -336,7 +383,7 @@ pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value
             let out = ""
             for part in parts {
                 match part.expr {
-                    .Some(e) => out.push(eval_expr(e, jf, scope, st)?.join()),
+                    .Some(e) => out.push(eval_expr_ctx(e, jf, scope, base, depth, const_only, in_params, mut locals)?.join()),
                     .None => (),
                 }
                 out.push(part.text)
@@ -354,10 +401,15 @@ pub fn strip_one_newline(s: str) -> str {
 }
 
 pub fn eval_boolean(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let locals: Vec<(str, Value)> = Vec.new()
+    eval_boolean_ctx(expr, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
+}
+
+priv fn eval_boolean_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     match expr {
         .Comparison { lhs, op, rhs, line, col } => {
-            let a = eval_expr(lhs, jf, scope, st)?
-            let b = eval_expr(rhs, jf, scope, st)?
+            let a = eval_expr_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)?
+            let b = eval_expr_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             match op {
                 .Eq => value_eq(a, b),
                 .Ne => !value_eq(a, b),
@@ -384,21 +436,21 @@ pub fn eval_boolean(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> bo
             }
         },
         .And { lhs, rhs } => {
-            if eval_boolean(lhs, jf, scope, st)? {
-                eval_boolean(rhs, jf, scope, st)?
+            if eval_boolean_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)? {
+                eval_boolean_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             } else { false }
         },
         .Or { lhs, rhs } => {
-            if eval_boolean(lhs, jf, scope, st)? {
+            if eval_boolean_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)? {
                 true
             } else {
-                eval_boolean(rhs, jf, scope, st)?
+                eval_boolean_ctx(rhs, jf, scope, base, depth, const_only, in_params, mut locals)?
             }
         },
-        .Not { operand } => !eval_boolean(operand, jf, scope, st)?,
-        .Group { inner } => eval_boolean(inner, jf, scope, st)?,
+        .Not { operand } => !eval_boolean_ctx(operand, jf, scope, base, depth, const_only, in_params, mut locals)?,
+        .Group { inner } => eval_boolean_ctx(inner, jf, scope, base, depth, const_only, in_params, mut locals)?,
         other => {
-            let v = eval_expr(other, jf, scope, st)?
+            let v = eval_expr_ctx(other, jf, scope, base, depth, const_only, in_params, mut locals)?
             v.is_truthy()
         },
     }
@@ -413,7 +465,24 @@ pub fn eval_call(
     scope: Scope,
     st: EvalState,
 ) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    if st.const_only {
+    let locals: Vec<(str, Value)> = Vec.new()
+    eval_call_ctx(name, args, line, col, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
+}
+
+priv fn eval_call_ctx(
+    name: str,
+    args: Vec<Expr>,
+    line: u64,
+    col: u64,
+    jf: Justfile,
+    scope: Scope,
+    base: EvalState,
+    depth: u64,
+    const_only: bool,
+    in_params: bool,
+    mut locals: Vec<(str, Value)>,
+) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    if const_only {
         let lt = source_line(jf.text, line + 1u64)
         fail err_compile("cannot call functions in const context", jf.path, line + 1u64, col + 1u64, name.len(), lt)
     }
@@ -424,31 +493,58 @@ pub fn eval_call(
                 let msg = "function `$name` called with ${count_args(args.len())} but takes ${f.params.len()}"
                 fail decorate_call_error(err_runtime(msg), name, line, col, jf)
             }
-            if st.depth >= 32u64 {
+            if depth >= 32u64 {
                 fail err_runtime("maximum recursion depth of 256 exceeded while calling function $name")
+            }
+            if args.len() == 0u64 {
+                return eval_expr_ctx(f.body, jf, scope, base, depth + 1u64, const_only, false, mut locals)?
+            }
+            if args.len() == 1u64 {
+                let v0 = eval_expr_ctx(args[0], jf, scope, base, depth, const_only, in_params, mut locals)?
+                let nlocal = locals.len()
+                locals.push((f.params[0].clone(), v0))
+                let res = eval_expr_ctx(f.body, jf, scope, base, depth + 1u64, const_only, false, mut locals)?
+                locals.truncate(nlocal)
+                return res
+            }
+            if args.len() == 2u64 {
+                let v0 = eval_expr_ctx(args[0], jf, scope, base, depth, const_only, in_params, mut locals)?
+                let v1 = eval_expr_ctx(args[1], jf, scope, base, depth, const_only, in_params, mut locals)?
+                let nlocal = locals.len()
+                locals.push((f.params[0].clone(), v0))
+                locals.push((f.params[1].clone(), v1))
+                let res = eval_expr_ctx(f.body, jf, scope, base, depth + 1u64, const_only, false, mut locals)?
+                locals.truncate(nlocal)
+                return res
             }
             let values: Vec<Value> = Vec.new()
             for a in args {
-                let v = eval_expr(a, jf, scope, st)?
+                let v = eval_expr_ctx(a, jf, scope, base, depth, const_only, in_params, mut locals)?
                 values.push(v)
             }
-            let child = scope.clone()
+            let nlocal = locals.len()
             let i = 0u64
-            for p in f.params {
-                child.locals.push((p.clone(), values[i].clone()))
+            for v in move values {
+                locals.push((f.params[i].clone(), v))
                 i += 1u64
             }
-            let st2 = EvalState { cfg: st.cfg.clone(), ex: st.ex.clone(), depth: st.depth + 1u64, const_only: st.const_only }
-            return eval_expr(f.body, jf, child, st2)?
+            let res = eval_expr_ctx(f.body, jf, scope, base, depth + 1u64, const_only, false, mut locals)?
+            locals.truncate(nlocal)
+            return res
         }
     }
     let values: Vec<Value> = Vec.new()
     for a in args {
-        let v = eval_expr(a, jf, scope, st)?
+        let v = eval_expr_ctx(a, jf, scope, base, depth, const_only, in_params, mut locals)?
         values.push(v)
     }
     let result: Result<Value, JustError> = try {
-        .Ok(call_builtin(name, values, line, col, jf, scope, st)?)
+        if in_params == base.in_params {
+            .Ok(call_builtin(name, values, line, col, jf, scope, base)?)
+        } else {
+            let st_b = EvalState { cfg: base.cfg.clone(), ex: base.ex.clone(), depth: base.depth, const_only: base.const_only, in_params }
+            .Ok(call_builtin(name, values, line, col, jf, scope, st_b)?)
+        }
     } catch {
         e => .Err(e),
     }
