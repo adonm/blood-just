@@ -25,12 +25,15 @@ pub struct Lexer {
     interp_col: u64,
     continuation: bool,
     line_count: u64,
+    nb_valid: bool,
+    nb_start: u64,
+    nb_ws: Option<str>,
 }
 
 pub fn lex(text: str, path: str) -> Vec<Token> fails { JustError } {
-    let lines: Vec<str> = text.split("\n")
     let ends_nl = text.len() > 0u64 && text.byte(text.len() - 1u64) == 10u8
-    let lc = if ends_nl { lines.len() - 1u64 } else { lines.len() }
+    let nls = std.bytes.count_byte(text, 10u8)
+    let lc = if ends_nl { nls } else { nls + 1u64 }
     let indentation: Vec<str> = Vec.new()
     indentation.push("")
     let l = Lexer {
@@ -55,6 +58,9 @@ pub fn lex(text: str, path: str) -> Vec<Token> fails { JustError } {
         interp_col: 0u64,
         continuation: false,
         line_count: lc,
+        nb_valid: false,
+        nb_start: 0u64,
+        nb_ws: .None,
     }
     l.run()?
     l.tokens
@@ -193,7 +199,15 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
     if blank {
         // If the next non-blank line dedents to an indentation level already on the stack,
         // emit the dedents now so blank lines between recipes don't break parsing.
-        let next_ws = l.next_nonblank_indentation(ws_end)
+        let next_ws = if l.nb_valid && ws_end < l.nb_start {
+            l.nb_ws.clone()
+        } else {
+            let (computed, nstart) = l.scan_next_nonblank(ws_end)
+            l.nb_valid = true
+            l.nb_start = nstart
+            l.nb_ws = computed.clone()
+            computed
+        }
         match next_ws {
             .Some(nw) => {
                 if l.indentation_contains(nw) {
@@ -281,9 +295,9 @@ pub fn Lexer.starts_at_from(l: Lexer, pos: u64, s: str) -> bool {
     true
 }
 
-/// Scans forward from a blank line's newline to the next non-blank line and returns its leading
-/// whitespace, if any non-blank line remains.
-pub fn Lexer.next_nonblank_indentation(l: Lexer, from: u64) -> Option<str> {
+/// Scans forward from a blank line's newline to the next non-blank line, returning its leading
+/// whitespace (if any non-blank line remains) and its starting byte offset.
+pub fn Lexer.scan_next_nonblank(l: Lexer, from: u64) -> (Option<str>, u64) {
     let p = from
     loop {
         if p >= l.len { break }
@@ -303,9 +317,15 @@ pub fn Lexer.next_nonblank_indentation(l: Lexer, from: u64) -> Option<str> {
             p = q
             continue
         }
-        return .Some(l.text[start..q].clone())
+        return (.Some(l.text[start..q].clone()), start)
     }
-    .None
+    (.None, l.len)
+}
+
+/// Scans forward from a blank line's newline to the next non-blank line and returns its leading
+/// whitespace, if any non-blank line remains.
+pub fn Lexer.next_nonblank_indentation(l: Lexer, from: u64) -> Option<str> {
+    l.scan_next_nonblank(from).0
 }
 
 pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
