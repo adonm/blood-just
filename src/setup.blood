@@ -44,7 +44,7 @@ pub fn make_extra(
         recipe: recipe.clone(),
         module_path: jf.module_path.clone(),
         module_file: jf.path.clone(),
-        module_dir: path_dirname(jf.path.clone()),
+        module_dir: path_dirname(jf.path),
         source_file: source_file.clone(),
         source_dir: path_dirname(source_file),
         root_justfile: search.justfile.clone(),
@@ -60,7 +60,7 @@ pub fn make_extra(
 
 pub fn module_workdir(jf: Justfile) -> str {
     match jf.settings.working_directory_evaluated {
-        .Some(w) => path_join(jf.directory.clone(), w.clone()),
+        .Some(w) => path_join(jf.directory, w),
         .None => jf.directory.clone(),
     }
 }
@@ -71,12 +71,12 @@ pub fn setting_error(
     message: str,
 ) -> JustError needs { std.sys.Fs } {
     let lt = if item.source_path == jf.path {
-        source_line(jf.text.clone(), item.line + 1u64)
+        source_line(jf.text, item.line + 1u64)
     } else {
-        let t = try { fs_read_text(item.source_path.clone())? } catch { e => "".clone() }
+        let t = try { fs_read_text(item.source_path)? } catch { e => "".clone() }
         source_line(t, item.line + 1u64)
     }
-    err_compile(message, item.source_path.clone(), item.line + 1u64, item.col + 1u64, item.name.len(), lt)
+    err_compile(message, item.source_path, item.line + 1u64, item.col + 1u64, item.name.len(), lt)
 }
 
 pub fn is_builtin_function(name: str) -> bool {
@@ -98,7 +98,7 @@ pub fn is_builtin_function(name: str) -> bool {
     if name == "sha256" || name == "sha256_file" || name == "blake3" || name == "blake3_file" || name == "encode_uri_component" { return true }
     if name == "shell" || name == "datetime" || name == "datetime_utc" || name == "uuid" || name == "semver_matches" { return true }
     if name == "style" { return true }
-    if endswith(name.clone(), "_dir") || endswith(name.clone(), "_dir_native") || endswith(name.clone(), "_directory_native") { return true }
+    if endswith(name, "_dir") || endswith(name, "_dir_native") || endswith(name, "_directory_native") { return true }
     false
 }
 
@@ -126,7 +126,7 @@ pub fn parse_version_parts(s: str) -> Option<(u64, u64, u64)> {
     for p in parts {
         if p.len() == 0u64 { return .None }
         for i in 0..p.len() { if !is_digit(p.byte(i)) { return .None } }
-        let n: Option<u64> = try { .Some(std.text.parse_u64(p.clone())?) } catch { e => .None }
+        let n: Option<u64> = try { .Some(std.text.parse_u64(p)?) } catch { e => .None }
         match n { .Some(x) => vals.push(x), .None => return .None }
     }
     .Some((vals[0], vals[1], vals[2]))
@@ -158,108 +158,112 @@ pub fn eval_settings(
     const_scope: Scope,
 ) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     let lists_enabled = false
-    for it in jf.setting_items.clone() {
+    for it in jf.setting_items {
         if it.name == "lists" && it.bool_value { lists_enabled = true }
     }
     if !lists_enabled {
-        for f in jf.features.clone() {
-            if startswith(f.kind.clone(), "unstable_") { continue }
-            if feature_shadowed(jf.clone(), f.kind.clone()) { continue }
-            let lt = line_text_for(f.path.clone(), f.line, jf.clone())
-            fail err_compile(feature_message(f.kind.clone()), f.path.clone(), f.line + 1u64, f.col + 1u64, f.length, lt)
+        for f in jf.features {
+            if startswith(f.kind, "unstable_") { continue }
+            if feature_shadowed(jf, f.kind) { continue }
+            let lt = line_text_for(f.path, f.line, jf)
+            fail err_compile(feature_message(f.kind), f.path, f.line + 1u64, f.col + 1u64, f.length, lt)
         }
     }
     jf.settings.lists = lists_enabled
     let ns = Settings { dotenv_load: false }
-    let seen: Vec<SettingItem> = Vec.new()
-    let items = jf.setting_items.clone()
-    for item in items {
-        for prev in seen.clone() {
+    let seen: Vec<u64> = Vec.new()
+    let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.path)
+    let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
+    for si in 0..jf.setting_items.len() {
+        let item = jf.setting_items[si]
+        for pi in seen {
+            let prev = jf.setting_items[pi]
             if prev.name == item.name {
-                fail setting_error(jf.clone(), item.clone(), "setting `${item.name}` set on line ${prev.line + 1u64} is redefined on line ${item.line + 1u64}")
+                fail setting_error(jf, item, "setting `${item.name}` set on line ${prev.line + 1u64} is redefined on line ${item.line + 1u64}")
             }
         }
-        for prev in seen.clone() {
-            if settings_conflict(prev.clone(), item.clone()) {
+        for pi in seen {
+            let prev = jf.setting_items[pi]
+            if settings_conflict(prev, item) {
                 let msg = "`${prev.name}` set on line ${prev.line + 1u64} is incompatible with `${item.name}`"
-                fail setting_error(jf.clone(), item.clone(), msg)
+                fail setting_error(jf, item, msg)
             }
         }
-        seen.push(item.clone())
-        let ex = make_extra(.None, jf.clone(), search.clone(), env_vars.clone(), Vec.new(), cfg.overrides.clone(), jf.directory.clone(), item.source_path.clone())
-        let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
+        seen.push(si)
+        st.ex.source_file = item.source_path.clone()
+        st.ex.source_dir = path_dirname(item.source_path)
         if item.is_bool {
-            apply_bool_setting(mut ns, item.name.clone(), item.bool_value)
+            apply_bool_setting(mut ns, item.name, item.bool_value)
         } else if item.name == "shell" || item.name == "windows-shell" || item.name == "script-interpreter" {
             let parts: Vec<str> = Vec.new()
-            for e in item.args.clone() {
-                let v = eval_expr(e, jf.clone(), const_scope.clone(), EvalState { cfg: cfg.clone(), ex: st.ex.clone(), depth: 0u64, const_only: true })?
-                for el in v.elements { parts.push(el.clone()) }
+            for e in item.args {
+                let v = eval_expr(e, jf, const_scope, st)?
+                for el in move v.elements { parts.push(el) }
             }
             if parts.len() == 0u64 {
-                fail setting_error(jf.clone(), item.clone(), "`${item.name}` setting requires at least one element but evaluated to empty list")
+                fail setting_error(jf, item, "`${item.name}` setting requires at least one element but evaluated to empty list")
             }
             if item.name == "shell" { ns.shell_evaluated = .Some(parts) }
             else if item.name == "windows-shell" { ns.windows_shell_evaluated = .Some(parts) }
             else { ns.script_interpreter_evaluated = .Some(parts) }
         } else {
-            let e = item.args[0].clone()
+            let e = item.args[0]
             if item.name == "indentation" {
-                let plain = match e.clone() {
+                let plain = match e {
                     .Str { raw, .. } => raw.len() < 3u64 || !((raw.byte(0u64) == 39u8 || raw.byte(0u64) == 34u8) && raw.byte(1u64) == raw.byte(0u64) && raw.byte(2u64) == raw.byte(0u64)),
                     _ => false,
                 }
                 if !plain {
-                    fail setting_error(jf.clone(), item.clone(), "`indentation` setting must be a plain string literal")
+                    fail setting_error(jf, item, "`indentation` setting must be a plain string literal")
                 }
             }
             if item.name == "dry-run" {
-                let plain = match e.clone() {
+                let plain = match e {
                     .Str { raw, .. } => raw.len() < 3u64 || !((raw.byte(0u64) == 39u8 || raw.byte(0u64) == 34u8) && raw.byte(1u64) == raw.byte(0u64) && raw.byte(2u64) == raw.byte(0u64)),
                     _ => false,
                 }
                 if !plain {
-                    fail setting_error(jf.clone(), item.clone(), "`dry-run` setting must be a plain string literal")
+                    fail setting_error(jf, item, "`dry-run` setting must be a plain string literal")
                 }
-                let v = eval_expr(e.clone(), jf.clone(), const_scope.clone(), EvalState { cfg: cfg.clone(), ex: st.ex.clone(), depth: 0u64, const_only: true })?
+                let v = eval_expr(e, jf, const_scope, st)?
                 let sval = v.elements[0].clone()
                 if sval != "all" && sval != "recipes" {
-                    let lt = line_text_for(item.source_path.clone(), item.arg_line, jf.clone())
+                    let lt = line_text_for(item.source_path, item.arg_line, jf)
                     let msg = "invalid `dry-run` setting `$sval`: expected `all` or `recipes`"
-                    fail err_compile(msg, item.source_path.clone(), item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
+                    fail err_compile(msg, item.source_path, item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
                 }
                 ns.dry_run = sval
             }
             if item.name == "minimum-version" {
-                let plain = match e.clone() {
+                let plain = match e {
                     .Str { raw, .. } => raw.len() < 3u64 || !((raw.byte(0u64) == 39u8 || raw.byte(0u64) == 34u8) && raw.byte(1u64) == raw.byte(0u64) && raw.byte(2u64) == raw.byte(0u64)),
                     _ => false,
                 }
                 if !plain {
-                    fail setting_error(jf.clone(), item.clone(), "`minimum-version` setting must be a plain string literal")
+                    fail setting_error(jf, item, "`minimum-version` setting must be a plain string literal")
                 }
-                let v = eval_expr(e, jf.clone(), const_scope.clone(), EvalState { cfg: cfg.clone(), ex: st.ex.clone(), depth: 0u64, const_only: true })?
+                let v = eval_expr(e, jf, const_scope, st)?
                 let sval = v.elements[0].clone()
-                let parsed = parse_version_parts(sval.clone())
-                let lt = line_text_for(item.source_path.clone(), item.arg_line, jf.clone())
+                let parsed = parse_version_parts(sval)
+                let lt = line_text_for(item.source_path, item.arg_line, jf)
                 match parsed {
                     .None => {
                         let msg = "`minimum-version` setting has invalid version `$sval`: expected `MAJOR.MINOR.PATCH`"
-                        fail err_compile(msg, item.source_path.clone(), item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
+                        fail err_compile(msg, item.source_path, item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
                     },
                     .Some(ver) => {
                         let too_low = ver.0 > 1u64 || (ver.0 == 1u64 && (ver.1 > 60u64 || (ver.1 == 60u64 && ver.2 > 0u64)))
                         if too_low {
                             let msg = "justfile requires just $sval or later, but using 1.60.0"
-                            fail err_compile(msg, item.source_path.clone(), item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
+                            fail err_compile(msg, item.source_path, item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
                         }
                     },
                 }
             }
-            let v = eval_expr(e, jf.clone(), const_scope.clone(), EvalState { cfg: cfg.clone(), ex: st.ex.clone(), depth: 0u64, const_only: true })?
+            let v = eval_expr(e, jf, const_scope, st)?
             if item.name == "dotenv-path" || item.name == "dotenv-filename" || item.name == "dotenv-command" {
                 let vals: Vec<str> = Vec.new()
-                for el in v.elements.clone() { vals.push(el.clone()) }
+                for el in move v.elements { vals.push(el) }
                 if item.name == "dotenv-path" {
                     ns.dotenv_path_list = .Some(vals.clone())
                     if vals.len() == 1u64 {
@@ -281,13 +285,13 @@ pub fn eval_settings(
                 }
             } else if item.name == "dry-run" || item.name == "indentation" || item.name == "minimum-version" || item.name == "working-directory" || item.name == "tempdir" {
                 if v.elements.len() != 1u64 {
-                    fail setting_error(jf.clone(), item.clone(), "list value ${show_value(v.clone())} assigned to `${item.name}` setting")
+                    fail setting_error(jf, item, "list value ${show_value(v)} assigned to `${item.name}` setting")
                 }
                 let sval = v.elements[0].clone()
                 if item.name == "dry-run" {
                     ns.dry_run = sval
                 } else if item.name == "indentation" {
-                    validate_indentation(jf.clone(), item.clone(), sval)?
+                    validate_indentation(jf, item, sval)?
                     ns.indentation = .Some(sval)
                 } else if item.name == "minimum-version" {
                     // accepted as-is
@@ -310,41 +314,38 @@ pub fn expr_is_const(e: Expr, jf: Justfile, scope: Scope) -> bool {
         .Str { .. } | .ExpandString { .. } => true,
         .Backtick { .. } | .Call { .. } => false,
         .Var { name, .. } => {
-            match scope_lookup(scope.clone(), name.clone()) {
+            match scope_lookup(scope, name) {
                 .Some(_) => true,
-                .None => match constant_value(name.clone()) {
+                .None => match constant_value(name) {
                     .Some(_) => true,
-                    .None => match find_assignment(jf, name) {
-                        .Some(_) => false,
-                        .None => true,
-                    },
+                    .None => !assignment_exists(jf, name),
                 },
             }
         },
-        .Concat { lhs, rhs, .. } => expr_is_const(lhs, jf.clone(), scope.clone()) && expr_is_const(rhs, jf.clone(), scope.clone()),
+        .Concat { lhs, rhs, .. } => expr_is_const(lhs, jf, scope) && expr_is_const(rhs, jf, scope),
         .Join { lhs, rhs, .. } => {
-            let l = match lhs { .Some(x) => expr_is_const(x, jf.clone(), scope.clone()), .None => true }
+            let l = match lhs { .Some(x) => expr_is_const(x, jf, scope), .None => true }
             l && expr_is_const(rhs, jf, scope)
         },
-        .ListConcat { lhs, rhs } => expr_is_const(lhs, jf.clone(), scope.clone()) && expr_is_const(rhs, jf, scope),
-        .And { lhs, rhs } => expr_is_const(lhs, jf.clone(), scope.clone()) && expr_is_const(rhs, jf, scope),
-        .Or { lhs, rhs } => expr_is_const(lhs, jf.clone(), scope.clone()) && expr_is_const(rhs, jf, scope),
+        .ListConcat { lhs, rhs } => expr_is_const(lhs, jf, scope) && expr_is_const(rhs, jf, scope),
+        .And { lhs, rhs } => expr_is_const(lhs, jf, scope) && expr_is_const(rhs, jf, scope),
+        .Or { lhs, rhs } => expr_is_const(lhs, jf, scope) && expr_is_const(rhs, jf, scope),
         .Not { operand } => expr_is_const(operand, jf, scope),
-        .Comparison { lhs, rhs, .. } => expr_is_const(lhs, jf.clone(), scope.clone()) && expr_is_const(rhs, jf, scope),
+        .Comparison { lhs, rhs, .. } => expr_is_const(lhs, jf, scope) && expr_is_const(rhs, jf, scope),
         .Conditional { condition, then_expr, else_expr } => {
-            if !expr_is_const(condition, jf.clone(), scope.clone()) { return false }
-            if !expr_is_const(then_expr, jf.clone(), scope.clone()) { return false }
+            if !expr_is_const(condition, jf, scope) { return false }
+            if !expr_is_const(then_expr, jf, scope) { return false }
             match else_expr { .Some(x) => expr_is_const(x, jf, scope), .None => true }
         },
         .Group { inner } => expr_is_const(inner, jf, scope),
         .List { elements } => {
-            for x in elements { if !expr_is_const(x, jf.clone(), scope.clone()) { return false } }
+            for x in elements { if !expr_is_const(x, jf, scope) { return false } }
             true
         },
         .Assert { .. } => false,
         .FormatString { parts, .. } => {
             for p in parts {
-                match p.expr { .Some(x) => if !expr_is_const(x, jf.clone(), scope.clone()) { return false }, .None => () }
+                match p.expr { .Some(x) => if !expr_is_const(x, jf, scope) { return false }, .None => () }
             }
             true
         },
@@ -352,32 +353,37 @@ pub fn expr_is_const(e: Expr, jf: Justfile, scope: Scope) -> bool {
 }
 
 pub fn eval_const_assignments(jf: Justfile, cfg: Config, search: SearchInfo) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let vctx = VisitCtx { state: Vec.new(), order: Vec.new(), chain: Vec.new() }
-    for a in jf.assignments.clone() {
-        visit_assignment(a.name.clone(), jf.clone(), mut vctx)?
+    let vctx = VisitCtx { assignments: build_assignment_index(jf), state: std.Map.new<str, u64>(), order: Vec.new(), chain: Vec.new() }
+    for a in jf.assignments {
+        visit_assignment(a.name, jf, mut vctx)?
     }
     let ordered: Vec<str> = Vec.new()
+    let seen: std.Set<str> = std.Set.new<str>()
     for n in vctx.order {
-        let dup = false
-        for x in ordered.clone() { if x == n { dup = true } }
-        if !dup { ordered.push(n.clone()) }
+        if !seen.contains_str(n) {
+            seen.insert(n.clone())
+            ordered.push(n.clone())
+        }
     }
     let scope = empty_scope()
     let env_vars = default_env()
+    let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.path)
+    let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
     for name in ordered {
-        let a = match find_assignment(jf.clone(), name.clone()) { .Some(x) => x, .None => continue }
-        match override_for(cfg.clone(), jf.module_path.clone(), a.name.clone()) {
+        let ai = match vctx.assignments.lookup_str(name) { .Some(x) => x, .None => continue }
+        let a = jf.assignments[ai]
+        match override_for(cfg, jf.module_path, a.name) {
             .Some(ov) => {
-                scope_bind(mut scope, a.name.clone(), Value.one(ov), a.export || jf.settings.export, a.private)
+                scope_bind_new(mut scope, a.name, Value.one(ov), a.export || jf.settings.export, a.private)
                 continue
             },
             .None => (),
         }
-        if !expr_is_const(a.value.clone(), jf.clone(), scope.clone()) { continue }
-        let ex = make_extra(.None, jf.clone(), search.clone(), env_vars.clone(), Vec.new(), cfg.overrides.clone(), jf.directory.clone(), a.source_path.clone())
-        let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-        let value = eval_expr(a.value.clone(), jf.clone(), scope.clone(), st)?
-        scope_bind(mut scope, a.name.clone(), value, a.export || jf.settings.export, a.private)
+        if !expr_is_const(a.value, jf, scope) { continue }
+        st.ex.source_file = a.source_path.clone()
+        st.ex.source_dir = path_dirname(a.source_path)
+        let value = eval_expr(a.value, jf, scope, st)?
+        scope_bind_new(mut scope, a.name, value, a.export || jf.settings.export, a.private)
     }
     scope
 }
@@ -406,23 +412,23 @@ pub fn apply_bool_setting(mut s: Settings, name: str, value: bool) {
 }
 
 pub fn setting_arg_text(jf: Justfile, item: SettingItem) -> str needs { std.sys.Fs } {
-    if item.source_path == jf.path { return source_line(jf.text.clone(), item.arg_line + 1u64) }
-    let t = try { fs_read_text(item.source_path.clone())? } catch { e => "".clone() }
+    if item.source_path == jf.path { return source_line(jf.text, item.arg_line + 1u64) }
+    let t = try { fs_read_text(item.source_path)? } catch { e => "".clone() }
     source_line(t, item.arg_line + 1u64)
 }
 
 pub fn validate_indentation(jf: Justfile, item: SettingItem, s: str) -> () needs { std.sys.Fs } fails { JustError } {
-    let lt = setting_arg_text(jf.clone(), item.clone())
+    let lt = setting_arg_text(jf, item)
     if s.len() == 0u64 {
-        fail err_compile("indentation must not be empty", item.source_path.clone(), item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
+        fail err_compile("indentation must not be empty", item.source_path, item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
     }
     let first = s.byte(0u64)
     if first != 32u8 && first != 9u8 {
-        fail err_compile("indentation must be spaces or tabs", item.source_path.clone(), item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
+        fail err_compile("indentation must be spaces or tabs", item.source_path, item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
     }
     for i in 0..s.len() {
         if s.byte(i) != first {
-            fail err_compile("indentation may not be mixed", item.source_path.clone(), item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
+            fail err_compile("indentation may not be mixed", item.source_path, item.arg_line + 1u64, item.arg_col + 1u64, item.arg_len, lt)
         }
     }
     ()
@@ -446,8 +452,8 @@ pub fn feature_message(kind: str) -> str {
 }
 
 pub fn line_text_for(path: str, line0: u64, jf: Justfile) -> str needs { std.sys.Fs } {
-    if path == jf.path { return source_line(jf.text.clone(), line0 + 1u64) }
-    let t = try { fs_read_text(path.clone())? } catch { e => "".clone() }
+    if path == jf.path { return source_line(jf.text, line0 + 1u64) }
+    let t = try { fs_read_text(path)? } catch { e => "".clone() }
     source_line(t, line0 + 1u64)
 }
 
@@ -466,8 +472,8 @@ pub fn attr_count_word(n: u64) -> str {
 }
 
 pub fn validate_recipe_attributes(jf: Justfile, r: Recipe) -> () needs { std.sys.Fs } fails { JustError } {
-    for a in r.attributes.clone() {
-        let range = attr_arg_range(a.name.clone())
+    for a in r.attributes {
+        let range = attr_arg_range(a.name)
         let min = range.0
         let max = range.1
         let n = a.positional.len()
@@ -486,8 +492,8 @@ pub fn validate_recipe_attributes(jf: Justfile, r: Recipe) -> () needs { std.sys
             msg.push(attr_count_word(n))
             msg.push(" but takes ")
             msg.push(takes)
-            let lt = line_text_for(r.source_path.clone(), a.line, jf.clone())
-            fail err_compile(msg, r.source_path.clone(), a.line + 1u64, a.col + 1u64, a.name.len(), lt)
+            let lt = line_text_for(r.source_path, a.line, jf)
+            fail err_compile(msg, r.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
         }
         if a.name == "continue" {
             for i in 0..a.positional.len() {
@@ -495,16 +501,16 @@ pub fn validate_recipe_attributes(jf: Justfile, r: Recipe) -> () needs { std.sys
                     .Str { value, .. } => {
                         if value != "SIGHUP" && value != "SIGINT" && value != "SIGQUIT" {
                             let plen = if a.pos_len[i] == 0u64 { 1u64 } else { a.pos_len[i] }
-                            let lt = line_text_for(r.source_path.clone(), a.pos_line[i], jf.clone())
+                            let lt = line_text_for(r.source_path, a.pos_line[i], jf)
                             let msg = "invalid signal `$value`: expected `SIGHUP`, `SIGINT`, or `SIGQUIT`"
-                            fail err_compile(msg, r.source_path.clone(), a.pos_line[i] + 1u64, a.pos_col[i] + 1u64, plen, lt)
+                            fail err_compile(msg, r.source_path, a.pos_line[i] + 1u64, a.pos_col[i] + 1u64, plen, lt)
                         }
                     },
                     _ => (),
                 }
             }
         }
-        for kw in a.keywords.clone() {
+        for kw in a.keywords {
             let allowed = false
             if a.name == "cache" {
                 if kw.name == "environment" || kw.name == "extra" || kw.name == "inputs" || kw.name == "outputs" { allowed = true }
@@ -514,46 +520,55 @@ pub fn validate_recipe_attributes(jf: Justfile, r: Recipe) -> () needs { std.sys
                 if kw.name == "long" || kw.name == "short" || kw.name == "flag" || kw.name == "multiple" || kw.name == "min" || kw.name == "max" || kw.name == "pattern" || kw.name == "value" || kw.name == "help" { allowed = true }
             }
             if !allowed {
-                let lt = line_text_for(r.source_path.clone(), kw.line, jf.clone())
+                let lt = line_text_for(r.source_path, kw.line, jf)
                 let msg = "unknown key `${kw.name}` for `${a.name}` attribute"
-                fail err_compile(msg, r.source_path.clone(), kw.line + 1u64, kw.col + 1u64, kw.length, lt)
+                fail err_compile(msg, r.source_path, kw.line + 1u64, kw.col + 1u64, kw.length, lt)
             }
         }
     }
-    for d in r.deps.clone() {
-        let lastc = d.target[d.target.len() - 1u64].clone()
+    for d in r.deps {
+        let lastc = d.target[d.target.len() - 1u64]
         if d.starred && !jf.settings.lists {
-            let lt = line_text_for(r.source_path.clone(), d.line, jf.clone())
-            fail err_compile("mapped dependencies require `set lists`", r.source_path.clone(), d.line + 1u64, d.col + 1u64, lastc.len(), lt)
+            let lt = line_text_for(r.source_path, d.line, jf)
+            fail err_compile("mapped dependencies require `set lists`", r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
         }
         if d.starred {
-            let stars: Vec<DepArg> = Vec.new()
-            for a in d.args.clone() { if a.starred { stars.push(a.clone()) } }
-            if stars.len() == 0u64 {
-                let lt = line_text_for(r.source_path.clone(), d.star_line, jf.clone())
-                fail err_compile("mapped dependencies must have starred argument", r.source_path.clone(), d.star_line + 1u64, d.star_col + 1u64, 1u64, lt)
+            let star_count = 0u64
+            let second_star_line = 0u64
+            let second_star_col = 0u64
+            for a in d.args {
+                if a.starred {
+                    star_count += 1u64
+                    if star_count == 2u64 {
+                        second_star_line = a.star_line
+                        second_star_col = a.star_col
+                    }
+                }
             }
-            if stars.len() > 1u64 {
-                let second = stars[1].clone()
-                let lt = line_text_for(r.source_path.clone(), second.star_line, jf.clone())
-                fail err_compile("mapped dependencies may not have multiple starred arguments", r.source_path.clone(), second.star_line + 1u64, second.star_col + 1u64, 1u64, lt)
+            if star_count == 0u64 {
+                let lt = line_text_for(r.source_path, d.star_line, jf)
+                fail err_compile("mapped dependencies must have starred argument", r.source_path, d.star_line + 1u64, d.star_col + 1u64, 1u64, lt)
+            }
+            if star_count > 1u64 {
+                let lt = line_text_for(r.source_path, second_star_line, jf)
+                fail err_compile("mapped dependencies may not have multiple starred arguments", r.source_path, second_star_line + 1u64, second_star_col + 1u64, 1u64, lt)
             }
         } else {
-            for a in d.args.clone() {
+            for a in d.args {
                 if a.starred {
-                    let lt = line_text_for(r.source_path.clone(), a.star_line, jf.clone())
-                    fail err_compile("starred arguments may not be used outside mapped dependencies", r.source_path.clone(), a.star_line + 1u64, a.star_col + 1u64, 1u64, lt)
+                    let lt = line_text_for(r.source_path, a.star_line, jf)
+                    fail err_compile("starred arguments may not be used outside mapped dependencies", r.source_path, a.star_line + 1u64, a.star_col + 1u64, 1u64, lt)
                 }
             }
         }
     }
-    let is_script = r.shebang || jf.settings.default_script || has_attr(r.attributes.clone(), "script")
+    let is_script = r.shebang || jf.settings.default_script || has_attr(r.attributes, "script")
     if !is_script {
-        for a in r.attributes.clone() {
+        for a in r.attributes {
             if a.name == "cache" || a.name == "extension" {
-                let lt = line_text_for(r.source_path.clone(), r.line, jf.clone())
+                let lt = line_text_for(r.source_path, r.line, jf)
                 let msg = "shell recipe `${r.name}` has script recipe attribute `${a.name}`"
-                fail err_compile(msg, r.source_path.clone(), r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+                fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
             }
         }
     }
@@ -577,51 +592,208 @@ pub fn module_recipe_key(module_path: Vec<str>, name: str) -> str {
     "${p}::$name"
 }
 
-pub fn recipe_cycle_dfs(root: Justfile, base_path: Vec<str>, r: Recipe, stack: Vec<str>, mut done: Vec<str>) -> () needs { std.sys.Fs } fails { JustError } {
-    let key = module_recipe_key(base_path.clone(), r.name.clone())
-    if name_in_list(done.clone(), key.clone()) { return () }
-    let stack2 = stack.clone()
-    stack2.push(key.clone())
-    for d in r.deps.clone() {
-        let lastc = d.target[d.target.len() - 1u64].clone()
-        let depname = join_path_components(d.target.clone(), "::".clone())
-        let resolved = resolve_recipe_target(root.clone(), base_path.clone(), d.target.clone(), 0u64)
-        let found = resolved is .Some(_)
-        if !found {
-            let cur_jf = match sub_jf(root.clone(), base_path.clone()) { .Some(j) => j, .None => root.clone() }
-            if check_absent_path(cur_jf.clone(), d.target.clone()) is .Some(_) { continue }
-            let lt = line_text_for(r.source_path.clone(), d.line, root.clone())
-            let msg = "recipe `${r.name}` has unknown dependency `$depname`"
-            fail err_compile(msg, r.source_path.clone(), d.line + 1u64, d.col + 1u64, lastc.len(), lt)
-        }
-        let pair: (Vec<str>, Recipe) = match resolved.clone() { .Some(x) => x, .None => (Vec.new(), r.clone()) }
-        let dep_mp = pair.0.clone()
-        let dep_rec = pair.1.clone()
-        let depkey = module_recipe_key(dep_mp.clone(), dep_rec.name.clone())
-        let idx_opt: Option<u64> = .None
-        for i in 0..stack2.len() {
-            if stack2[i] == depkey { idx_opt = .Some(i) }
-        }
-        match idx_opt {
-            .Some(idx) => {
-                let cyc: Vec<str> = Vec.new()
-                for i in idx..stack2.len() {
-                    cyc.push(base_recipe_name(stack2[i].clone()))
-                }
-                cyc.push(dep_rec.name.clone())
-                let lt = line_text_for(r.source_path.clone(), d.line, root.clone())
-                if cyc.len() == 2u64 {
-                    let msg = "recipe `${r.name}` depends on itself"
-                    fail err_compile(msg, r.source_path.clone(), d.line + 1u64, d.col + 1u64, lastc.len(), lt)
-                }
-                let joined = join_path_components(cyc, " -> ".clone())
-                let msg = "recipe `${r.name}` has circular dependency `$joined`"
-                fail err_compile(msg, r.source_path.clone(), d.line + 1u64, d.col + 1u64, lastc.len(), lt)
-            },
-            .None => recipe_cycle_dfs(root.clone(), dep_mp, dep_rec, stack2.clone(), mut done)?,
+pub fn fast_find_recipe_named(jf: Justfile, name: str) -> Option<Recipe> {
+    let found = false
+    let best_idx = 0u64
+    for i in 0..jf.recipes.len() {
+        if jf.recipes[i].name == name {
+            if !found {
+                found = true
+                best_idx = i
+            } else if jf.recipes[i].file_depth <= jf.recipes[best_idx].file_depth {
+                best_idx = i
+            }
         }
     }
-    done.push(key)
+    if found { return .Some(jf.recipes[best_idx].clone()) }
+    .None
+}
+
+pub fn fast_alias_target(jf: Justfile, name: str) -> Option<Vec<str>> {
+    for a in jf.aliases {
+        if a.name == name { return .Some(a.target.clone()) }
+    }
+    .None
+}
+
+pub fn fast_resolve_module_path_walk(layer: Justfile, root: Justfile, cur_path: Vec<str>, comps: Vec<str>, ci: u64, depth: u64) -> Option<Vec<str>> {
+    if ci >= comps.len() { return .Some(cur_path.clone()) }
+    let comp = comps[ci]
+    for m in layer.modules {
+        if m.name == comp {
+            match m.loaded {
+                .Some(child) => {
+                    let np = cur_path.clone()
+                    np.push(comp.clone())
+                    return fast_resolve_module_path_walk(child, root, np, comps, ci + 1u64, depth)
+                },
+                .None => break,
+            }
+        }
+    }
+    match fast_alias_target(layer, comp) {
+        .Some(t) => {
+            match fast_resolve_module_path(root, cur_path, t, depth + 1u64) {
+                .Some(p) => return fast_resolve_module_path_walk_from_path(root, root, p, 0u64, comps, ci + 1u64, depth),
+                .None => return .None,
+            }
+        },
+        .None => return .None,
+    }
+}
+
+pub fn fast_resolve_module_path_walk_from_path(root: Justfile, layer: Justfile, path: Vec<str>, off: u64, comps: Vec<str>, ci: u64, depth: u64) -> Option<Vec<str>> {
+    if off >= path.len() { return fast_resolve_module_path_walk(layer, root, path, comps, ci, depth) }
+    let comp = path[off]
+    for m in layer.modules {
+        if m.name == comp {
+            match m.loaded {
+                .Some(child) => return fast_resolve_module_path_walk_from_path(root, child, path, off + 1u64, comps, ci, depth),
+                .None => return .None,
+            }
+        }
+    }
+    .None
+}
+
+pub fn fast_resolve_module_path(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<Vec<str>> {
+    if depth > 8u64 { return .None }
+    fast_resolve_module_path_walk_from_path(root, root, base_path, 0u64, comps, 0u64, depth)
+}
+
+pub fn fast_resolve_recipe_at(cur_jf: Justfile, root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<(Vec<str>, Recipe)> {
+    if depth > 8u64 || comps.len() == 0u64 { return .None }
+    if comps.len() == 1u64 {
+        let name = comps[0]
+        match fast_find_recipe_named(cur_jf, name) {
+            .Some(r) => return .Some((base_path.clone(), r)),
+            .None => (),
+        }
+        match fast_alias_target(cur_jf, name) {
+            .Some(t) => return fast_resolve_recipe_at(cur_jf, root, base_path, t, depth + 1u64),
+            .None => return .None,
+        }
+    }
+    let first = comps[0]
+    let rest: Vec<str> = Vec.new()
+    for i in 1..comps.len() { rest.push(comps[i].clone()) }
+    let module_result: Option<(Vec<str>, Recipe)> = .None
+    for m in cur_jf.modules {
+        if m.name == first {
+            match m.loaded {
+                .Some(child) => {
+                    let np = base_path.clone()
+                    np.push(first.clone())
+                    module_result = fast_resolve_recipe_at(child, root, np, rest, depth + 1u64)
+                },
+                .None => (),
+            }
+            break
+        }
+    }
+    match module_result {
+        .Some(x) => return .Some(x),
+        .None => (),
+    }
+    match fast_alias_target(cur_jf, first) {
+        .Some(t) => {
+            match fast_resolve_module_path(root, base_path, t, depth + 1u64) {
+                .Some(np) => return fast_resolve_recipe_from_path(root, root, np, 0u64, rest, depth + 1u64),
+                .None => (),
+            }
+        },
+        .None => (),
+    }
+    .None
+}
+
+pub fn fast_resolve_recipe_from_path(root: Justfile, layer: Justfile, path: Vec<str>, off: u64, comps: Vec<str>, depth: u64) -> Option<(Vec<str>, Recipe)> {
+    if depth > 8u64 { return .None }
+    if off >= path.len() { return fast_resolve_recipe_at(layer, root, path, comps, depth) }
+    let comp = path[off]
+    for m in layer.modules {
+        if m.name == comp {
+            match m.loaded {
+                .Some(child) => return fast_resolve_recipe_from_path(root, child, path, off + 1u64, comps, depth),
+                .None => return .None,
+            }
+        }
+    }
+    .None
+}
+
+pub fn fast_resolve_recipe_target(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<(Vec<str>, Recipe)> {
+    fast_resolve_recipe_from_path(root, root, base_path, 0u64, comps, depth)
+}
+
+pub struct CycleCtx {
+    done: std.Set<str>,
+    order: Vec<str>,
+    stack: Vec<str>,
+}
+
+pub fn recipe_cycle_dfs_inner(root: Justfile, base_path: Vec<str>, r: Recipe, mut ctx: CycleCtx) -> () needs { std.sys.Fs } fails { JustError } {
+    let key = module_recipe_key(base_path, r.name)
+    if ctx.done.contains_str(key) { return () }
+    ctx.stack.push(key.clone())
+    for d in r.deps {
+        let lastc = d.target[d.target.len() - 1u64]
+        let depname = join_path_components(d.target, "::".clone())
+        match fast_resolve_recipe_target(root, base_path, d.target, 0u64) {
+            .None => {
+                let absent = if base_path.len() == 0u64 {
+                    check_absent_path(root, d.target) is .Some(_)
+                } else {
+                    match sub_jf(root, base_path) {
+                        .Some(cur_jf) => check_absent_path(cur_jf, d.target) is .Some(_),
+                        .None => check_absent_path(root, d.target) is .Some(_),
+                    }
+                }
+                if absent { continue }
+                let lt = line_text_for(r.source_path, d.line, root)
+                let msg = "recipe `${r.name}` has unknown dependency `$depname`"
+                fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
+            },
+            .Some(pair) => {
+                let dep_mp = pair.0
+                let dep_rec = pair.1
+                let depkey = module_recipe_key(dep_mp, dep_rec.name)
+                let idx_opt: Option<u64> = .None
+                for i in 0..ctx.stack.len() {
+                    if ctx.stack[i] == depkey { idx_opt = .Some(i) }
+                }
+                match idx_opt {
+                    .Some(idx) => {
+                        let cyc: Vec<str> = Vec.new()
+                        for i in idx..ctx.stack.len() {
+                            cyc.push(base_recipe_name(ctx.stack[i]))
+                        }
+                        cyc.push(dep_rec.name.clone())
+                        let lt = line_text_for(r.source_path, d.line, root)
+                        if cyc.len() == 2u64 {
+                            let msg = "recipe `${r.name}` depends on itself"
+                            fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
+                        }
+                        let joined = join_path_components(cyc, " -> ".clone())
+                        let msg = "recipe `${r.name}` has circular dependency `$joined`"
+                        fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
+                    },
+                    .None => recipe_cycle_dfs_inner(root, dep_mp, dep_rec, mut ctx)?,
+                }
+            },
+        }
+    }
+    let _ = ctx.stack.pop() ?? ""
+    if ctx.done.insert(key.clone()) { ctx.order.push(key) }
+    ()
+}
+
+pub fn recipe_cycle_dfs(root: Justfile, base_path: Vec<str>, r: Recipe, stack: Vec<str>, mut done: Vec<str>) -> () needs { std.sys.Fs } fails { JustError } {
+    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new() }
+    for k in done { ctx.done.insert(k.clone()) }
+    for k in stack { ctx.stack.push(k.clone()) }
+    recipe_cycle_dfs_inner(root, base_path, r, mut ctx)?
+    for k in move ctx.order { done.push(k) }
     ()
 }
 
@@ -638,9 +810,9 @@ pub fn base_recipe_name(key: str) -> str {
 }
 
 pub fn validate_recipe_cycles(jf: Justfile) -> () needs { std.sys.Fs } fails { JustError } {
-    let done: Vec<str> = Vec.new()
-    for r in jf.recipes.clone() {
-        recipe_cycle_dfs(jf.clone(), Vec.new(), r, Vec.new(), mut done)?
+    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new() }
+    for r in jf.recipes {
+        recipe_cycle_dfs_inner(jf, Vec.new(), r, mut ctx)?
     }
     ()
 }
@@ -660,31 +832,31 @@ pub fn dedupe_allowed_recipes(mut jf: Justfile) -> () {
 
 pub fn body_line_text(line: BodyLine) -> str {
     let out = ""
-    for f in line.fragments.clone() {
+    for f in line.fragments {
         match f { .Text { text } => out.push(text), .Interp { .. } => () }
     }
     out
 }
 
 pub fn validate_extra_leading_whitespace(jf: Justfile, r: Recipe, settings: Settings) -> () needs { std.sys.Fs } fails { JustError } {
-    let is_script = r.shebang || settings.default_script || has_attr(r.attributes.clone(), "script")
+    let is_script = r.shebang || settings.default_script || has_attr(r.attributes, "script")
     if is_script { return () }
     let prev_cont = false
-    for line in r.body.clone() {
+    for line in r.body {
         let is_comment = !prev_cont && settings.ignore_comments && line.fragments.len() > 0u64 && match line.fragments[0] {
-            .Text { text } => startswith(text.clone(), "#"),
+            .Text { text } => startswith(text, "#"),
             .Interp { .. } => false,
         }
         if !prev_cont && line.fragments.len() > 0u64 {
             match line.fragments[0] {
                 .Text { text } => {
                     if text.len() > 0u64 && (text.byte(0u64) == 32u8 || text.byte(0u64) == 9u8) {
-                        let lt = line_text_for(r.source_path.clone(), line.number, jf.clone())
-                        let raw_ws = leading_ws_len(lt.clone())
-                        let extra_ws = leading_ws_len(text.clone())
+                        let lt = line_text_for(r.source_path, line.number, jf)
+                        let raw_ws = leading_ws_len(lt)
+                        let extra_ws = leading_ws_len(text)
                         let base = if raw_ws >= extra_ws { raw_ws - extra_ws } else { 0u64 }
                         let len = if lt.len() > base { lt.len() - base } else { 1u64 }
-                        fail err_compile("recipe line has extra leading whitespace", r.source_path.clone(), line.number + 1u64, base + 1u64, len, lt)
+                        fail err_compile("recipe line has extra leading whitespace", r.source_path, line.number + 1u64, base + 1u64, len, lt)
                     }
                 },
                 .Interp { .. } => (),
@@ -693,7 +865,7 @@ pub fn validate_extra_leading_whitespace(jf: Justfile, r: Recipe, settings: Sett
         prev_cont = false
         if !is_comment && line.fragments.len() > 0u64 {
             match line.fragments[line.fragments.len() - 1u64] {
-                .Text { text } => if endswith(text.clone(), "\\") { prev_cont = true },
+                .Text { text } => if endswith(text, "\\") { prev_cont = true },
                 .Interp { .. } => (),
             }
         }
@@ -713,19 +885,19 @@ pub fn leading_ws_len(s: str) -> u64 {
 pub fn validate_guard_sigils(jf: Justfile, r: Recipe, settings: Settings) -> () needs { std.sys.Fs } fails { JustError } {
     if !settings.guards { return () }
     let prev_cont = false
-    for line in r.body.clone() {
+    for line in r.body {
         if line.fragments.len() == 0u64 { continue }
         let text = match line.fragments[0] {
-            .Text { text } => text.clone(),
+            .Text { text } => text,
             .Interp { .. } => continue,
         }
-        let is_comment = startswith(text.clone(), "#")
+        let is_comment = startswith(text, "#")
         if settings.ignore_comments && is_comment {
             prev_cont = false
             continue
         }
         if prev_cont {
-            prev_cont = endswith(body_line_text(line.clone()), "\\")
+            prev_cont = endswith(body_line_text(line), "\\")
             continue
         }
         let dash = false
@@ -738,13 +910,13 @@ pub fn validate_guard_sigils(jf: Justfile, r: Recipe, settings: Settings) -> () 
             else { break }
         }
         if dash && quest {
-            let lt = line_text_for(r.source_path.clone(), line.number, jf.clone())
+            let lt = line_text_for(r.source_path, line.number, jf)
             let idx = 0u64
             while idx < lt.len() && (lt.byte(idx) == 32u8 || lt.byte(idx) == 9u8) { idx += 1u64 }
             let len = if lt.len() > idx { lt.len() - idx } else { 1u64 }
-            fail err_compile("the guard `?` and infallible `-` sigils may not be used together", r.source_path.clone(), line.number + 1u64, idx + 1u64, len, lt)
+            fail err_compile("the guard `?` and infallible `-` sigils may not be used together", r.source_path, line.number + 1u64, idx + 1u64, len, lt)
         }
-        prev_cont = endswith(body_line_text(line.clone()), "\\")
+        prev_cont = endswith(body_line_text(line), "\\")
     }
     ()
 }
@@ -758,17 +930,17 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
     if jf.functions.len() > 0u64 && !unstable_ok {
         fail err_runtime("user-defined functions are currently unstable$tail")
     }
-    for f in jf.features.clone() {
+    for f in jf.features {
         if f.kind == "unstable_glob" && !unstable_ok { fail err_runtime("glob imports are currently unstable$tail") }
         if f.kind == "unstable_inline" && !unstable_ok { fail err_runtime("inline modules are currently unstable$tail") }
         if f.kind == "unstable_cache" && !unstable_ok { fail err_runtime("cached recipes are currently unstable$tail") }
     }
     if !jf.settings.lists {
-        for f in jf.features.clone() {
-            if startswith(f.kind.clone(), "unstable_") { continue }
-            if feature_shadowed(jf.clone(), f.kind.clone()) { continue }
-            let lt = line_text_for(f.path.clone(), f.line, jf.clone())
-            fail err_compile(feature_message(f.kind.clone()), f.path.clone(), f.line + 1u64, f.col + 1u64, f.length, lt)
+        for f in jf.features {
+            if startswith(f.kind, "unstable_") { continue }
+            if feature_shadowed(jf, f.kind) { continue }
+            let lt = line_text_for(f.path, f.line, jf)
+            fail err_compile(feature_message(f.kind), f.path, f.line + 1u64, f.col + 1u64, f.length, lt)
         }
     }
     // Duplicate recipes.
@@ -789,151 +961,160 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
             for j in 0..i {
                 if jf.assignments[i].name == jf.assignments[j].name {
                     let b = jf.assignments[i]
-                    let lt = source_line(jf.text.clone(), b.line + 1u64)
-                    fail err_compile("variable `${b.name}` has multiple definitions", jf.path.clone(), b.line + 1u64, b.col + 1u64, b.name.len(), lt)
+                    let lt = source_line(jf.text, b.line + 1u64)
+                    fail err_compile("variable `${b.name}` has multiple definitions", jf.path, b.line + 1u64, b.col + 1u64, b.name.len(), lt)
                 }
             }
         }
     }
     // Unexport duplicates and export conflicts.
     for i in 0..jf.unexport_items.len() {
-        let u = jf.unexport_items[i].clone()
+        let u = jf.unexport_items[i]
         for j in 0..i {
             if jf.unexport_items[j].name == u.name {
-                let lt = line_text_for(u.source_path.clone(), u.line, jf.clone())
-                fail err_compile("variable `${u.name}` is unexported multiple times", u.source_path.clone(), u.line + 1u64, u.col + 1u64, u.name.len(), lt)
+                let lt = line_text_for(u.source_path, u.line, jf)
+                fail err_compile("variable `${u.name}` is unexported multiple times", u.source_path, u.line + 1u64, u.col + 1u64, u.name.len(), lt)
             }
         }
     }
-    for a in jf.assignments.clone() {
+    for a in jf.assignments {
         if a.export {
-            for u in jf.unexport_items.clone() {
+            for u in jf.unexport_items {
                 if u.name == a.name {
-                    let lt = line_text_for(a.source_path.clone(), a.line, jf.clone())
-                    fail err_compile("variable ${a.name} is both exported and unexported", a.source_path.clone(), a.line + 1u64, a.col + 1u64, a.name.len(), lt)
+                    let lt = line_text_for(a.source_path, a.line, jf)
+                    fail err_compile("variable ${a.name} is both exported and unexported", a.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
                 }
             }
         }
     }
     // Default attribute duplicates.
     let default_seen = false
-    for r in jf.recipes.clone() {
-        if has_attr(r.attributes.clone(), "default") {
+    for r in jf.recipes {
+        if has_attr(r.attributes, "default") {
             if default_seen {
-                fail recipe_compile_error(jf, r.clone(), "recipe `${r.name}` has duplicate `[default]` attribute, which may only appear once per module")
+                fail recipe_compile_error(jf, r, "recipe `${r.name}` has duplicate `[default]` attribute, which may only appear once per module")
             }
             default_seen = true
         }
     }
-    for r in jf.recipes.clone() {
-        validate_recipe_attributes(jf.clone(), r.clone())?
-        validate_guard_sigils(jf.clone(), r.clone(), jf.settings.clone())?
-        validate_extra_leading_whitespace(jf.clone(), r.clone(), jf.settings.clone())?
+    for r in jf.recipes {
+        validate_recipe_attributes(jf, r)?
+        validate_guard_sigils(jf, r, jf.settings)?
+        validate_extra_leading_whitespace(jf, r, jf.settings)?
     }
-    validate_recipe_cycles(jf.clone())?
+    validate_recipe_cycles(jf)?
     // Function redefinitions.
     for i in 0..jf.functions.len() {
-        let a = jf.functions[i].clone()
+        let a = jf.functions[i]
         for j in 0..i {
-            let b = jf.functions[j].clone()
+            let b = jf.functions[j]
             if a.name == b.name {
-                let first = if a.line < b.line || (a.line == b.line && a.col < b.col) { a.clone() } else { b.clone() }
-                let second = if a.line < b.line || (a.line == b.line && a.col < b.col) { b.clone() } else { a.clone() }
-                let lt = line_text_for(second.source_path.clone(), second.line, jf.clone())
-                let msg = "function `${a.name}` first defined on line ${first.line + 1u64} is redefined on line ${second.line + 1u64}"
-                fail err_compile(msg, second.source_path.clone(), second.line + 1u64, second.col + 1u64, second.name.len(), lt)
+                let a_first = a.line < b.line || (a.line == b.line && a.col < b.col)
+                let first_line = if a_first { a.line } else { b.line }
+                let second_line = if a_first { b.line } else { a.line }
+                let second_col = if a_first { b.col } else { a.col }
+                let second_path = if a_first { b.source_path } else { a.source_path }
+                let lt = line_text_for(second_path, second_line, jf)
+                let msg = "function `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
+                fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
             }
         }
     }
     // Module attributes and conflicts.
-    for m in jf.modules.clone() {
+    for m in jf.modules {
         if m.optional && m.loaded is .None { continue }
-        let ml = line_text_for(m.source_path.clone(), m.line, jf.clone())
-        for a in m.attributes.clone() {
-            let valid_attr = a.name == "doc" || a.name == "group" || a.name == "private" || is_platform_enabler(a.name.clone())
+        let ml = line_text_for(m.source_path, m.line, jf)
+        for a in m.attributes {
+            let valid_attr = a.name == "doc" || a.name == "group" || a.name == "private" || is_platform_enabler(a.name)
             if !valid_attr {
                 let msg = "module `${m.name}` has invalid attribute `${a.name}`"
-                fail err_compile(msg, m.source_path.clone(), m.line + 1u64, m.col + 1u64, if m.name.len() == 0u64 { 1u64 } else { m.name.len() }, ml.clone())
+                fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, if m.name.len() == 0u64 { 1u64 } else { m.name.len() }, ml.clone())
             }
         }
     }
     for i in 0..jf.modules.len() {
-        let a = jf.modules[i].clone()
+        let a = jf.modules[i]
         if a.optional && a.loaded is .None { continue }
         for j in 0..i {
-            let b = jf.modules[j].clone()
+            let b = jf.modules[j]
             if b.optional && b.loaded is .None { continue }
             if a.name == b.name {
-                let first = if a.order < b.order { a.clone() } else { b.clone() }
-                let second = if a.order < b.order { b.clone() } else { a.clone() }
-                let lt = line_text_for(second.source_path.clone(), second.line, jf.clone())
-                let msg = "module `${a.name}` first defined on line ${first.line + 1u64} is redefined on line ${second.line + 1u64}"
-                fail err_compile(msg, second.source_path.clone(), second.line + 1u64, second.col + 1u64, second.name.len(), lt)
+                let a_first = a.order < b.order
+                let first_line = if a_first { a.line } else { b.line }
+                let second_line = if a_first { b.line } else { a.line }
+                let second_col = if a_first { b.col } else { a.col }
+                let second_path = if a_first { b.source_path } else { a.source_path }
+                let lt = line_text_for(second_path, second_line, jf)
+                let msg = "module `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
+                fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
             }
         }
     }
-    for m in jf.modules.clone() {
+    for m in jf.modules {
         if m.optional && m.loaded is .None { continue }
-        for r in jf.recipes.clone() {
+        for r in jf.recipes {
             if m.name != r.name { continue }
             if m.order < r.order {
-                let lt = line_text_for(r.source_path.clone(), r.line, jf.clone())
+                let lt = line_text_for(r.source_path, r.line, jf)
                 let msg = "module `${m.name}` defined on line ${m.line + 1u64} is redefined as a recipe on line ${r.line + 1u64}"
-                fail err_compile(msg, r.source_path.clone(), r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+                fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
             } else {
-                let lt = line_text_for(m.source_path.clone(), m.line, jf.clone())
+                let lt = line_text_for(m.source_path, m.line, jf)
                 let msg = "recipe `${r.name}` defined on line ${r.line + 1u64} is redefined as a module on line ${m.line + 1u64}"
-                fail err_compile(msg, m.source_path.clone(), m.line + 1u64, m.col + 1u64, m.name.len(), lt)
+                fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, m.name.len(), lt)
             }
         }
-        for al in jf.aliases.clone() {
+        for al in jf.aliases {
             if m.name != al.name { continue }
             if m.order < al.order {
-                let lt = line_text_for(al.source_path.clone(), al.line, jf.clone())
+                let lt = line_text_for(al.source_path, al.line, jf)
                 let msg = "module `${m.name}` defined on line ${m.line + 1u64} is redefined as an alias on line ${al.line + 1u64}"
-                fail err_compile(msg, al.source_path.clone(), al.line + 1u64, al.col + 1u64, al.name.len(), lt)
+                fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
             } else {
-                let lt = line_text_for(m.source_path.clone(), m.line, jf.clone())
+                let lt = line_text_for(m.source_path, m.line, jf)
                 let msg = "alias `${al.name}` defined on line ${al.line + 1u64} is redefined as a module on line ${m.line + 1u64}"
-                fail err_compile(msg, m.source_path.clone(), m.line + 1u64, m.col + 1u64, m.name.len(), lt)
+                fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, m.name.len(), lt)
             }
         }
     }
     // Alias conflicts and targets.
     for i in 0..jf.aliases.len() {
-        let a = jf.aliases[i].clone()
+        let a = jf.aliases[i]
         for j in 0..i {
-            let b = jf.aliases[j].clone()
+            let b = jf.aliases[j]
             if a.name == b.name {
-                let first = if a.order < b.order { a.clone() } else { b.clone() }
-                let second = if a.order < b.order { b.clone() } else { a.clone() }
-                let lt = line_text_for(second.source_path.clone(), second.line, jf.clone())
-                let msg = "alias `${a.name}` first defined on line ${first.line + 1u64} is redefined on line ${second.line + 1u64}"
-                fail err_compile(msg, second.source_path.clone(), second.line + 1u64, second.col + 1u64, second.name.len(), lt)
+                let a_first = a.order < b.order
+                let first_line = if a_first { a.line } else { b.line }
+                let second_line = if a_first { b.line } else { a.line }
+                let second_col = if a_first { b.col } else { a.col }
+                let second_path = if a_first { b.source_path } else { a.source_path }
+                let lt = line_text_for(second_path, second_line, jf)
+                let msg = "alias `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
+                fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
             }
         }
     }
-    for al in jf.aliases.clone() {
-        for r in jf.recipes.clone() {
+    for al in jf.aliases {
+        for r in jf.recipes {
             if al.name != r.name { continue }
             if al.order < r.order {
-                let lt = line_text_for(r.source_path.clone(), r.line, jf.clone())
+                let lt = line_text_for(r.source_path, r.line, jf)
                 let msg = "alias `${al.name}` defined on line ${al.line + 1u64} is redefined as a recipe on line ${r.line + 1u64}"
-                fail err_compile(msg, r.source_path.clone(), r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+                fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
             } else {
-                let lt = line_text_for(al.source_path.clone(), al.line, jf.clone())
+                let lt = line_text_for(al.source_path, al.line, jf)
                 let msg = "recipe `${r.name}` defined on line ${r.line + 1u64} is redefined as an alias on line ${al.line + 1u64}"
-                fail err_compile(msg, al.source_path.clone(), al.line + 1u64, al.col + 1u64, al.name.len(), lt)
+                fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
             }
         }
-        let target_known = resolve_recipe_target(jf.clone(), Vec.new(), al.target.clone(), 0u64) is .Some(_)
-            || resolve_module_path(jf.clone(), Vec.new(), al.target.clone(), 0u64) is .Some(_)
-            || check_absent_path(jf.clone(), al.target.clone()) is .Some(_)
+        let target_known = resolve_recipe_target(jf, Vec.new(), al.target, 0u64) is .Some(_)
+            || resolve_module_path(jf, Vec.new(), al.target, 0u64) is .Some(_)
+            || check_absent_path(jf, al.target) is .Some(_)
         if !target_known {
-            let lt = line_text_for(al.source_path.clone(), al.line, jf.clone())
-            let tgt = join_path_components(al.target.clone(), "::".clone())
+            let lt = line_text_for(al.source_path, al.line, jf)
+            let tgt = join_path_components(al.target, "::".clone())
             let msg = "alias `${al.name}` has an unknown target `$tgt`"
-            fail err_compile(msg, al.source_path.clone(), al.line + 1u64, al.col + 1u64, al.name.len(), lt)
+            fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
         }
     }
     ()
@@ -941,76 +1122,104 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
 
 pub fn recipe_compile_error(jf: Justfile, r: Recipe, msg: str) -> JustError needs { std.sys.Fs } {
     let lt = if r.source_path == jf.path {
-        source_line(jf.text.clone(), r.line + 1u64)
+        source_line(jf.text, r.line + 1u64)
     } else {
-        let t = try { fs_read_text(r.source_path.clone())? } catch { e => "".clone() }
+        let t = try { fs_read_text(r.source_path)? } catch { e => "".clone() }
         source_line(t, r.line + 1u64)
     }
-    err_compile(msg, r.source_path.clone(), r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+    err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
 }
 
-pub fn expr_refs(move e: Expr, jf: Justfile, mut out: Vec<str>) {
+pub fn expr_refs(e: Expr, jf: Justfile, mut out: Vec<str>) {
     match e {
-        .Var { name, .. } => out.push(name),
+        .Var { name, .. } => out.push(name.clone()),
         .ExpandString { .. } | .Str { .. } | .Backtick { .. } => (),
         .Call { name, args, .. } => {
-            for a in move args { expr_refs(move a, jf.clone(), mut out) }
-            for f in jf.functions.clone() {
+            for a in args { expr_refs(a, jf, mut out) }
+            for f in jf.functions {
                 if f.name == name {
                     let frefs: Vec<str> = Vec.new()
-                    expr_refs(f.body.clone(), jf.clone(), mut frefs)
-                    for r in frefs {
-                        if !name_in_list(f.params.clone(), r.clone()) { out.push(r.clone()) }
+                    expr_refs(f.body, jf, mut frefs)
+                    for r in move frefs {
+                        if !name_in_list(f.params, r) { out.push(r) }
                     }
                 }
             }
         },
-        .Concat { lhs, rhs, .. } => { expr_refs(move lhs, jf.clone(), mut out); expr_refs(move rhs, jf, mut out) },
+        .Concat { lhs, rhs, .. } => { expr_refs(lhs, jf, mut out); expr_refs(rhs, jf, mut out) },
         .Join { lhs, rhs, .. } => {
-            match lhs { .Some(l) => expr_refs(move l, jf.clone(), mut out), .None => () }
-            expr_refs(move rhs, jf, mut out)
+            match lhs { .Some(l) => expr_refs(l, jf, mut out), .None => () }
+            expr_refs(rhs, jf, mut out)
         },
-        .ListConcat { lhs, rhs } => { expr_refs(move lhs, jf.clone(), mut out); expr_refs(move rhs, jf, mut out) },
-        .And { lhs, rhs } => { expr_refs(move lhs, jf.clone(), mut out); expr_refs(move rhs, jf, mut out) },
-        .Or { lhs, rhs } => { expr_refs(move lhs, jf.clone(), mut out); expr_refs(move rhs, jf, mut out) },
-        .Not { operand } => expr_refs(move operand, jf, mut out),
-        .Comparison { lhs, rhs, .. } => { expr_refs(move lhs, jf.clone(), mut out); expr_refs(move rhs, jf, mut out) },
+        .ListConcat { lhs, rhs } => { expr_refs(lhs, jf, mut out); expr_refs(rhs, jf, mut out) },
+        .And { lhs, rhs } => { expr_refs(lhs, jf, mut out); expr_refs(rhs, jf, mut out) },
+        .Or { lhs, rhs } => { expr_refs(lhs, jf, mut out); expr_refs(rhs, jf, mut out) },
+        .Not { operand } => expr_refs(operand, jf, mut out),
+        .Comparison { lhs, rhs, .. } => { expr_refs(lhs, jf, mut out); expr_refs(rhs, jf, mut out) },
         .Conditional { condition, then_expr, else_expr } => {
-            expr_refs(move condition, jf.clone(), mut out)
-            expr_refs(move then_expr, jf.clone(), mut out)
-            match else_expr { .Some(x) => expr_refs(move x, jf, mut out), .None => () }
+            expr_refs(condition, jf, mut out)
+            expr_refs(then_expr, jf, mut out)
+            match else_expr { .Some(x) => expr_refs(x, jf, mut out), .None => () }
         },
-        .Group { inner } => expr_refs(move inner, jf, mut out),
-        .List { elements } => { for x in move elements { expr_refs(move x, jf.clone(), mut out) } },
+        .Group { inner } => expr_refs(inner, jf, mut out),
+        .List { elements } => { for x in elements { expr_refs(x, jf, mut out) } },
         .Assert { condition, message, .. } => {
-            expr_refs(move condition, jf.clone(), mut out)
-            match message { .Some(m) => expr_refs(move m, jf, mut out), .None => () }
+            expr_refs(condition, jf, mut out)
+            match message { .Some(m) => expr_refs(m, jf, mut out), .None => () }
         },
         .FormatString { parts, .. } => {
-            for p in move parts {
-                match p.expr { .Some(x) => expr_refs(move x, jf.clone(), mut out), .None => () }
+            for p in parts {
+                match p.expr { .Some(x) => expr_refs(x, jf, mut out), .None => () }
             }
         },
     }
 }
 
+pub fn build_assignment_index(jf: Justfile) -> std.Map<str, u64> {
+    let index: std.Map<str, u64> = std.Map.new<str, u64>()
+    for i in 0..jf.assignments.len() {
+        let a = jf.assignments[i]
+        match index.lookup_str(a.name) {
+            .None => index.insert_str_view(a.name, i),
+            .Some(best_i) => {
+                if a.file_depth <= jf.assignments[best_i].file_depth {
+                    index.insert_str_view(a.name, i)
+                }
+            },
+        }
+    }
+    index
+}
+
+pub fn assignment_exists(jf: Justfile, name: str) -> bool {
+    for a in jf.assignments {
+        if a.name == name { return true }
+    }
+    false
+}
+
 pub struct VisitCtx {
-    state: Vec<(str, u64)>,
+    assignments: std.Map<str, u64>,
+    state: std.Map<str, u64>,
     order: Vec<str>,
     chain: Vec<str>,
 }
 
 pub fn find_assignment(jf: Justfile, name: str) -> Option<Assignment> {
-    let best: Option<Assignment> = .None
-    for a in jf.assignments {
-        if a.name == name {
-            match best.clone() {
-                .None => best = .Some(a.clone()),
-                .Some(b) => if a.file_depth <= b.file_depth { best = .Some(a.clone()) },
+    let found = false
+    let best_idx = 0u64
+    for i in 0..jf.assignments.len() {
+        if jf.assignments[i].name == name {
+            if !found {
+                found = true
+                best_idx = i
+            } else if jf.assignments[i].file_depth <= jf.assignments[best_idx].file_depth {
+                best_idx = i
             }
         }
     }
-    best
+    if found { return .Some(jf.assignments[best_idx].clone()) }
+    .None
 }
 
 pub fn visit_assignment(
@@ -1018,10 +1227,7 @@ pub fn visit_assignment(
     jf: Justfile,
     mut ctx: VisitCtx,
 ) -> () needs { std.sys.Fs } fails { JustError } {
-    let st = 0u64
-    for pair in ctx.state.clone() {
-        if pair.0 == name { st = pair.1 }
-    }
+    let st = ctx.state.lookup_str(name) ?? 0u64
     if st == 2u64 { return }
     if st == 1u64 {
         let start = 0u64
@@ -1031,35 +1237,30 @@ pub fn visit_assignment(
         let cyc: Vec<str> = Vec.new()
         for i in start..ctx.chain.len() { cyc.push(ctx.chain[i].clone()) }
         cyc.push(name.clone())
-        let cur_a = match find_assignment(jf.clone(), name.clone()) { .Some(x) => x, .None => fail err_runtime("variable `$name` is defined in terms of itself") }
-        let lt = line_text_for(cur_a.source_path.clone(), cur_a.line, jf.clone())
+        let ai = match ctx.assignments.lookup_str(name) { .Some(x) => x, .None => fail err_runtime("variable `$name` is defined in terms of itself") }
+        let cur_a = jf.assignments[ai]
+        let lt = line_text_for(cur_a.source_path, cur_a.line, jf)
         if cyc.len() == 2u64 {
-            fail err_compile("variable `$name` is defined in terms of itself", cur_a.source_path.clone(), cur_a.line + 1u64, cur_a.col + 1u64, cur_a.name.len(), lt)
+            fail err_compile("variable `$name` is defined in terms of itself", cur_a.source_path, cur_a.line + 1u64, cur_a.col + 1u64, cur_a.name.len(), lt)
         }
         let joined = join_path_components(cyc, " -> ".clone())
-        fail err_compile("variable `$name` depends on its own value: `${joined}`", cur_a.source_path.clone(), cur_a.line + 1u64, cur_a.col + 1u64, cur_a.name.len(), lt)
+        fail err_compile("variable `$name` depends on its own value: `${joined}`", cur_a.source_path, cur_a.line + 1u64, cur_a.col + 1u64, cur_a.name.len(), lt)
     }
-    match find_assignment(jf.clone(), name.clone()) {
+    match ctx.assignments.lookup_str(name) {
         .None => return,
-        .Some(a) => {
-            let found = false
-            for pair in ctx.state.clone() {
-                if pair.0 == name { found = true }
-            }
-            if found {
-                for i in 0..ctx.state.len() { if ctx.state[i].0 == name { ctx.state[i].1 = 1u64 } }
-            } else { ctx.state.push((name.clone(), 1u64)) }
+        .Some(ai) => {
+            let a = jf.assignments[ai]
+            ctx.state.insert_str_view(name, 1u64)
             ctx.chain.push(name.clone())
             let refs: Vec<str> = Vec.new()
-            expr_refs(a.value.clone(), jf.clone(), mut refs)
+            expr_refs(a.value, jf, mut refs)
             for r in refs {
-                match find_assignment(jf.clone(), r.clone()) {
-                    .Some(_) => visit_assignment(r, jf.clone(), mut ctx)?,
-                    .None => (),
+                if ctx.assignments.contains_str(r) {
+                    visit_assignment(r, jf, mut ctx)?
                 }
             }
             let _ = ctx.chain.pop() ?? ""
-            for i in 0..ctx.state.len() { if ctx.state[i].0 == name { ctx.state[i].1 = 2u64 } }
+            ctx.state.insert_str_view(name, 2u64)
             ctx.order.push(name.clone())
         },
     }
@@ -1070,7 +1271,7 @@ pub fn override_for(cfg: Config, module_path: Vec<str>, name: str) -> Option<str
     let full = if module_path.len() == 0u64 {
         name.clone()
     } else {
-        let p = join_path_components(module_path.clone(), "::")
+        let p = join_path_components(module_path, "::")
         "${p}::$name"
     }
     for pair in cfg.overrides {
@@ -1080,15 +1281,15 @@ pub fn override_for(cfg: Config, module_path: Vec<str>, name: str) -> Option<str
 }
 
 pub fn add_assignment_needed(name: str, jf: Justfile, cfg: Config, mut needed: Vec<str>) -> () {
-    if name_in_list(needed.clone(), name.clone()) { return () }
-    let a = match find_assignment(jf.clone(), name.clone()) { .Some(x) => x, .None => return () }
+    if name_in_list(needed, name) { return () }
+    let a = match find_assignment(jf, name) { .Some(x) => x, .None => return () }
     needed.push(name.clone())
-    if override_for(cfg.clone(), jf.module_path.clone(), name.clone()) is .Some(_) { return () }
+    if override_for(cfg, jf.module_path, name) is .Some(_) { return () }
     let refs: Vec<str> = Vec.new()
-    expr_refs(a.value.clone(), jf.clone(), mut refs)
+    expr_refs(a.value, jf, mut refs)
     for r in refs {
-        if find_assignment(jf.clone(), r.clone()) is .Some(_) {
-            add_assignment_needed(r, jf.clone(), cfg.clone(), mut needed)
+        if assignment_exists(jf, r) {
+            add_assignment_needed(r, jf, cfg, mut needed)
         }
     }
     ()
@@ -1096,39 +1297,39 @@ pub fn add_assignment_needed(name: str, jf: Justfile, cfg: Config, mut needed: V
 
 pub fn add_expr_needed(e: Expr, jf: Justfile, cfg: Config, mut needed: Vec<str>) -> () {
     let refs: Vec<str> = Vec.new()
-    expr_refs(e.clone(), jf.clone(), mut refs)
+    expr_refs(e, jf, mut refs)
     for r in refs {
-        if find_assignment(jf.clone(), r.clone()) is .Some(_) {
-            add_assignment_needed(r, jf.clone(), cfg.clone(), mut needed)
+        if assignment_exists(jf, r) {
+            add_assignment_needed(r, jf, cfg, mut needed)
         }
     }
     ()
 }
 
 pub fn collect_recipe_needed(recipe: Recipe, jf: Justfile, cfg: Config, mut needed: Vec<str>, mut visited: Vec<str>) -> () {
-    if name_in_list(visited.clone(), recipe.name.clone()) { return () }
+    if name_in_list(visited, recipe.name) { return () }
     visited.push(recipe.name.clone())
-    for p in recipe.params.clone() {
-        match p.default { .Some(d) => add_expr_needed(d, jf.clone(), cfg.clone(), mut needed), .None => () }
+    for p in recipe.params {
+        match p.default { .Some(d) => add_expr_needed(d, jf, cfg, mut needed), .None => () }
     }
-    for line in recipe.body.clone() {
+    for line in recipe.body {
         for frag in line.fragments {
-            match frag { .Interp { expr } => add_expr_needed(expr, jf.clone(), cfg.clone(), mut needed), .Text { .. } => () }
+            match frag { .Interp { expr } => add_expr_needed(expr, jf, cfg, mut needed), .Text { .. } => () }
         }
     }
-    for d in recipe.deps.clone() {
-        for a in d.args.clone() { add_expr_needed(a.expr, jf.clone(), cfg.clone(), mut needed) }
+    for d in recipe.deps {
+        for a in d.args { add_expr_needed(a.expr, jf, cfg, mut needed) }
         if d.target.len() == 1u64 {
-            match find_recipe_named(jf.clone(), d.target[0].clone()) {
-                .Some(dr) => collect_recipe_needed(dr, jf.clone(), cfg.clone(), mut needed, mut visited),
+            match find_recipe_named(jf, d.target[0]) {
+                .Some(dr) => collect_recipe_needed(dr, jf, cfg, mut needed, mut visited),
                 .None => (),
             }
         }
     }
-    for a in recipe.attributes.clone() {
-        for e in a.positional.clone() { add_expr_needed(e, jf.clone(), cfg.clone(), mut needed) }
-        for kw in a.keywords.clone() {
-            match kw.value { .Some(v) => add_expr_needed(v, jf.clone(), cfg.clone(), mut needed), .None => () }
+    for a in recipe.attributes {
+        for e in a.positional { add_expr_needed(e, jf, cfg, mut needed) }
+        for kw in a.keywords {
+            match kw.value { .Some(v) => add_expr_needed(v, jf, cfg, mut needed), .None => () }
         }
     }
     ()
@@ -1136,31 +1337,30 @@ pub fn collect_recipe_needed(recipe: Recipe, jf: Justfile, cfg: Config, mut need
 
 pub fn compute_needed_assignments(jf: Justfile, cfg: Config) -> Option<Vec<str>> {
     if cfg.subcommand == "evaluate" {
-        let pos = cfg.positional.clone()
         let comps: Vec<str> = Vec.new()
-        if pos.len() > 0u64 {
-            let first = pos[0].clone()
-            if contains_byte(first.clone(), 58u8) {
-                for c in split_module_path(first) { comps.push(c.clone()) }
+        if cfg.positional.len() > 0u64 {
+            let first = cfg.positional[0]
+            if contains_byte(first, 58u8) {
+                for c in move split_module_path(first) { comps.push(c) }
             } else {
-                comps.push(first)
+                comps.push(first.clone())
             }
         }
         if jf.module_path.len() > comps.len() { return .Some(Vec.new()) }
         for i in 0..jf.module_path.len() {
             if i >= comps.len() || comps[i] != jf.module_path[i] { return .None }
         }
-        if pos.len() == 0u64 {
+        if cfg.positional.len() == 0u64 {
             if jf.module_path.len() > 0u64 { return .Some(Vec.new()) }
             return .None
         }
         let rem = comps.len() - jf.module_path.len()
         if rem == 0u64 { return .None }
         if rem == 1u64 {
-            let name = comps[comps.len() - 1u64].clone()
-            if find_assignment(jf.clone(), name.clone()) is .Some(_) {
+            let name = comps[comps.len() - 1u64]
+            if assignment_exists(jf, name) {
                 let needed: Vec<str> = Vec.new()
-                add_assignment_needed(name, jf.clone(), cfg.clone(), mut needed)
+                add_assignment_needed(name, jf, cfg, mut needed)
                 return .Some(needed)
             }
         }
@@ -1168,9 +1368,9 @@ pub fn compute_needed_assignments(jf: Justfile, cfg: Config) -> Option<Vec<str>>
     }
     if cfg.subcommand == "command" {
         let needed: Vec<str> = Vec.new()
-        for a in jf.assignments.clone() {
+        for a in jf.assignments {
             if a.export || jf.settings.export {
-                add_assignment_needed(a.name.clone(), jf.clone(), cfg.clone(), mut needed)
+                add_assignment_needed(a.name, jf, cfg, mut needed)
             }
         }
         return .Some(needed)
@@ -1178,12 +1378,12 @@ pub fn compute_needed_assignments(jf: Justfile, cfg: Config) -> Option<Vec<str>>
     if !jf.settings.lazy { return .None }
     let needed: Vec<str> = Vec.new()
     let visited: Vec<str> = Vec.new()
-    for r in jf.recipes.clone() {
-        collect_recipe_needed(r, jf.clone(), cfg.clone(), mut needed, mut visited)
+    for r in jf.recipes {
+        collect_recipe_needed(r, jf, cfg, mut needed, mut visited)
     }
-    for a in jf.assignments.clone() {
+    for a in jf.assignments {
         if a.eager || a.export || jf.settings.export {
-            add_assignment_needed(a.name.clone(), jf.clone(), cfg.clone(), mut needed)
+            add_assignment_needed(a.name, jf, cfg, mut needed)
         }
     }
     .Some(needed)
@@ -1198,41 +1398,48 @@ pub fn eval_assignments(
     parent: Scope,
 ) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     // Determine topological order.
-    let vctx = VisitCtx { state: Vec.new(), order: Vec.new(), chain: Vec.new() }
+    let vctx = VisitCtx { assignments: build_assignment_index(jf), state: std.Map.new<str, u64>(), order: Vec.new(), chain: Vec.new() }
     // only evaluate assignments that are not overridden? dependencies still; just evaluates all unless lazy
-    for a in jf.assignments.clone() {
-        visit_assignment(a.name.clone(), jf.clone(), mut vctx)?
+    for a in jf.assignments {
+        visit_assignment(a.name, jf, mut vctx)?
     }
     // Deduplicate order preserving first occurrence (visit pushes after deps, may push dup if state not shared).
     let ordered: Vec<str> = Vec.new()
+    let seen: std.Set<str> = std.Set.new<str>()
     for n in vctx.order {
-        let dup = false
-        for x in ordered { if x == n { dup = true } }
-        if !dup { ordered.push(n.clone()) }
+        if !seen.contains_str(n) {
+            seen.insert(n.clone())
+            ordered.push(n.clone())
+        }
     }
     let scope = parent.clone()
     if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" {
         scope.lists = jf.settings.lists
         return scope
     }
-    let workdir = module_workdir(jf.clone())
-    let needed_opt = compute_needed_assignments(jf.clone(), cfg.clone())
+    let workdir = module_workdir(jf)
+    let needed_opt = compute_needed_assignments(jf, cfg)
+    let bind_idx = index_bindings(scope)
+    let ex = make_extra(.None, jf, search, env_vars, dotenv, cfg.overrides, workdir, jf.path)
+    let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false }
     for name in ordered {
-        match needed_opt.clone() {
-            .Some(needed) => if !name_in_list(needed, name.clone()) { continue },
+        match needed_opt {
+            .Some(needed) => if !name_in_list(needed, name) { continue },
             .None => (),
         }
-        let a = match find_assignment(jf.clone(), name.clone()) { .Some(x) => x, .None => continue }
-        let value: Value = match override_for(cfg.clone(), jf.module_path.clone(), a.name.clone()) {
+        let ai = match vctx.assignments.lookup_str(name) { .Some(x) => x, .None => continue }
+        let a = jf.assignments[ai]
+        let value: Value = match override_for(cfg, jf.module_path, a.name) {
             .Some(ov) => Value.one(ov),
             .None => {
-                let ex = make_extra(.None, jf.clone(), search.clone(), env_vars.clone(), dotenv.clone(), cfg.overrides.clone(), workdir.clone(), a.source_path.clone())
-                let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false }
-                eval_expr(a.value.clone(), jf.clone(), scope.clone(), st)?
+                st.ex.source_file = a.source_path.clone()
+                st.ex.source_dir = path_dirname(a.source_path)
+                eval_expr(a.value, jf, scope, st)?
             },
         }
         let export = a.export || jf.settings.export
-        scope_bind(mut scope, a.name.clone(), value, export, a.private)
+        let private = a.private
+        scope_bind_tracked(mut scope, mut bind_idx, a.name.clone(), move value, export, private)
     }
     scope.lists = jf.settings.lists
     scope
@@ -1645,13 +1852,13 @@ pub fn load_dotenv(
 ) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     if cfg.no_dotenv { return parent.clone() }
     let s = jf.settings
-    let workdir = module_workdir(jf.clone())
+    let workdir = module_workdir(jf)
     // Commands.
     let commands: Vec<str> = Vec.new()
     if jf.module_path.len() == 0u64 && cfg.dotenv_command_args.len() > 0u64 {
-        for c in cfg.dotenv_command_args.clone() { commands.push(c.clone()) }
+        for c in cfg.dotenv_command_args { commands.push(c.clone()) }
     } else if s.dotenv_command_list is .Some(cs) {
-        for c in cs.clone() { commands.push(c.clone()) }
+        for c in cs { commands.push(c.clone()) }
     } else if s.dotenv_command_evaluated is .Some(c) {
         commands.push(c.clone())
     }
@@ -1659,11 +1866,11 @@ pub fn load_dotenv(
         if !(cfg.dry_run && s.dry_run != "recipes") {
             let all: Vec<(str, str)> = Vec.new()
             for command in commands {
-                let shell = resolve_shell(jf.clone(), cfg.clone())
-                let ex = make_extra(.None, jf.clone(), search.clone(), env_vars.clone(), parent.clone(), cfg.overrides.clone(), workdir.clone(), jf.path.clone())
+                let shell = resolve_shell(jf, cfg)
+                let ex = make_extra(.None, jf, search, env_vars, parent, cfg.overrides, workdir, jf.path)
                 let scope = empty_scope()
-                let env = build_child_env(jf.clone(), scope, EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false })
-                let res = run_capture_shell(shell, command.clone(), workdir.clone(), env, cfg.quiet)
+                let env = build_child_env(jf, scope, EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false })
+                let res = run_capture_shell(shell, command, workdir, env, cfg.quiet)
                 if res.io_error {
                     fail err_runtime("dotenv command `$command` failed: ${res.spawn_error}")
                 }
@@ -1680,9 +1887,9 @@ pub fn load_dotenv(
                     fail e
                 }
                 let cprefix = "failed to parse output of dotenv command `$command`: "
-                let parsed = parse_dotenv_text(".env".clone(), res.stdout.clone(), s.dotenv_override, env_vars.clone(), cprefix)?
-                for pr in parsed.clone() {
-                    dp_values_set(mut all, pr.0.clone(), pr.1.clone())
+                let parsed = parse_dotenv_text(".env", res.stdout, s.dotenv_override, env_vars, cprefix)?
+                for pr in parsed {
+                    dp_values_set(mut all, pr.0, pr.1)
                 }
             }
             return merge_dotenv(parent, all)
@@ -1694,17 +1901,17 @@ pub fn load_dotenv(
     }
     let filenames: Vec<str> = Vec.new()
     if cfg.dotenv_filename_args.len() > 0u64 {
-        for f in cfg.dotenv_filename_args.clone() { filenames.push(f.clone()) }
+        for f in cfg.dotenv_filename_args { filenames.push(f.clone()) }
     } else if s.dotenv_filename_list is .Some(fs) {
-        for f in fs.clone() { filenames.push(f.clone()) }
+        for f in fs { filenames.push(f.clone()) }
     } else if s.dotenv_filename_evaluated is .Some(f) {
         filenames.push(f.clone())
     }
     let paths: Vec<str> = Vec.new()
     if cfg.dotenv_path_args.len() > 0u64 {
-        for p in cfg.dotenv_path_args.clone() { paths.push(p.clone()) }
+        for p in cfg.dotenv_path_args { paths.push(p.clone()) }
     } else if s.dotenv_path_list is .Some(ps) {
-        for p in ps.clone() { paths.push(p.clone()) }
+        for p in ps { paths.push(p.clone()) }
     } else if s.dotenv_path_evaluated is .Some(p) {
         paths.push(p.clone())
     }
@@ -1714,32 +1921,32 @@ pub fn load_dotenv(
     let values: Vec<(str, str)> = Vec.new()
     let found = false
     for p in paths {
-        let full = path_join(workdir.clone(), p.clone())
-        if fs_exists(full.clone()) && !fs_is_dir(full.clone()) {
-            let text = fs_read_text(full.clone())?
+        let full = path_join(workdir, p)
+        if fs_exists(full) && !fs_is_dir(full) {
+            let text = fs_read_text(full)?
             let fprefix = "failed to parse dotenv file `${full}`: "
-            let parsed = parse_dotenv_text(full.clone(), text, s.dotenv_override, env_vars.clone(), fprefix)?
-            for pr in parsed.clone() { dp_values_set(mut values, pr.0.clone(), pr.1.clone()) }
+            let parsed = parse_dotenv_text(full, text, s.dotenv_override, env_vars, fprefix)?
+            for pr in parsed { dp_values_set(mut values, pr.0, pr.1) }
             found = true
         }
     }
     if !found {
         let fnames: Vec<str> = Vec.new()
-        if filenames.len() == 0u64 { fnames.push(".env".clone()) } else { for f in filenames.clone() { fnames.push(f.clone()) } }
-        let dir = path_normalize(workdir.clone())
+        if filenames.len() == 0u64 { fnames.push(".env".clone()) } else { for f in filenames { fnames.push(f.clone()) } }
+        let dir = path_normalize(workdir)
         loop {
-            for filename in fnames.clone() {
-                let full = path_join(dir.clone(), filename.clone())
-                if fs_exists(full.clone()) && !fs_is_dir(full.clone()) {
-                    let text = fs_read_text(full.clone())?
+            for filename in fnames {
+                let full = path_join(dir, filename)
+                if fs_exists(full) && !fs_is_dir(full) {
+                    let text = fs_read_text(full)?
                     let fprefix = "failed to parse dotenv file `${full}`: "
-                    let parsed = parse_dotenv_text(full.clone(), text, s.dotenv_override, env_vars.clone(), fprefix)?
-                    for pr in parsed.clone() { dp_values_set(mut values, pr.0.clone(), pr.1.clone()) }
+                    let parsed = parse_dotenv_text(full, text, s.dotenv_override, env_vars, fprefix)?
+                    for pr in parsed { dp_values_set(mut values, pr.0, pr.1) }
                     found = true
                 }
             }
             if found { break }
-            let parent_dir = path_dirname(dir.clone())
+            let parent_dir = path_dirname(dir)
             if parent_dir == dir { break }
             dir = parent_dir
         }
@@ -1755,7 +1962,7 @@ pub fn load_dotenv(
 
 pub fn exported_env_pairs(scope: Scope) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = Vec.new()
-    for b in scope.bindings.clone() {
+    for b in scope.bindings {
         if b.export && b.value.elements.len() > 0u64 {
             out.push((b.name.clone(), b.value.join()))
         }
@@ -1771,47 +1978,39 @@ pub fn resolve_docs(
     env_vars: Vec<str>,
 ) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     for ri in 0..jf.recipes.len() {
-        let r = jf.recipes[ri].clone()
-        let new_attrs: Vec<Attr> = Vec.new()
-        for a in r.attributes.clone() {
-            if a.name == "doc" && a.positional.len() > 0u64 {
-                let ex = make_extra(.None, jf.clone(), search.clone(), env_vars.clone(), Vec.new(), cfg.overrides.clone(), jf.directory.clone(), r.source_path.clone())
+        for ai in 0..jf.recipes[ri].attributes.len() {
+            if jf.recipes[ri].attributes[ai].name == "doc" && jf.recipes[ri].attributes[ai].positional.len() > 0u64 {
+                let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.recipes[ri].source_path)
                 let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-                let v = eval_expr(a.positional[0].clone(), jf.clone(), cscope.clone(), st)?
+                let v = eval_expr(jf.recipes[ri].attributes[ai].positional[0], jf, cscope, st)?
                 let joined = v.join()
-                let na = a.clone()
                 let np: Vec<Expr> = Vec.new()
                 let rq = "'"
-                rq.push(joined.clone())
+                rq.push(joined)
                 rq.push("'")
-                np.push(.Str { value: joined.clone(), raw: rq })
-                na.positional = np
-                new_attrs.push(na)
-            } else {
-                new_attrs.push(a.clone())
+                np.push(.Str { value: joined, raw: rq })
+                jf.recipes[ri].attributes[ai].positional = np
             }
         }
-        let nr = r.clone()
-        nr.attributes = new_attrs
-        jf.recipes[ri] = nr
     }
     for mi in 0..jf.modules.len() {
-        let m = jf.modules[mi].clone()
-        let dattr = attr_find(m.attributes.clone(), "doc")
-        match dattr {
-            .Some(a) => {
-                if a.positional.len() == 0u64 {
-                    let nm = m.clone()
-                    nm.doc = Option.None
-                    jf.modules[mi] = nm
+        let doc_idx: Option<u64> = .None
+        for ai in 0..jf.modules[mi].attributes.len() {
+            if jf.modules[mi].attributes[ai].name == "doc" {
+                doc_idx = .Some(ai)
+                break
+            }
+        }
+        match doc_idx {
+            .Some(di) => {
+                if jf.modules[mi].attributes[di].positional.len() == 0u64 {
+                    jf.modules[mi].doc = Option.None
                 } else {
-                    let ex = make_extra(.None, jf.clone(), search.clone(), env_vars.clone(), Vec.new(), cfg.overrides.clone(), jf.directory.clone(), m.source_path.clone())
+                    let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.modules[mi].source_path)
                     let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-                    let v = eval_expr(a.positional[0].clone(), jf.clone(), cscope.clone(), st)?
+                    let v = eval_expr(jf.modules[mi].attributes[di].positional[0], jf, cscope, st)?
                     let joined = v.join()
-                    let nm = m.clone()
-                    if joined.len() == 0u64 { nm.doc = Option.None } else { nm.doc = .Some(joined) }
-                    jf.modules[mi] = nm
+                    if joined.len() == 0u64 { jf.modules[mi].doc = Option.None } else { jf.modules[mi].doc = .Some(joined) }
                 }
             },
             .None => (),
@@ -1828,33 +2027,29 @@ pub fn build_modules(
     parent_scope: Scope,
     parent_dotenv: Vec<(str, str)>,
 ) -> BuiltTree needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let cscope = eval_const_assignments(jf.clone(), cfg.clone(), search.clone())?
-    let cscope = cscope.clone()
-    let jf = eval_settings(move jf, cfg.clone(), search.clone(), env_vars.clone(), cscope.clone())?
+    let cscope = eval_const_assignments(jf, cfg, search)?
+    let jf = eval_settings(move jf, cfg, search, env_vars, cscope)?
     if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
-    validate_jf(jf.clone(), cfg.clone())?
-    let jf = resolve_recipe_args(jf, cfg.clone(), search.clone(), env_vars.clone(), cscope.clone())?
-    let jf = resolve_docs(jf, cscope.clone(), cfg.clone(), search.clone(), env_vars.clone())?
-    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf.clone(), cfg.clone(), search.clone(), env_vars.clone(), parent_dotenv.clone())? }
-    let scope = eval_assignments(jf.clone(), cfg.clone(), search.clone(), env_vars.clone(), dotenv.clone(), parent_scope)?
+    validate_jf(jf, cfg)?
+    let jf = resolve_recipe_args(jf, cfg, search, env_vars, cscope)?
+    let jf = resolve_docs(jf, cscope, cfg, search, env_vars)?
+    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars, parent_dotenv)? }
+    let scope = eval_assignments(jf, cfg, search, env_vars, dotenv, parent_scope)?
     let out: Vec<ModuleData> = Vec.new()
     out.push(ModuleData { path: jf.module_path.clone(), jf: jf.clone(), scope: scope.clone(), dotenv: dotenv.clone() })
-    let child_env = merge_dotenv(dotenv.clone(), exported_env_pairs(scope.clone()))
+    let child_env = merge_dotenv(dotenv, exported_env_pairs(scope))
     for i in 0..jf.modules.len() {
-        let m = jf.modules[i].clone()
-        match m.loaded.clone() {
-            .Some(child) => {
-                let sub = build_modules(move child.clone(), cfg.clone(), search.clone(), env_vars.clone(), empty_scope(), child_env.clone())?
-                let nm = m.clone()
-                nm.loaded = .Some(sub.jf.clone())
-                jf.modules[i] = nm
-                for md in sub.modules.clone() { out.push(md.clone()) }
+        let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
+        match child {
+            .Some(c) => {
+                let sub = build_modules(move c, cfg, search, env_vars, empty_scope(), child_env)?
+                jf.modules[i].loaded = .Some(move sub.jf)
+                for md in move sub.modules { out.push(md) }
             },
             .None => (),
         }
     }
-    let jf = jf
-    BuiltTree { jf: jf.clone(), modules: out }
+    BuiltTree { jf: jf, modules: out }
 }
 
 pub fn normalize_overrides(root: Justfile, overrides: Vec<(str, str)>) -> Vec<(str, str)> {
@@ -1865,7 +2060,7 @@ pub fn normalize_overrides(root: Justfile, overrides: Vec<(str, str)>) -> Vec<(s
         let comps: Vec<str> = Vec.new()
         for i in 0..parts.len() - 1u64 { comps.push(parts[i].clone()) }
         let varname = parts[parts.len() - 1u64].clone()
-        match resolve_module_path(root.clone(), Vec.new(), comps.clone(), 0u64) {
+        match resolve_module_path(root, Vec.new(), comps, 0u64) {
             .Some(np) => {
                 let prefix = join_path_components(np, "::".clone())
                 let full = "${prefix}::$varname"
@@ -1881,9 +2076,9 @@ pub fn validate_overrides(modules: Vec<ModuleData>, cfg: Config) -> () fails { J
     let unknown: Vec<str> = Vec.new()
     for pair in cfg.overrides {
         let found = false
-        for md in modules.clone() {
-            for a in md.jf.assignments.clone() {
-                let mp = join_path_components(md.path.clone(), "::".clone())
+        for md in modules {
+            let mp = join_path_components(md.path, "::".clone())
+            for a in md.jf.assignments {
                 let full = if md.path.len() == 0u64 { a.name.clone() } else { "${mp}::${a.name}" }
                 if full == pair.0 { found = true }
             }
@@ -1900,7 +2095,7 @@ pub fn validate_overrides(modules: Vec<ModuleData>, cfg: Config) -> () fails { J
 
 pub fn find_module(modules: Vec<ModuleData>, path: Vec<str>) -> i64 {
     for i in 0..modules.len() {
-        if path_eq(modules[i].path.clone(), path.clone()) { return i.to_i64() }
+        if path_eq(modules[i].path, path) { return i.to_i64() }
     }
     -1i64
 }
@@ -1918,49 +2113,55 @@ pub fn name_in_list(names: Vec<str>, name: str) -> bool {
 }
 
 pub fn validate_expr_vars(e: Expr, names: Vec<str>, path: str, jf: Justfile) -> () needs { std.sys.Fs } fails { JustError } {
+    let set: std.Set<str> = std.Set.new<str>()
+    for n in names { set.insert(n.clone()) }
+    validate_expr_vars_set(e, set, path, jf)?
+}
+
+pub fn validate_expr_vars_set(e: Expr, names: std.Set<str>, path: str, jf: Justfile) -> () needs { std.sys.Fs } fails { JustError } {
     match e {
         .Str { .. } | .ExpandString { .. } | .Backtick { .. } => (),
         .Var { name, line, col } => {
-            if name_in_list(names.clone(), name.clone()) { return }
-            match constant_value(name.clone()) {
+            if names.contains_str(name) { return }
+            match constant_value(name) {
                 .Some(_) => return,
                 .None => (),
             }
-            let lt = line_text_for(path.clone(), line, jf)
+            let lt = line_text_for(path, line, jf)
             fail err_compile("variable `$name` not defined", path, line + 1u64, col + 1u64, name.len(), lt)
         },
         .Call { name, args, line, col } => {
-            for a in args { validate_expr_vars(a, names.clone(), path.clone(), jf.clone())? }
-            let known = is_builtin_function(name.clone())
-            for f in jf.functions.clone() { if f.name == name { known = true } }
+            for a in args { validate_expr_vars_set(a, names, path, jf)? }
+            let known = is_builtin_function(name)
+            for f in jf.functions { if f.name == name { known = true } }
             if !known {
-                let lt = line_text_for(path.clone(), line, jf.clone())
+                let lt = line_text_for(path, line, jf)
                 fail err_compile("call to undefined function `$name`", path, line + 1u64, col + 1u64, name.len(), lt)
             }
         },
         .Concat { lhs, rhs } | .ListConcat { lhs, rhs } | .And { lhs, rhs } | .Or { lhs, rhs } | .Comparison { lhs, rhs, .. } => {
-            validate_expr_vars(lhs, names.clone(), path.clone(), jf.clone())?
-            validate_expr_vars(rhs, names.clone(), path.clone(), jf.clone())?
+            validate_expr_vars_set(lhs, names, path, jf)?
+            validate_expr_vars_set(rhs, names, path, jf)?
         },
         .Join { lhs, rhs, .. } => {
-            match lhs { .Some(l) => validate_expr_vars(l, names.clone(), path.clone(), jf.clone())?, .None => () }
-            validate_expr_vars(rhs, names.clone(), path.clone(), jf.clone())?
+            match lhs { .Some(l) => validate_expr_vars_set(l, names, path, jf)?, .None => () }
+            validate_expr_vars_set(rhs, names, path, jf)?
         },
-        .Not { operand } => validate_expr_vars(operand, names, path, jf)?,
+        .Not { operand } => validate_expr_vars_set(operand, names, path, jf)?,
         .Conditional { condition, then_expr, else_expr } => {
-            validate_expr_vars(condition, names.clone(), path.clone(), jf.clone())?
-            validate_expr_vars(then_expr, names.clone(), path.clone(), jf.clone())?
-            match else_expr { .Some(x) => validate_expr_vars(x, names, path, jf)?, .None => () }
+            validate_expr_vars_set(condition, names, path, jf)?
+            validate_expr_vars_set(then_expr, names, path, jf)?
+            match else_expr { .Some(x) => validate_expr_vars_set(x, names, path, jf)?, .None => () }
         },
-        .Group { inner } => validate_expr_vars(inner, names, path, jf)?,
-        .List { elements } => { for x in elements { validate_expr_vars(x, names.clone(), path.clone(), jf.clone())? } },
+        .Group { inner } => validate_expr_vars_set(inner, names, path, jf)?,
+        .List { elements } => { for x in elements { validate_expr_vars_set(x, names, path, jf)? } },
         .Assert { condition, message, .. } => {
-            validate_expr_vars(condition, names.clone(), path.clone(), jf.clone())?
-            match message { .Some(m) => validate_expr_vars(m, names, path, jf)?, .None => () }
+            validate_expr_vars_set(condition, names, path, jf)?
+            match message { .Some(m) => validate_expr_vars_set(m, names, path, jf)?, .None => () }
         },
         .FormatString { parts, .. } => {
             for p in parts {
-                match p.expr { .Some(x) => validate_expr_vars(x, names.clone(), path.clone(), jf.clone())?, .None => () }
+                match p.expr { .Some(x) => validate_expr_vars_set(x, names, path, jf)?, .None => () }
             }
         },
     }
@@ -1969,72 +2170,86 @@ pub fn validate_expr_vars(e: Expr, names: Vec<str>, path: str, jf: Justfile) -> 
 
 pub fn validate_vars(jf: Justfile, parent_names: Vec<str>) -> () needs { std.sys.Fs } fails { JustError } {
     let ignore_comments = jf.settings.ignore_comments
-    for it in jf.setting_items.clone() {
+    for it in jf.setting_items {
         if it.name == "ignore-comments" && it.bool_value { ignore_comments = true }
     }
-    let names: Vec<str> = Vec.new()
-    for n in parent_names { names.push(n.clone()) }
-    for a in jf.assignments.clone() { names.push(a.name.clone()) }
-    for a in jf.assignments.clone() {
-        validate_expr_vars(a.value.clone(), names.clone(), a.source_path.clone(), jf.clone())?
+    let names: std.Set<str> = std.Set.new<str>()
+    for n in parent_names { names.insert(n.clone()) }
+    for a in jf.assignments { names.insert(a.name.clone()) }
+    for a in jf.assignments {
+        validate_expr_vars_set(a.value, names, a.source_path, jf)?
     }
-    for it in jf.setting_items.clone() {
-        for e in it.args.clone() {
-            validate_expr_vars(e, names.clone(), it.source_path.clone(), jf.clone())?
+    for it in jf.setting_items {
+        for e in it.args {
+            validate_expr_vars_set(e, names, it.source_path, jf)?
         }
     }
-    for f in jf.functions.clone() {
-        let fnames: Vec<str> = names.clone()
-        for p in f.params.clone() { fnames.push(p.clone()) }
-        validate_expr_vars(f.body.clone(), fnames, jf.path.clone(), jf.clone())?
+    for f in jf.functions {
+        let added: Vec<str> = Vec.new()
+        for p in f.params {
+            if names.insert(p.clone()) { added.push(p.clone()) }
+        }
+        validate_expr_vars_set(f.body, names, jf.path, jf)?
+        for p in added { names.remove(p) }
     }
-    for r in jf.recipes.clone() {
-        let rnames: Vec<str> = names.clone()
-        for p in r.params.clone() { rnames.push(p.name.clone()) }
-        for p in r.params.clone() {
-            match p.default { .Some(d) => validate_expr_vars(d, rnames.clone(), r.source_path.clone(), jf.clone())?, .None => () }
+    for r in jf.recipes {
+        let radded: Vec<str> = Vec.new()
+        for p in r.params {
+            if names.insert(p.name.clone()) { radded.push(p.name.clone()) }
+        }
+        for p in r.params {
+            match p.default { .Some(d) => validate_expr_vars_set(d, names, r.source_path, jf)?, .None => () }
         }
         let prev_cont = false
-        for line in r.body.clone() {
+        for line in r.body {
             let is_comment = ignore_comments && !prev_cont && line.fragments.len() > 0u64 && match line.fragments[0] {
-                .Text { text } => startswith(text.clone(), "#"),
+                .Text { text } => startswith(text, "#"),
                 .Interp { .. } => false,
             }
             if !is_comment {
-                for frag in line.fragments.clone() {
-                    match frag { .Interp { expr } => validate_expr_vars(expr, rnames.clone(), r.source_path.clone(), jf.clone())?, .Text { .. } => () }
+                for frag in line.fragments {
+                    match frag { .Interp { expr } => validate_expr_vars_set(expr, names, r.source_path, jf)?, .Text { .. } => () }
                 }
             }
             prev_cont = false
             if line.fragments.len() > 0u64 {
                 match line.fragments[line.fragments.len() - 1u64] {
-                    .Text { text } => if endswith(text.clone(), "\\") { prev_cont = true },
+                    .Text { text } => if endswith(text, "\\") { prev_cont = true },
                     .Interp { .. } => (),
                 }
             }
         }
-        for d in r.deps.clone() {
+        for d in r.deps {
             for a in d.args {
-                validate_expr_vars(a.expr, rnames.clone(), r.source_path.clone(), jf.clone())?
+                validate_expr_vars_set(a.expr, names, r.source_path, jf)?
             }
         }
-        for a in r.attributes.clone() {
-            let anames = if a.name == "env" { names.clone() } else { rnames.clone() }
-            for e in a.positional.clone() { validate_expr_vars(e, anames.clone(), r.source_path.clone(), jf.clone())? }
-            for kw in a.keywords.clone() {
-                match kw.value { .Some(v) => validate_expr_vars(v, anames.clone(), r.source_path.clone(), jf.clone())?, .None => () }
+        for a in r.attributes {
+            if a.name == "env" {
+                for p in radded { names.remove(p) }
+                for e in a.positional { validate_expr_vars_set(e, names, r.source_path, jf)? }
+                for kw in a.keywords {
+                    match kw.value { .Some(v) => validate_expr_vars_set(v, names, r.source_path, jf)?, .None => () }
+                }
+                for p in radded { names.insert(p.clone()) }
+            } else {
+                for e in a.positional { validate_expr_vars_set(e, names, r.source_path, jf)? }
+                for kw in a.keywords {
+                    match kw.value { .Some(v) => validate_expr_vars_set(v, names, r.source_path, jf)?, .None => () }
+                }
+            }
+        }
+        for p in radded { names.remove(p) }
+    }
+    for m in jf.modules {
+        for a in m.attributes {
+            for e in a.positional { validate_expr_vars_set(e, names, m.source_path, jf)? }
+            for kw in a.keywords {
+                match kw.value { .Some(v) => validate_expr_vars_set(v, names, m.source_path, jf)?, .None => () }
             }
         }
     }
-    for m in jf.modules.clone() {
-        for a in m.attributes.clone() {
-            for e in a.positional.clone() { validate_expr_vars(e, names.clone(), m.source_path.clone(), jf.clone())? }
-            for kw in a.keywords.clone() {
-                match kw.value { .Some(v) => validate_expr_vars(v, names.clone(), m.source_path.clone(), jf.clone())?, .None => () }
-            }
-        }
-    }
-    for m in jf.modules.clone() {
+    for m in jf.modules {
         match m.loaded {
             .Some(child) => validate_vars(child, Vec.new())?,
             .None => (),

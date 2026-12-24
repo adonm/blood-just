@@ -8,7 +8,7 @@ pub struct FixLoc {
 }
 
 pub fn fix_err(jf: Justfile, path: str, line: u64, col: u64, length: u64, msg: str, cause: str) -> JustError needs { std.sys.Fs } {
-    let lt = line_text_for(path.clone(), line, jf)
+    let lt = line_text_for(path, line, jf)
     let e = JustError { kind: .Compile, message: msg.clone(), path: path.clone(), line: line + 1u64, col: col + 1u64, length, line_text: lt, cause: cause.clone(), has_context: true }
     e
 }
@@ -45,273 +45,286 @@ pub fn resolve_recipe_args(
     const_scope: Scope,
 ) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     for ri in 0..jf.recipes.len() {
-        let r = jf.recipes[ri].clone()
-        let params = r.params.clone()
-        let n = params.len()
-        let long_locs: Vec<Option<FixLoc>> = Vec.new()
-        let short_locs: Vec<Option<FixLoc>> = Vec.new()
-        let flag_locs: Vec<Option<FixLoc>> = Vec.new()
-        let multiple_locs: Vec<Option<FixLoc>> = Vec.new()
-        let min_locs: Vec<Option<FixLoc>> = Vec.new()
-        let max_locs: Vec<Option<FixLoc>> = Vec.new()
-        let pattern_locs: Vec<Option<FixLoc>> = Vec.new()
-        let value_locs: Vec<Option<FixLoc>> = Vec.new()
-        let long_explicit: Vec<bool> = Vec.new()
-        let short_explicit: Vec<bool> = Vec.new()
-        for pi in 0..n {
-            long_locs.push(Option.None); short_locs.push(Option.None)
-            flag_locs.push(Option.None); multiple_locs.push(Option.None)
-            min_locs.push(Option.None); max_locs.push(Option.None)
-            pattern_locs.push(Option.None); value_locs.push(Option.None)
-            long_explicit.push(false); short_explicit.push(false)
+        let has_arg = false
+        for ai in 0..jf.recipes[ri].attributes.len() {
+            if jf.recipes[ri].attributes[ai].name == "arg" { has_arg = true }
         }
-        for attr in r.attributes.clone() {
-            if attr.name != "arg" { continue }
-            if attr.positional.len() == 0u64 {
-                fail fix_err(jf.clone(), r.source_path.clone(), attr.line, attr.col, attr.name.len(), "attribute `arg` got 0 arguments but takes at least 1 argument", "")
+        if has_arg {
+            let params = jf.recipes[ri].params.clone()
+            let n = params.len()
+            let long_locs: Vec<Option<FixLoc>> = Vec.new()
+            let short_locs: Vec<Option<FixLoc>> = Vec.new()
+            let flag_locs: Vec<Option<FixLoc>> = Vec.new()
+            let multiple_locs: Vec<Option<FixLoc>> = Vec.new()
+            let min_locs: Vec<Option<FixLoc>> = Vec.new()
+            let max_locs: Vec<Option<FixLoc>> = Vec.new()
+            let pattern_locs: Vec<Option<FixLoc>> = Vec.new()
+            let value_locs: Vec<Option<FixLoc>> = Vec.new()
+            let long_explicit: Vec<bool> = Vec.new()
+            let short_explicit: Vec<bool> = Vec.new()
+            for pi in 0..n {
+                long_locs.push(Option.None); short_locs.push(Option.None)
+                flag_locs.push(Option.None); multiple_locs.push(Option.None)
+                min_locs.push(Option.None); max_locs.push(Option.None)
+                pattern_locs.push(Option.None); value_locs.push(Option.None)
+                long_explicit.push(false); short_explicit.push(false)
             }
-            let arg_name = match attr.positional[0] {
-                .Str { value, .. } => value.clone(),
-                _ => {
-                    let loc = attr_pos_loc(attr.clone(), 0u64)
-                    fail fix_err(jf.clone(), r.source_path.clone(), loc.line, loc.col, loc.length, "attribute `arg` arguments must be string literals", "")
-                },
-            }
-            let ploc = attr_pos_loc(attr.clone(), 0u64)
-            let pi_opt: i64 = find_param_index(params.clone(), arg_name.clone())
-            if pi_opt < 0i64 {
-                fail fix_err(jf.clone(), r.source_path.clone(), ploc.line, ploc.col, ploc.length, "argument attribute for undefined argument `$arg_name`", "")
-            }
-            let pi = pi_opt.to_u64()
-            let ex = make_extra(.Some(r.name.clone()), jf.clone(), search.clone(), env_vars.clone(), Vec.new(), cfg.overrides.clone(), jf.directory.clone(), r.source_path.clone())
-            let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-            let seen_kw: Vec<str> = Vec.new()
-            for kw in attr.keywords.clone() {
-                if name_in_list(seen_kw.clone(), kw.name.clone()) {
-                    let kl = kw_loc(kw.clone())
-                    fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "duplicate key `${kw.name}` for `arg` attribute", "")
+            let pidx: std.Map<str, u64> = std.Map.new<str, u64>()
+            for pi in 0..n {
+                if !pidx.contains_str(params[pi].name) {
+                    pidx.insert_str_view(params[pi].name, pi)
                 }
-                seen_kw.push(kw.name.clone())
+            }
+            for ai in 0..jf.recipes[ri].attributes.len() {
+                let attr = jf.recipes[ri].attributes[ai]
+                if attr.name != "arg" { continue }
+                if attr.positional.len() == 0u64 {
+                    fail fix_err(jf, jf.recipes[ri].source_path, attr.line, attr.col, attr.name.len(), "attribute `arg` got 0 arguments but takes at least 1 argument", "")
+                }
+                let arg_name = match attr.positional[0] {
+                    .Str { value, .. } => value.clone(),
+                    _ => {
+                        let loc = attr_pos_loc(attr, 0u64)
+                        fail fix_err(jf, jf.recipes[ri].source_path, loc.line, loc.col, loc.length, "attribute `arg` arguments must be string literals", "")
+                    },
+                }
+                let ploc = attr_pos_loc(attr, 0u64)
+                let pi_opt: Option<u64> = pidx.lookup_str(arg_name)
+                let pi = match pi_opt {
+                    .Some(x) => x,
+                    .None => fail fix_err(jf, jf.recipes[ri].source_path, ploc.line, ploc.col, ploc.length, "argument attribute for undefined argument `$arg_name`", ""),
+                }
+                let ex = make_extra(.Some(jf.recipes[ri].name.clone()), jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.recipes[ri].source_path)
+                let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
+                let seen_kw: Vec<str> = Vec.new()
                 let p = params[pi].clone()
-                let kl = kw_loc(kw.clone())
-                let vl = kw_val_loc(kw.clone())
-                if kw.name == "long" {
-                    match kw.value.clone() {
-                        .Some(.Str { value, .. }) => {
-                            if value.len() == 0u64 { fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "option name for parameter `${p.name}` is empty", "") }
-                            if contains_byte(value.clone(), 61u8) { fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "option name for parameter `${p.name}` contains equal sign", "") }
-                            if startswith(value.clone(), "-") { fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "option name for parameter `${p.name}` starts with dash", "") }
-                            p.long = .Some(value.clone())
-                            long_locs[pi] = .Some(FixLoc { line: vl.line, col: vl.col, length: vl.length })
-                            long_explicit[pi] = true
-                        },
-                        .Some(_) => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute `arg` arguments must be string literals", ""),
-                        .None => {
-                            p.long = .Some(p.name.clone())
-                            long_locs[pi] = .Some(FixLoc { line: kl.line, col: kl.col, length: kl.length })
-                        },
+                for kw in attr.keywords {
+                    if name_in_list(seen_kw, kw.name) {
+                        let kl = kw_loc(kw)
+                        fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "duplicate key `${kw.name}` for `arg` attribute", "")
                     }
-                } else if kw.name == "short" {
-                    match kw.value.clone() {
-                        .Some(.Str { value, .. }) => {
-                            if value.len() == 0u64 { fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "option name for parameter `${p.name}` is empty", "") }
-                            if contains_byte(value.clone(), 61u8) { fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "option name for parameter `${p.name}` contains equal sign", "") }
-                            if startswith(value.clone(), "-") { fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "option name for parameter `${p.name}` starts with dash", "") }
-                            if value.len() > 1u64 {
-                                // Count scalar characters; non-ASCII multi-byte could be 1 char.
-                                let b0 = value.byte(0u64)
-                                let k = if b0 < 128u8 { 1u64 } else if b0 >= 240u8 { 4u64 } else if b0 >= 224u8 { 3u64 } else { 2u64 }
-                                if k < value.len() {
-                                    fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "short option name for parameter `${p.name}` contains multiple characters", "")
-                                }
-                            }
-                            p.short = .Some(value.clone())
-                            short_locs[pi] = .Some(FixLoc { line: vl.line, col: vl.col, length: vl.length })
-                            short_explicit[pi] = true
-                        },
-                        .Some(_) => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute `arg` arguments must be string literals", ""),
-                        .None => {
-                            if p.name.len() == 0u64 {
-                                fail fix_err(jf.clone(), r.source_path.clone(), ploc.line, ploc.col, ploc.length, "argument attribute for undefined argument ``", "")
-                            }
-                            p.short = .Some(first_scalar(p.name.clone()))
-                            short_locs[pi] = .Some(FixLoc { line: kl.line, col: kl.col, length: kl.length })
-                        },
-                    }
-                } else if kw.name == "flag" {
-                    if kw.value is .Some(_) {
-                        fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "`flag` attribute for argument `${p.name}` takes no value", "")
-                    }
-                    p.flag = true
-                    flag_locs[pi] = .Some(kl)
-                } else if kw.name == "multiple" {
-                    if kw.value is .Some(_) {
-                        fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute key `multiple` takes no value", "")
-                    }
-                    p.multiple = true
-                    multiple_locs[pi] = .Some(kl)
-                } else if kw.name == "min" || kw.name == "max" {
-                    match kw.value.clone() {
-                        .None => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute key `${kw.name}` requires value", ""),
-                        .Some(e) => {
-                            match e {
-                                .Str { value, .. } => {
-                                    if !valid_uint_literal(value.clone()) {
-                                        fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "invalid `${kw.name}` value `$value`", "")
+                    seen_kw.push(kw.name.clone())
+                    let kl = kw_loc(kw)
+                    let vl = kw_val_loc(kw)
+                    if kw.name == "long" {
+                        match kw.value {
+                            .Some(.Str { value, .. }) => {
+                                if value.len() == 0u64 { fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "option name for parameter `${p.name}` is empty", "") }
+                                if contains_byte(value, 61u8) { fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "option name for parameter `${p.name}` contains equal sign", "") }
+                                if startswith(value, "-") { fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "option name for parameter `${p.name}` starts with dash", "") }
+                                p.long = .Some(value.clone())
+                                long_locs[pi] = .Some(FixLoc { line: vl.line, col: vl.col, length: vl.length })
+                                long_explicit[pi] = true
+                            },
+                            .Some(_) => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute `arg` arguments must be string literals", ""),
+                            .None => {
+                                p.long = .Some(p.name.clone())
+                                long_locs[pi] = .Some(FixLoc { line: kl.line, col: kl.col, length: kl.length })
+                            },
+                        }
+                    } else if kw.name == "short" {
+                        match kw.value {
+                            .Some(.Str { value, .. }) => {
+                                if value.len() == 0u64 { fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "option name for parameter `${p.name}` is empty", "") }
+                                if contains_byte(value, 61u8) { fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "option name for parameter `${p.name}` contains equal sign", "") }
+                                if startswith(value, "-") { fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "option name for parameter `${p.name}` starts with dash", "") }
+                                if value.len() > 1u64 {
+                                    // Count scalar characters; non-ASCII multi-byte could be 1 char.
+                                    let b0 = value.byte(0u64)
+                                    let k = if b0 < 128u8 { 1u64 } else if b0 >= 240u8 { 4u64 } else if b0 >= 224u8 { 3u64 } else { 2u64 }
+                                    if k < value.len() {
+                                        fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "short option name for parameter `${p.name}` contains multiple characters", "")
                                     }
-                                    let parsed: Option<u64> = try { .Some(std.text.parse_u64(value.clone())?) } catch { er => .None }
-                                    match parsed {
-                                        .None => fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "invalid `${kw.name}` value `$value`: number too large to fit in target type", ""),
-                                        .Some(v) => {
-                                            if kw.name == "min" { p.min = .Some(v); min_locs[pi] = .Some(kl) }
-                                            else { p.max = .Some(v); max_locs[pi] = .Some(kl) }
+                                }
+                                p.short = .Some(value.clone())
+                                short_locs[pi] = .Some(FixLoc { line: vl.line, col: vl.col, length: vl.length })
+                                short_explicit[pi] = true
+                            },
+                            .Some(_) => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute `arg` arguments must be string literals", ""),
+                            .None => {
+                                if p.name.len() == 0u64 {
+                                    fail fix_err(jf, jf.recipes[ri].source_path, ploc.line, ploc.col, ploc.length, "argument attribute for undefined argument ``", "")
+                                }
+                                p.short = .Some(first_scalar(p.name))
+                                short_locs[pi] = .Some(FixLoc { line: kl.line, col: kl.col, length: kl.length })
+                            },
+                        }
+                    } else if kw.name == "flag" {
+                        if kw.value is .Some(_) {
+                            fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "`flag` attribute for argument `${p.name}` takes no value", "")
+                        }
+                        p.flag = true
+                        flag_locs[pi] = .Some(kl)
+                    } else if kw.name == "multiple" {
+                        if kw.value is .Some(_) {
+                            fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute key `multiple` takes no value", "")
+                        }
+                        p.multiple = true
+                        multiple_locs[pi] = .Some(kl)
+                    } else if kw.name == "min" || kw.name == "max" {
+                        match kw.value {
+                            .None => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute key `${kw.name}` requires value", ""),
+                            .Some(e) => {
+                                match e {
+                                    .Str { value, .. } => {
+                                        if !valid_uint_literal(value) {
+                                            fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "invalid `${kw.name}` value `$value`", "")
+                                        }
+                                        let parsed: Option<u64> = try { .Some(std.text.parse_u64(value)?) } catch { er => .None }
+                                        match parsed {
+                                            .None => fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "invalid `${kw.name}` value `$value`: number too large to fit in target type", ""),
+                                            .Some(v) => {
+                                                if kw.name == "min" { p.min = .Some(v); min_locs[pi] = .Some(kl) }
+                                                else { p.max = .Some(v); max_locs[pi] = .Some(kl) }
+                                            },
+                                        }
+                                    },
+                                    _ => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute `arg` arguments must be string literals", ""),
+                                }
+                            },
+                        }
+                    } else if kw.name == "pattern" {
+                        match kw.value {
+                            .None => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute key `pattern` requires value", ""),
+                            .Some(e) => {
+                                let v = eval_expr(e, jf, const_scope, st)?
+                                let pats: Vec<str> = Vec.new()
+                                for el in v.elements {
+                                    // Validate regex now.
+                                    let res: Result<regex.Matcher, regex.Refused> = try { .Ok(regex.Matcher.compile(el.clone(), regex.CompileOptions {})?) } catch { r => .Err(r) }
+                                    match res {
+                                        .Ok(_) => pats.push(el.clone()),
+                                        .Err(refused) => {
+                                            let cause = regex_error_message(el.clone(), refused)
+                                            fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "failed to parse argument pattern", cause)
                                         },
                                     }
-                                },
-                                _ => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute `arg` arguments must be string literals", ""),
-                            }
-                        },
-                    }
-                } else if kw.name == "pattern" {
-                    match kw.value.clone() {
-                        .None => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute key `pattern` requires value", ""),
-                        .Some(e) => {
-                            let v = eval_expr(e, jf.clone(), const_scope.clone(), EvalState { cfg: cfg.clone(), ex: st.ex.clone(), depth: 0u64, const_only: true })?
-                            let pats: Vec<str> = Vec.new()
-                            for el in v.elements.clone() {
-                                // Validate regex now.
-                                let res: Result<regex.Matcher, regex.Refused> = try { .Ok(regex.Matcher.compile(el.clone(), regex.CompileOptions {})?) } catch { r => .Err(r) }
-                                match res {
-                                    .Ok(_) => pats.push(el.clone()),
-                                    .Err(refused) => {
-                                        let cause = regex_error_message(el.clone(), refused)
-                                        fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "failed to parse argument pattern", cause)
-                                    },
                                 }
-                            }
-                            p.patterns = pats
-                            pattern_locs[pi] = .Some(kl)
-                        },
+                                p.patterns = pats
+                                pattern_locs[pi] = .Some(kl)
+                            },
+                        }
+                    } else if kw.name == "value" {
+                        match kw.value {
+                            .None => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute key `value` requires value", ""),
+                            .Some(e) => {
+                                p.value_expr = .Some(e.clone())
+                                value_locs[pi] = .Some(kl)
+                            },
+                        }
+                    } else if kw.name == "help" {
+                        match kw.value {
+                            .None => fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "attribute key `help` requires value", ""),
+                            .Some(e) => {
+                                let v = eval_expr(e, jf, const_scope, st)?
+                                if v.elements.len() == 0u64 { p.help = .None }
+                                else { p.help = .Some(join_elements(v, " ".clone())) }
+                            },
+                        }
+                    } else {
+                        fail fix_err(jf, jf.recipes[ri].source_path, kl.line, kl.col, kl.length, "unknown key `${kw.name}` for `arg` attribute", "")
                     }
-                } else if kw.name == "value" {
-                    match kw.value.clone() {
-                        .None => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute key `value` requires value", ""),
-                        .Some(e) => {
-                            p.value_expr = .Some(e)
-                            value_locs[pi] = .Some(kl)
-                        },
-                    }
-                } else if kw.name == "help" {
-                    match kw.value.clone() {
-                        .None => fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "attribute key `help` requires value", ""),
-                        .Some(e) => {
-                            let v = eval_expr(e, jf.clone(), const_scope.clone(), EvalState { cfg: cfg.clone(), ex: st.ex.clone(), depth: 0u64, const_only: true })?
-                            if v.elements.len() == 0u64 { p.help = .None }
-                            else { p.help = .Some(join_elements(v.clone(), " ".clone())) }
-                        },
-                    }
-                } else {
-                    fail fix_err(jf.clone(), r.source_path.clone(), kl.line, kl.col, kl.length, "unknown key `${kw.name}` for `arg` attribute", "")
                 }
                 params[pi] = p
             }
-        }
-        // Post-attribute validation.
-        let used_long: Vec<(str, FixLoc)> = Vec.new()
-        let used_short: Vec<(str, FixLoc)> = Vec.new()
-        for pi in 0..n {
-            let p = params[pi].clone()
-            let ploc = FixLoc { line: p.line, col: p.col, length: p.name.len() }
-            if p.flag && p.value_expr is .Some(_) {
-                let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), fl.line, fl.col, fl.length, "argument `${p.name}` may not have both `flag` and `value` attributes", "")
-            }
-            if p.flag && p.patterns.len() > 0u64 {
-                let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), fl.line, fl.col, fl.length, "argument `${p.name}` may not have both `flag` and `pattern` attributes", "")
-            }
-            if p.flag && p.long is .None && p.short is .None {
-                let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), fl.line, fl.col, fl.length, "argument attribute `flag` only valid with `long` or `short`", "")
-            }
-            if p.multiple && p.long is .None && p.short is .None {
-                let ml = match multiple_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "argument attribute `multiple` only valid with `long` or `short`", "")
-            }
-            if p.value_expr is .Some(_) && p.long is .None && p.short is .None {
-                let vl = match value_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), vl.line, vl.col, vl.length, "argument attribute `value` only valid with `long` or `short`", "")
-            }
-            if p.min is .Some(_) && !p.multiple && p.kind == .Singular {
-                let ml = match min_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "argument attribute `min` only valid with `multiple` or a variadic parameter", "")
-            }
-            if p.max is .Some(_) && !p.multiple && p.kind == .Singular {
-                let ml = match max_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "argument attribute `max` only valid with `multiple` or a variadic parameter", "")
-            }
-            if p.min is .Some(_) && p.max is .Some(_) {
-                let mn = p.min.clone() ?? 0u64
-                let mx = p.max.clone() ?? 0u64
-                if mn > mx {
-                    let ml = match min_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "argument attribute `min` `$mn` exceeds `max` `$mx`", "")
-                }
-            }
-            if p.flag && p.default is .Some(_) {
-                fail fix_err(jf.clone(), r.source_path.clone(), p.line, p.col, p.name.len(), "flag parameter `${p.name}` may not have a default", "")
-            }
-            if !jf.settings.lists {
-                if p.flag {
+            // Post-attribute validation.
+            let used_long: Vec<(str, FixLoc)> = Vec.new()
+            let used_short: Vec<(str, FixLoc)> = Vec.new()
+            for pi in 0..n {
+                let p = params[pi]
+                let ploc = FixLoc { line: p.line, col: p.col, length: p.name.len() }
+                if p.flag && p.value_expr is .Some(_) {
                     let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    fail fix_err(jf.clone(), r.source_path.clone(), fl.line, fl.col, fl.length, "`flag` arguments require `set lists`", "")
+                    fail fix_err(jf, jf.recipes[ri].source_path, fl.line, fl.col, fl.length, "argument `${p.name}` may not have both `flag` and `value` attributes", "")
                 }
-                if p.multiple {
+                if p.flag && p.patterns.len() > 0u64 {
+                    let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                    fail fix_err(jf, jf.recipes[ri].source_path, fl.line, fl.col, fl.length, "argument `${p.name}` may not have both `flag` and `pattern` attributes", "")
+                }
+                if p.flag && p.long is .None && p.short is .None {
+                    let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                    fail fix_err(jf, jf.recipes[ri].source_path, fl.line, fl.col, fl.length, "argument attribute `flag` only valid with `long` or `short`", "")
+                }
+                if p.multiple && p.long is .None && p.short is .None {
                     let ml = match multiple_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "`[arg(multiple)]` requires `set lists`", "")
+                    fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "argument attribute `multiple` only valid with `long` or `short`", "")
                 }
-                if p.min is .Some(_) {
+                if p.value_expr is .Some(_) && p.long is .None && p.short is .None {
+                    let vl = match value_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                    fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "argument attribute `value` only valid with `long` or `short`", "")
+                }
+                if p.min is .Some(_) && !p.multiple && p.kind == .Singular {
                     let ml = match min_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "`[arg(min)]` requires `set lists`", "")
+                    fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "argument attribute `min` only valid with `multiple` or a variadic parameter", "")
                 }
-                if p.max is .Some(_) {
+                if p.max is .Some(_) && !p.multiple && p.kind == .Singular {
                     let ml = match max_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    fail fix_err(jf.clone(), r.source_path.clone(), ml.line, ml.col, ml.length, "`[arg(max)]` requires `set lists`", "")
+                    fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "argument attribute `max` only valid with `multiple` or a variadic parameter", "")
+                }
+                if p.min is .Some(_) && p.max is .Some(_) {
+                    let mn = p.min.clone() ?? 0u64
+                    let mx = p.max.clone() ?? 0u64
+                    if mn > mx {
+                        let ml = match min_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "argument attribute `min` `$mn` exceeds `max` `$mx`", "")
+                    }
+                }
+                if p.flag && p.default is .Some(_) {
+                    fail fix_err(jf, jf.recipes[ri].source_path, p.line, p.col, p.name.len(), "flag parameter `${p.name}` may not have a default", "")
+                }
+                if !jf.settings.lists {
+                    if p.flag {
+                        let fl = match flag_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        fail fix_err(jf, jf.recipes[ri].source_path, fl.line, fl.col, fl.length, "`flag` arguments require `set lists`", "")
+                    }
+                    if p.multiple {
+                        let ml = match multiple_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "`[arg(multiple)]` requires `set lists`", "")
+                    }
+                    if p.min is .Some(_) {
+                        let ml = match min_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "`[arg(min)]` requires `set lists`", "")
+                    }
+                    if p.max is .Some(_) {
+                        let ml = match max_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        fail fix_err(jf, jf.recipes[ri].source_path, ml.line, ml.col, ml.length, "`[arg(max)]` requires `set lists`", "")
+                    }
+                }
+                match p.long {
+                    .Some(l) => {
+                        let cur = match long_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        let existing: Option<FixLoc> = .None
+                        let dup = false
+                        for pair in used_long {
+                            if pair.0 == l { dup = true; existing = .Some(pair.1.clone()) }
+                        }
+                        if dup {
+                            let blame = if !long_explicit[pi] {
+                                match existing.clone() { .Some(x) => x, .None => cur.clone() }
+                            } else { cur.clone() }
+                            fail fix_err(jf, jf.recipes[ri].source_path, blame.line, blame.col, blame.length, "recipe `${jf.recipes[ri].name}` defines option `--$l` multiple times", "")
+                        }
+                        used_long.push((l.clone(), cur))
+                    },
+                    .None => (),
+                }
+                match p.short {
+                    .Some(s) => {
+                        let cur = match short_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
+                        let dup = used_short_contains(used_short, s)
+                        if dup {
+                            fail fix_err(jf, jf.recipes[ri].source_path, cur.line, cur.col, cur.length, "recipe `${jf.recipes[ri].name}` defines option `-$s` multiple times", "")
+                        }
+                        used_short.push((s.clone(), cur))
+                    },
+                    .None => (),
                 }
             }
-            match p.long.clone() {
-                .Some(l) => {
-                    let cur = match long_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    let existing: Option<FixLoc> = .None
-                    let dup = false
-                    for pair in used_long.clone() {
-                        if pair.0 == l { dup = true; existing = .Some(pair.1.clone()) }
-                    }
-                    if dup {
-                        let blame = if !long_explicit[pi] {
-                            match existing.clone() { .Some(x) => x, .None => cur.clone() }
-                        } else { cur.clone() }
-                        fail fix_err(jf.clone(), r.source_path.clone(), blame.line, blame.col, blame.length, "recipe `${r.name}` defines option `--$l` multiple times", "")
-                    }
-                    used_long.push((l.clone(), cur))
-                },
-                .None => (),
-            }
-            match p.short.clone() {
-                .Some(s) => {
-                    let cur = match short_locs[pi].clone() { .Some(x) => x, .None => ploc.clone() }
-                    let dup = used_short_contains(used_short.clone(), s.clone())
-                    if dup {
-                        fail fix_err(jf.clone(), r.source_path.clone(), cur.line, cur.col, cur.length, "recipe `${r.name}` defines option `-$s` multiple times", "")
-                    }
-                    used_short.push((s.clone(), cur))
-                },
-                .None => (),
-            }
-            params[pi] = p
+            jf.recipes[ri].params = params
         }
         let passed_default = false
-        for par in params.clone() {
+        for pi in 0..jf.recipes[ri].params.len() {
+            let par = jf.recipes[ri].params[pi]
             let is_option = par.long is .Some(_) || par.short is .Some(_)
             if par.default is .Some(_) && !is_option {
                 passed_default = true
@@ -326,13 +339,10 @@ pub fn resolve_recipe_args(
                     },
                 }
                 if is_required {
-                    fail fix_err(jf.clone(), r.source_path.clone(), par.line, par.col, par.name.len(), "non-default parameter `${par.name}` follows default parameter", "")
+                    fail fix_err(jf, jf.recipes[ri].source_path, par.line, par.col, par.name.len(), "non-default parameter `${par.name}` follows default parameter", "")
                 }
             }
         }
-        let nr = r.clone()
-        nr.params = params
-        jf.recipes[ri] = nr
     }
     jf
 }
