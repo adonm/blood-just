@@ -8,16 +8,69 @@ pub struct SearchInfo {
     stdin_temp: str,
 }
 
+pub fn path_normalize_fast(path: str) -> str {
+    let n = path.len()
+    if n == 0u64 { return path_normalize(path) }
+    let clean = true
+    let i = 0u64
+    while i < n {
+        let b = path.byte(i)
+        if b == 47u8 {
+            if i + 1u64 == n && n > 1u64 { clean = false; break }
+            if i + 1u64 < n && path.byte(i + 1u64) == 47u8 { clean = false; break }
+        } else if b == 46u8 {
+            let prev_sep = i == 0u64 || path.byte(i - 1u64) == 47u8
+            if prev_sep {
+                if i + 1u64 == n || path.byte(i + 1u64) == 47u8 { clean = false; break }
+                if path.byte(i + 1u64) == 46u8 && (i + 2u64 == n || path.byte(i + 2u64) == 47u8) { clean = false; break }
+            }
+        }
+        i += 1u64
+    }
+    if clean { return path.clone() }
+    path_normalize(path)
+}
+
+pub fn cwd_fast() -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/pwd")
+    let opts = std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: .Capture,
+        stderr: .Inherit,
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let child = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return .None }
+    let out = try { child.close()? } catch { std.sys.IoError { .. } => return .None }
+    let ok = match out.status {
+        .Code { code } => code == 0u8,
+        _ => false,
+    }
+    if !ok { return .None }
+    let p = trim_end_nl(out.stdout)
+    if p.len() > 0u64 { .Some(p) } else { .None }
+}
+
 pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {
-    let inv = if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }
-    let invn = path_normalize(inv.clone())
+    let invn = if cfg.invocation_directory.len() > 0u64 { path_normalize_fast(cfg.invocation_directory) } else {
+        let cur = match cwd_fast() {
+            .Some(c) => {
+                if contains_replacement_char(c) {
+                    fail err_runtime("current directory is not valid unicode: `$c`")
+                }
+                c
+            },
+            .None => cwd()?,
+        }
+        path_normalize_fast(cur)
+    }
     let forced: Option<str> = .None
     if cfg.justfile is .Some(path) {
         forced = .Some(path.clone())
     }
     if cfg.global_justfile {
         let gf = find_global_justfile()?
-        let wd = project_root(invn.clone())?
+        let wd = project_root(invn)?
         return SearchInfo { justfile: gf, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
     }
     if forced is .Some(path) {
@@ -36,7 +89,7 @@ pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env,
             }
             fs_write_text(jf_path.clone(), bytes)?
             let wd = match cfg.working_directory {
-                .Some(w) => path_normalize(path_join(invn.clone(), w.clone())),
+                .Some(w) => path_normalize_fast(path_join(invn, w)),
                 .None => invn.clone(),
             }
             return SearchInfo { justfile: jf_path, working_directory: wd, invocation_directory: invn, stdin_temp: dir }
@@ -44,33 +97,33 @@ pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env,
         if path == "/" || path == "\\" {
             fail err_runtime("justfile path had no parent: $path")
         }
-        let jf_path = path_normalize(path_join(invn.clone(), path.clone()))
+        let jf_path = path_normalize_fast(path_join(invn, path))
         let wd = match cfg.working_directory {
-            .Some(w) => path_normalize(path_join(invn.clone(), w.clone())),
-            .None => path_dirname(jf_path.clone()),
+            .Some(w) => path_normalize_fast(path_join(invn, w)),
+            .None => path_dirname(jf_path),
         }
-        if is_markdown_path(jf_path.clone()) {
+        if is_markdown_path(jf_path) {
             return tangle_to_temp(jf_path, wd, invn)?
         }
         return SearchInfo { justfile: jf_path, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
     }
     let start = if cfg.working_directory is .Some(w) {
-        path_normalize(path_join(invn.clone(), w.clone()))
+        path_normalize_fast(path_join(invn, w))
     } else if cfg.search_directory is .Some(s) {
-        path_normalize(path_join(invn.clone(), s.clone()))
+        path_normalize_fast(path_join(invn, s))
     } else {
         invn.clone()
     }
     let ceiling: Option<str> = match cfg.ceiling {
-        Option.Some(c) => Option.Some(path_normalize(path_join(invn.clone(), c.clone()))),
+        Option.Some(c) => Option.Some(path_normalize_fast(path_join(invn, c))),
         Option.None => Option.None,
     }
-    let found = search_upward(start.clone(), cfg.justfile_names.clone(), ceiling)?
+    let found = search_upward(start, cfg.justfile_names, ceiling)?
     let wd = match cfg.working_directory {
         .Some(_) => start.clone(),
-        .None => path_dirname(found.clone()),
+        .None => path_dirname(found),
     }
-    if is_markdown_path(found.clone()) {
+    if is_markdown_path(found) {
         return tangle_to_temp(found, wd, invn)?
     }
     SearchInfo { justfile: found, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
@@ -111,9 +164,9 @@ pub fn find_global_justfile() -> str needs { std.sys.Fs, std.sys.Env } fails { J
 }
 
 pub fn search_upward(start: str, names: Option<Vec<str>>, ceiling: Option<str>) -> str needs { std.sys.Fs } fails { JustError } {
-    let dir = path_normalize(start.clone())
+    let dir = path_normalize_fast(start)
     loop {
-        let matches: Vec<str> = match_justfile_names(dir.clone(), names)?
+        let matches: Vec<str> = match_justfile_names(dir, names)?
         if matches.len() == 1u64 {
             return matches[0].clone()
         }
@@ -126,7 +179,7 @@ pub fn search_upward(start: str, names: Option<Vec<str>>, ceiling: Option<str>) 
         if ceiling is .Some(c) {
             if dir == c { break }
         }
-        let parent = path_dirname(dir.clone())
+        let parent = path_dirname(dir)
         if parent == dir { break }
         dir = parent
     }
@@ -144,7 +197,7 @@ pub fn match_justfile_names(dir: str, names: Option<Vec<str>>) -> Vec<str> needs
     }
     let out: Vec<str> = Vec.new()
     let entries = try {
-        fs_list_names(dir.clone())?
+        fs_list_names(dir)?
     } catch {
         e => {
             // Missing directories are not an error during upward search.
@@ -152,10 +205,10 @@ pub fn match_justfile_names(dir: str, names: Option<Vec<str>>) -> Vec<str> needs
         },
     }
     for entry in entries {
-        let low = ascii_lower(entry.clone())
+        let low = ascii_lower(entry)
         for w in wanted {
-            if low == ascii_lower(w.clone()) {
-                let p = path_join(dir.clone(), entry.clone())
+            if low == ascii_lower(w) {
+                let p = path_join(dir, entry)
                 let dup = false
                 for x in out { if x == p { dup = true } }
                 if !dup { out.push(p) }
@@ -193,18 +246,14 @@ pub fn load_root(path: str, working_dir: str, unstable_ok: bool) -> Justfile nee
 }
 
 pub fn load_file(path: str, working_dir: str, module_path: Vec<str>, stack: Vec<str>, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
-    let text = fs_read_text(path.clone())?
-    let jf = parse_justfile(text, path.clone(), working_dir, module_path)?
+    let text = fs_read_text(path)?
+    let jf = parse_justfile(text, path, working_dir, module_path)?
     let depth = if stack.len() > 0u64 { stack.len() - 1u64 } else { 0u64 }
     for i in 0..jf.recipes.len() {
-        let r = jf.recipes[i].clone()
-        r.file_depth = depth
-        jf.recipes[i] = r
+        jf.recipes[i].file_depth = depth
     }
     for i in 0..jf.assignments.len() {
-        let a = jf.assignments[i].clone()
-        a.file_depth = depth
-        jf.assignments[i] = a
+        jf.assignments[i].file_depth = depth
     }
     finish_loading(move jf, stack, unstable_ok)?
 }
@@ -216,84 +265,92 @@ pub fn setting_unstable_enabled(items: Vec<SettingItem>) -> bool {
     false
 }
 
-pub fn finish_loading(move jf: Justfile, stack: Vec<str>, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
-    let unstable_u = unstable_ok || setting_unstable_enabled(jf.setting_items.clone())
-    let out = blank_justfile(jf.path.clone(), jf.text.clone(), jf.directory.clone(), jf.module_path.clone())
-    for s in jf.setting_items.clone() {
-        if platform_attrs_active(s.attributes.clone()) { out.setting_items.push(s.clone()) }
-    }
-    for a in jf.assignments.clone() {
-        if platform_attrs_active(a.attributes.clone()) { out.assignments.push(a.clone()) }
-    }
-    for f in jf.functions.clone() {
-        if platform_attrs_active(f.attributes.clone()) { out.functions.push(f.clone()) }
-    }
-    for a in jf.aliases.clone() {
-        if platform_attrs_active(a.attributes.clone()) { out.aliases.push(a.clone()) }
-    }
-    for r in jf.recipes.clone() {
-        if platform_attrs_active(r.attributes.clone()) { out.recipes.push(r.clone()) }
-    }
-    for m in jf.modules.clone() {
-        if platform_attrs_active(m.attributes.clone()) { out.modules.push(m.clone()) }
-    }
-    // Imports are expanded after the importing file's own items, in import order.
-    for imp in jf.imports.clone() {
-        if !platform_attrs_active(imp.attributes.clone()) { continue }
-        let imported = load_import(jf.path.clone(), jf.directory.clone(), jf.module_path.clone(), imp.clone(), jf.text.clone(), stack.clone(), unstable_u)?
-        append_justfile(mut out, imported)
-    }
-    for u in jf.unexport_items.clone() {
-        if platform_attrs_active(u.attributes.clone()) {
-            out.unexports.push(u.name.clone())
-            out.unexport_items.push(u.clone())
+pub fn filter_active<T>(mut v: Vec<T>, keep: |T| -> bool) {
+    let n = v.len()
+    let kept = 0u64
+    for i in 0..n {
+        if keep(v[i]) {
+            if kept < i { v.swap(kept, i) }
+            kept += 1u64
         }
     }
-    out.doc = jf.doc.clone()
-    for f in jf.features { out.features.push(f.clone()) }
-    dedupe_same_positions(mut out)
+    if kept < n { v.truncate(kept) }
+}
+
+pub fn finish_loading(move jf: Justfile, stack: Vec<str>, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let unstable_u = unstable_ok || setting_unstable_enabled(jf.setting_items)
+    // Drop platform-disabled items in place (moving, not cloning).
+    filter_active(mut jf.setting_items, { s => s.attributes.len() == 0u64 || platform_attrs_active(s.attributes) })
+    filter_active(mut jf.assignments, { a => a.attributes.len() == 0u64 || platform_attrs_active(a.attributes) })
+    filter_active(mut jf.functions, { f => f.attributes.len() == 0u64 || platform_attrs_active(f.attributes) })
+    filter_active(mut jf.aliases, { a => a.attributes.len() == 0u64 || platform_attrs_active(a.attributes) })
+    filter_active(mut jf.recipes, { r => r.attributes.len() == 0u64 || platform_attrs_active(r.attributes) })
+    filter_active(mut jf.modules, { m => m.attributes.len() == 0u64 || platform_attrs_active(m.attributes) })
+    // Imports are expanded after the importing file's own items, in import order.
+    let imports = std.mem.take(mut jf.imports)
+    let had_imports = false
+    for imp in move imports {
+        if !platform_attrs_active(imp.attributes) { continue }
+        had_imports = true
+        let imported = load_import(jf.path, jf.directory, jf.module_path, imp, jf.text, stack, unstable_u)?
+        append_justfile(mut jf, move imported)
+    }
+    let _ = std.mem.take(mut jf.unexports)
+    let old = std.mem.take(mut jf.unexport_items)
+    let kept: Vec<UnexportItem> = Vec.with_capacity(old.len())
+    for u in move old {
+        if platform_attrs_active(u.attributes) {
+            jf.unexports.push(u.name.clone())
+            kept.push(move u)
+        }
+    }
+    jf.unexport_items = kept
+    if had_imports {
+        dedupe_same_positions(mut jf)
+    } else {
+        dedupe_unexports(mut jf)
+    }
     // 2. Load external modules and finish inline modules.
-    for i in 0..out.modules.len() {
-        let m = out.modules[i].clone()
+    for i in 0..jf.modules.len() {
+        let m = jf.modules[i].clone()
         if m.inline_jf is .Some(child) {
             let child_stack: Vec<str> = stack.clone()
             let finished = finish_loading(move child.clone(), child_stack, unstable_u)?
-            finished.module_path = append_path(out.module_path.clone(), m.name.clone())
+            finished.module_path = append_path(jf.module_path.clone(), m.name.clone())
             let nm = m
             nm.loaded = .Some(finished)
             nm.inline_jf = .None
-            out.modules[i] = nm
+            jf.modules[i] = nm
         } else if m.loaded is .None {
-            let parent_dir = path_dirname(m.source_path.clone())
+            let parent_dir = path_dirname(m.source_path)
             let rel_opt: Option<str> = match m.relative {
                 .Some(r) => {
                     if m.relative_shell { .Some(expand_process_env(r)?) } else { .Some(expand_tilde_path(r)?) }
                 },
                 .None => .None,
             }
-            let found = find_module_file(parent_dir, m.name.clone(), rel_opt, m.source_path.clone(), m.line, m.col, m.name.len(), jf.clone())?
+            let found = find_module_file(parent_dir, m.name, rel_opt, m.source_path, m.line, m.col, m.name.len(), jf.path, jf.text)?
             match found {
                 .Some(file) => {
-                    if vec_has(stack.clone(), file.clone()) {
+                    if vec_has(stack, file) {
                         fail err_runtime("import `$file` in `${m.source_path}` is circular")
                     }
-                    let child_stack: Vec<str> = append_stack(stack.clone(), file.clone())
-                    let child = load_file(file.clone(), path_dirname(file.clone()), append_path(out.module_path.clone(), m.name.clone()), child_stack, unstable_u)?
+                    let child_stack: Vec<str> = append_stack(stack, file)
+                    let child = load_file(file, path_dirname(file), append_path(jf.module_path, m.name), child_stack, unstable_u)?
                     let nm = m
                     nm.loaded = .Some(child)
-                    out.modules[i] = nm
+                    jf.modules[i] = nm
                 },
                 .None => {
                     if !m.optional {
-                        let line = source_line(jf.text.clone(), m.line + 1u64)
-                        fail err_compile("could not find source file for module `${m.name}`", jf.path.clone(), m.line + 1u64, m.col + 1u64, if m.name.len() == 0u64 { 1u64 } else { m.name.len() }, line)
+                        let line = source_line(jf.text, m.line + 1u64)
+                        fail err_compile("could not find source file for module `${m.name}`", jf.path, m.line + 1u64, m.col + 1u64, if m.name.len() == 0u64 { 1u64 } else { m.name.len() }, line)
                     }
                 },
             }
         }
     }
-    out.order_counter = jf.order_counter
-    out
+    jf
 }
 
 pub fn dedupe_pos_key(path: str, line: u64, col: u64) -> str {
@@ -305,89 +362,101 @@ pub fn dedupe_pos_key(path: str, line: u64, col: u64) -> str {
     k
 }
 
+pub fn dedupe_unexports(mut jf: Justfile) {
+    let old = std.mem.take(mut jf.unexports)
+    let kept: Vec<str> = Vec.with_capacity(old.len())
+    for u in move old {
+        if !vec_has(kept, u) { kept.push(move u) }
+    }
+    jf.unexports = kept
+}
+
 pub fn dedupe_same_positions(mut jf: Justfile) -> () {
     // Recipes
-    let seen: Vec<str> = Vec.new()
-    let nr: Vec<Recipe> = Vec.new()
-    for r in jf.recipes.clone() {
-        let k = dedupe_pos_key(r.source_path.clone(), r.line, r.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            nr.push(r.clone())
+    let old = std.mem.take(mut jf.recipes)
+    let kept: Vec<Recipe> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for r in move old {
+        let k = dedupe_pos_key(r.source_path, r.line, r.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move r)
         }
     }
-    jf.recipes = nr
+    jf.recipes = kept
     // Assignments
-    let seen: Vec<str> = Vec.new()
-    let na: Vec<Assignment> = Vec.new()
-    for a in jf.assignments.clone() {
-        let k = dedupe_pos_key(a.source_path.clone(), a.line, a.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            na.push(a.clone())
+    let old = std.mem.take(mut jf.assignments)
+    let kept: Vec<Assignment> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for a in move old {
+        let k = dedupe_pos_key(a.source_path, a.line, a.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move a)
         }
     }
-    jf.assignments = na
+    jf.assignments = kept
     // Functions
-    let seen: Vec<str> = Vec.new()
-    let nf: Vec<FunctionDef> = Vec.new()
-    for f in jf.functions.clone() {
-        let k = dedupe_pos_key(f.source_path.clone(), f.line, f.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            nf.push(f.clone())
+    let old = std.mem.take(mut jf.functions)
+    let kept: Vec<FunctionDef> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for f in move old {
+        let k = dedupe_pos_key(f.source_path, f.line, f.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move f)
         }
     }
-    jf.functions = nf
+    jf.functions = kept
     // Aliases
-    let seen: Vec<str> = Vec.new()
-    let nal: Vec<Alias> = Vec.new()
-    for a in jf.aliases.clone() {
-        let k = dedupe_pos_key(a.source_path.clone(), a.line, a.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            nal.push(a.clone())
+    let old = std.mem.take(mut jf.aliases)
+    let kept: Vec<Alias> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for a in move old {
+        let k = dedupe_pos_key(a.source_path, a.line, a.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move a)
         }
     }
-    jf.aliases = nal
+    jf.aliases = kept
     // Modules
-    let seen: Vec<str> = Vec.new()
-    let nm: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        let k = dedupe_pos_key(m.source_path.clone(), m.line, m.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            nm.push(m.clone())
+    let old = std.mem.take(mut jf.modules)
+    let kept: Vec<Module> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for m in move old {
+        let k = dedupe_pos_key(m.source_path, m.line, m.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move m)
         }
     }
-    jf.modules = nm
+    jf.modules = kept
     // Settings
-    let seen: Vec<str> = Vec.new()
-    let ns: Vec<SettingItem> = Vec.new()
-    for it in jf.setting_items.clone() {
-        let k = dedupe_pos_key(it.source_path.clone(), it.line, it.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            ns.push(it.clone())
+    let old = std.mem.take(mut jf.setting_items)
+    let kept: Vec<SettingItem> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for it in move old {
+        let k = dedupe_pos_key(it.source_path, it.line, it.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move it)
         }
     }
-    jf.setting_items = ns
+    jf.setting_items = kept
     // Unexports
-    let seen: Vec<str> = Vec.new()
-    let nu: Vec<UnexportItem> = Vec.new()
-    for u in jf.unexport_items.clone() {
-        let k = dedupe_pos_key(u.source_path.clone(), u.line, u.col)
-        if !vec_has(seen.clone(), k.clone()) {
-            seen.push(k)
-            nu.push(u.clone())
+    let old = std.mem.take(mut jf.unexport_items)
+    let kept: Vec<UnexportItem> = Vec.with_capacity(old.len())
+    let seen: std.Set<str> = std.Set.with_capacity(old.len())
+    for u in move old {
+        let k = dedupe_pos_key(u.source_path, u.line, u.col)
+        if !seen.contains(k) {
+            seen.insert(move k)
+            kept.push(move u)
         }
     }
-    jf.unexport_items = nu
-    let ue: Vec<str> = Vec.new()
-    for u in jf.unexports.clone() {
-        if !vec_has(ue.clone(), u.clone()) { ue.push(u.clone()) }
-    }
-    jf.unexports = ue
+    jf.unexport_items = kept
+    dedupe_unexports(mut jf)
 }
 
 pub fn vec_has(v: Vec<str>, s: str) -> bool {
@@ -402,16 +471,16 @@ pub fn append_stack(stack: Vec<str>, p: str) -> Vec<str> {
     out
 }
 
-pub fn append_justfile(mut out: Justfile, other: Justfile) {
-    for s in other.setting_items { out.setting_items.push(s.clone()) }
-    for a in other.assignments { out.assignments.push(a.clone()) }
-    for f in other.functions { out.functions.push(f.clone()) }
-    for a in other.aliases { out.aliases.push(a.clone()) }
-    for r in other.recipes { out.recipes.push(r.clone()) }
-    for m in other.modules { out.modules.push(m.clone()) }
-    for u in other.unexports { out.unexports.push(u.clone()) }
-    for u in other.unexport_items { out.unexport_items.push(u.clone()) }
-    for f in other.features { out.features.push(f.clone()) }
+pub fn append_justfile(mut out: Justfile, move other: Justfile) {
+    std.Vec.append_move(mut out.setting_items, move other.setting_items)
+    std.Vec.append_move(mut out.assignments, move other.assignments)
+    std.Vec.append_move(mut out.functions, move other.functions)
+    std.Vec.append_move(mut out.aliases, move other.aliases)
+    std.Vec.append_move(mut out.recipes, move other.recipes)
+    std.Vec.append_move(mut out.modules, move other.modules)
+    std.Vec.append_move(mut out.unexports, move other.unexports)
+    std.Vec.append_move(mut out.unexport_items, move other.unexport_items)
+    std.Vec.append_move(mut out.features, move other.features)
 }
 
 pub fn expand_tilde_path(text: str) -> str needs { std.sys.Env } fails { JustError } {
@@ -616,7 +685,7 @@ pub fn glob_match(pat: str, text: str) -> bool {
     p == pat.len()
 }
 
-pub fn find_module_file(parent: str, name: str, relative: Option<str>, context_path: str, context_line: u64, context_col: u64, context_len: u64, context_jf: Justfile) -> Option<str> needs { std.sys.Fs } fails { JustError } {
+pub fn find_module_file(parent: str, name: str, relative: Option<str>, context_path: str, context_line: u64, context_col: u64, context_len: u64, current_path: str, current_text: str) -> Option<str> needs { std.sys.Fs } fails { JustError } {
     let found: Vec<str> = Vec.new()
     if relative is .Some(rel) {
         let full = path_normalize(path_join(parent.clone(), rel.clone()))
@@ -643,8 +712,8 @@ pub fn find_module_file(parent: str, name: str, relative: Option<str>, context_p
             } else { f.clone() }
             display.push(rel)
         }
-        let lt = if context_path == context_jf.path { source_line(context_jf.text.clone(), context_line + 1u64) } else {
-            let t = try { fs_read_text(context_path.clone())? } catch { e => "".clone() }
+        let lt = if context_path == current_path { source_line(current_text, context_line + 1u64) } else {
+            let t = try { fs_read_text(context_path)? } catch { e => "".clone() }
             source_line(t, context_line + 1u64)
         }
         fail err_compile("found multiple source files for module `$name`: ${and_ticked(display)}", context_path, context_line + 1u64, context_col + 1u64, context_len, lt)

@@ -46,7 +46,7 @@ pub fn lex(text: str, path: str) -> Vec<Token> fails { JustError } {
         ts_pos: 0u64,
         ts_line: 0u64,
         ts_col: 0u64,
-        tokens: Vec.new(),
+        tokens: Vec.with_capacity((text.len() / 2u64) + 64u64),
         indentation,
         recipe_body: false,
         recipe_body_pending: false,
@@ -123,6 +123,7 @@ pub fn Lexer.starts_at(l: Lexer, s: str) -> bool {
     true
 }
 
+@inline
 pub fn Lexer.advance(mut l: Lexer) {
     let b = l.text.byte(l.pos)
     l.pos += 1u64
@@ -135,6 +136,11 @@ pub fn Lexer.advance(mut l: Lexer) {
     }
 }
 
+pub fn Lexer.advance_ws(mut l: Lexer, n: u64) {
+    l.pos += n
+    l.col += n
+}
+
 pub fn Lexer.advance_n(mut l: Lexer, n: u64) {
     let i = 0u64
     while i < n && l.pos < l.len {
@@ -143,7 +149,24 @@ pub fn Lexer.advance_n(mut l: Lexer, n: u64) {
     }
 }
 
+@inline
+pub fn Lexer.reset_token(mut l: Lexer) {
+    l.ts_pos = l.pos
+    l.ts_line = l.line
+    l.ts_col = l.col
+}
+
+@inline
 pub fn Lexer.emit(mut l: Lexer, kind: TokKind) {
+    let tok = Token { kind, text: "", line: l.ts_line, col: l.ts_col, offset: l.ts_pos, length: l.pos - l.ts_pos }
+    l.tokens.push(tok)
+    l.ts_pos = l.pos
+    l.ts_line = l.line
+    l.ts_col = l.col
+}
+
+@inline
+pub fn Lexer.emit_text(mut l: Lexer, kind: TokKind) {
     let text = l.text[l.ts_pos..l.pos].clone()
     let tok = Token { kind, text, line: l.ts_line, col: l.ts_col, offset: l.ts_pos, length: l.pos - l.ts_pos }
     l.tokens.push(tok)
@@ -175,11 +198,11 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
     l.body_continuation = false
     if was_cont && l.recipe_body {
         let current_cont = l.indentation[l.indentation.len() - 1u64].clone()
-        if startswith(whitespace.clone(), current_cont.clone()) {
+        if startswith(whitespace, current_cont) {
             l.recipe_body_pending = false
             if current_cont.len() > 0u64 {
-                l.advance_n(current_cont.len())
-                l.emit(.Whitespace)
+                l.advance_ws(current_cont.len())
+                l.reset_token()
             }
             return
         }
@@ -187,8 +210,8 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
     // Inside delimiters/interpolations, leading whitespace is insignificant.
     if l.open.len() > 0u64 || l.interp_depth > 0u64 {
         if ws_end > l.pos {
-            l.advance_n(ws_end - ws_start)
-            l.emit(.Whitespace)
+            l.advance_ws(ws_end - ws_start)
+            l.reset_token()
         }
         return
     }
@@ -222,16 +245,16 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
             .None => (),
         }
         if ws_end > l.pos {
-            l.advance_n(ws_end - ws_start)
-            l.emit(.Whitespace)
+            l.advance_ws(ws_end - ws_start)
+            l.reset_token()
         }
         return
     }
     if whitespace == current {
         l.recipe_body_pending = false
         if current.len() > 0u64 {
-            l.advance_n(current.len())
-            l.emit(.Whitespace)
+            l.advance_ws(current.len())
+            l.reset_token()
         }
         return
     }
@@ -243,8 +266,8 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
             l.recipe_body_pending = false
         }
         if whitespace.len() > 0u64 {
-            l.advance_n(whitespace.len())
-            l.emit(.Whitespace)
+            l.advance_ws(whitespace.len())
+            l.reset_token()
         }
         return
     }
@@ -253,23 +276,23 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
         let msg = "found a mix of tabs and spaces in leading whitespace: `$shown`\nleading whitespace may consist of tabs or spaces, but not both"
         fail l.error_at(l.line, 0u64, whitespace.len(), msg)
     }
-    if l.recipe_body && startswith(whitespace.clone(), current.clone()) {
+    if l.recipe_body && startswith(whitespace, current) {
         // Extra indentation beyond the recipe body base is preserved in the body text and
         // rejected later for shell recipes, allowed for script recipes.
         if current.len() > 0u64 {
-            l.advance_n(current.len())
-            l.emit(.Whitespace)
+            l.advance_ws(current.len())
+            l.reset_token()
         }
         return
     }
-    if whitespace.len() < current.len() || !startswith(whitespace.clone(), current.clone()) {
+    if whitespace.len() < current.len() || !startswith(whitespace, current) {
         let started = show_whitespace(current.clone())
         let found = show_whitespace(whitespace.clone())
         let msg = "recipe line has inconsistent leading whitespace, started with `$started` but found line with `$found`"
         fail l.error_at(l.line, 0u64, whitespace.len(), msg)
     }
     // Increase indentation.
-    l.advance_n(whitespace.len())
+    l.advance_ws(whitespace.len())
     l.emit(.Indent)
     l.indentation.push(whitespace.clone())
     if l.recipe_body_pending {
@@ -330,11 +353,52 @@ pub fn Lexer.next_nonblank_indentation(l: Lexer, from: u64) -> Option<str> {
 
 pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
     if is_ws(first) {
-        let start = l.ts_col
         while l.pos < l.len && is_ws(l.text.byte(l.pos)) {
-            l.advance()
+            l.pos += 1u64
+            l.col += 1u64
         }
-        l.emit(.Whitespace)
+        l.reset_token()
+        return
+    }
+    if first == 10u8 || first == 13u8 {
+        if first == 13u8 {
+            l.advance()
+            if l.pos >= l.len || l.text.byte(l.pos) != 10u8 {
+                fail l.error_at(l.ts_line, l.ts_col, 1u64, "unpaired carriage return")
+            }
+        }
+        l.advance()
+        if l.open.len() > 0u64 || l.interp_depth > 0u64 { l.reset_token() }
+        else { l.emit(.Eol) }
+        return
+    }
+    if is_ident_start(first) {
+        l.pos += 1u64
+        l.col += 1u64
+        while l.pos < l.len && is_ident_continue(l.text.byte(l.pos)) {
+            l.pos += 1u64
+            l.col += 1u64
+        }
+        l.emit_text(.Identifier)
+        return
+    }
+    if first == 96u8 || first == 34u8 || first == 39u8 {
+        l.lex_string()?
+        return
+    }
+    if first == 35u8 { // #
+        while l.pos < l.len {
+            let b = l.text.byte(l.pos)
+            if b == 10u8 { break }
+            if b == 13u8 && l.pos + 1u64 < l.len && l.text.byte(l.pos + 1u64) == 10u8 { break }
+            l.pos += 1u64
+            l.col += 1u64
+        }
+        if l.open.len() > 0u64 || l.interp_depth > 0u64 {
+            l.reset_token()
+        } else {
+            l.emit_text(.Comment)
+        }
         return
     }
     if first == 33u8 { // !
@@ -342,17 +406,6 @@ pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
         if l.pos < l.len && l.text.byte(l.pos) == 61u8 { l.advance(); l.emit(.BangEquals); return }
         if l.pos < l.len && l.text.byte(l.pos) == 126u8 { l.advance(); l.emit(.BangTilde); return }
         l.emit(.Bang)
-        return
-    }
-    if first == 35u8 { // #
-        while l.pos < l.len && !l.at_eol() {
-            l.advance()
-        }
-        if l.open.len() > 0u64 || l.interp_depth > 0u64 {
-            l.emit(.Whitespace)
-        } else {
-            l.emit(.Comment)
-        }
         return
     }
     if first == 36u8 { l.advance(); l.emit(.Dollar); return }
@@ -419,7 +472,7 @@ pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
                 l.advance()
                 l.advance()
                 while l.pos < l.len && is_ws(l.text.byte(l.pos)) { l.advance() }
-                l.emit(.Whitespace)
+                l.reset_token()
                 l.continuation = true
                 return
             }
@@ -428,7 +481,7 @@ pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
         if nb == 10u8 {
             l.advance()
             while l.pos < l.len && is_ws(l.text.byte(l.pos)) { l.advance() }
-            l.emit(.Whitespace)
+            l.reset_token()
             l.continuation = true
             return
         }
@@ -441,34 +494,10 @@ pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
         }
         fail l.error_at(sl, sc, 1u64, "`\\$ch` is not a valid escape sequence")
     }
-    if first == 10u8 || first == 13u8 {
-        if first == 13u8 {
-            l.advance()
-            if l.pos >= l.len || l.text.byte(l.pos) != 10u8 {
-                fail l.error_at(l.ts_line, l.ts_col, 1u64, "unpaired carriage return")
-            }
-        }
-        l.advance()
-        if l.open.len() > 0u64 || l.interp_depth > 0u64 { l.emit(.Whitespace) }
-        else { l.emit(.Eol) }
-        return
-    }
     if first == 124u8 { // |
         l.advance()
         if l.pos < l.len && l.text.byte(l.pos) == 124u8 { l.advance(); l.emit(.BarBar); return }
         fail l.error_at(l.line, l.col, 1u64, "expected character `|`")
-    }
-    if first == 96u8 || first == 34u8 || first == 39u8 {
-        l.lex_string()?
-        return
-    }
-    if is_ident_start(first) {
-        l.advance()
-        while l.pos < l.len && is_ident_continue(l.text.byte(l.pos)) {
-            l.advance()
-        }
-        l.emit(.Identifier)
-        return
     }
     if first == 0xEFu8 && l.starts_at("\u{feff}") {
         l.advance_n(3u64)
@@ -533,20 +562,24 @@ pub fn Lexer.lex_interpolation(mut l: Lexer, first: u8) -> () fails { JustError 
 
 pub fn Lexer.lex_body(mut l: Lexer) -> () fails { JustError } {
     while l.pos < l.len {
-        if l.starts_at("{{{{") {
-            l.advance_n(4u64)
-            continue
-        }
-        if l.starts_at("\r\n") {
-            break
-        }
         let b = l.text.byte(l.pos)
-        if b == 10u8 { break }
-        if l.starts_at("{{") { break }
-        l.advance()
+        if b == 123u8 {
+            if l.starts_at("{{{{") {
+                l.pos += 4u64
+                l.col += 4u64
+                continue
+            }
+            if l.starts_at("{{") { break }
+        } else if b == 10u8 {
+            break
+        } else if b == 13u8 {
+            if l.pos + 1u64 < l.len && l.text.byte(l.pos + 1u64) == 10u8 { break }
+        }
+        l.pos += 1u64
+        l.col += 1u64
     }
     if l.pos > l.ts_pos {
-        l.emit(.Text)
+        l.emit_text(.Text)
     }
     if l.pos >= l.len { return }
     if l.starts_at("{{") {
@@ -581,15 +614,18 @@ pub fn Lexer.lex_string(mut l: Lexer) -> () fails { JustError } {
     let dlen = delim.len()
     l.advance_n(dlen)
     let cooked = kind == 0u64
-    let format = kind != 2u64 && l.tokens.len() > 0u64 && l.tokens[l.tokens.len() - 1u64].kind == .Identifier && l.tokens[l.tokens.len() - 1u64].text == "f"
+    let format = kind != 2u64 && l.tokens.len() > 0u64 && l.tokens[l.tokens.len() - 1u64].kind == .Identifier && l.tokens[l.tokens.len() - 1u64].text == "f" && l.tokens[l.tokens.len() - 1u64].offset + l.tokens[l.tokens.len() - 1u64].length == l.ts_pos
     let escape = false
+    let db = delim.byte(0u64)
     while l.pos < l.len {
         if format && l.starts_at("{{{{") {
             escape = false
-            l.advance_n(4u64)
+            l.pos += 4u64
+            l.col += 4u64
             continue
         }
-        if !escape && cooked && l.text.byte(l.pos) == 92u8 {
+        let b = l.text.byte(l.pos)
+        if !escape && cooked && b == 92u8 {
             escape = true
             l.advance()
             continue
@@ -602,15 +638,20 @@ pub fn Lexer.lex_string(mut l: Lexer) -> () fails { JustError } {
         if format && l.starts_at("{{") {
             break
         }
-        if l.starts_at(delim) {
+        if b == db && l.starts_at(delim) {
             break
         }
-        l.advance()
+        if b == 10u8 {
+            l.advance()
+        } else {
+            l.pos += 1u64
+            l.col += 1u64
+        }
     }
     if format && l.starts_at("{{") {
         l.advance_n(2u64)
         if indented { l.open.push(220u8 + kind.to_u8()); l.open_lines.push(l.line) } else { l.open.push(210u8 + kind.to_u8()); l.open_lines.push(l.line) }
-        l.emit(.FormatStart)
+        l.emit_text(.FormatStart)
         return
     }
     if l.pos >= l.len && !l.starts_at(delim) {
@@ -622,7 +663,7 @@ pub fn Lexer.lex_string(mut l: Lexer) -> () fails { JustError } {
         fail l.error_at(sl, sc, dlen, "unterminated string")
     }
     l.advance_n(dlen)
-    if kind == 2u64 { l.emit(.Backtick) } else { l.emit(.StringTok) }
+    if kind == 2u64 { l.emit_text(.Backtick) } else { l.emit_text(.StringTok) }
     let _ = indented
     ()
 }
@@ -654,14 +695,14 @@ pub fn Lexer.lex_format_continue(mut l: Lexer, code: u64) -> () fails { JustErro
         }
         if l.starts_at("{{") {
             l.advance_n(2u64)
-            l.emit(.FormatContinue)
+            l.emit_text(.FormatContinue)
             return
         }
         if l.starts_at(delim) {
             l.advance_n(delim.len())
             let _ = l.open.pop() ?? 0u8
             let _ = l.open_lines.pop() ?? 0u64
-            l.emit(.FormatEnd)
+            l.emit_text(.FormatEnd)
             return
         }
         l.advance()
