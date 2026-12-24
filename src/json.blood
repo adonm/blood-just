@@ -1,19 +1,18 @@
 /// JSON representation of a compiled justfile (`--dump --dump-format json` / `--json`).
 namespace just
 
-pub fn jstr(s: str) -> str {
-    let out = "\""
+priv fn jw_escaped(mut out: std.bytes.Bytes, s: str) {
     for i in 0..s.len() {
         let b = s.byte(i)
-        if b == 34u8 { out.push("\\\"") }
-        else if b == 92u8 { out.push("\\\\") }
-        else if b == 10u8 { out.push("\\n") }
-        else if b == 13u8 { out.push("\\r") }
-        else if b == 9u8 { out.push("\\t") }
-        else if b == 8u8 { out.push("\\b") }
-        else if b == 12u8 { out.push("\\f") }
+        if b == 34u8 { out.push_str("\\\"") }
+        else if b == 92u8 { out.push_str("\\\\") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else if b == 9u8 { out.push_str("\\t") }
+        else if b == 8u8 { out.push_str("\\b") }
+        else if b == 12u8 { out.push_str("\\f") }
         else if b < 32u8 {
-            out.push("\\u00")
+            out.push_str("\\u00")
             let hi = b / 16u8
             let lo = b % 16u8
             out.push_byte(if hi < 10u8 { 48u8 + hi } else { 87u8 + hi })
@@ -22,12 +21,85 @@ pub fn jstr(s: str) -> str {
             out.push_byte(b)
         }
     }
-    out.push("\"")
-    out
+}
+
+priv fn jw_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte(34u8)
+    jw_escaped(mut out, s)
+    out.push_byte(34u8)
+}
+
+priv fn jw_opt_str(mut out: std.bytes.Bytes, o: Option<str>) {
+    match o {
+        .Some(s) => jw_str(mut out, s),
+        .None => out.push_str("null"),
+    }
+}
+
+priv fn jw_bool(mut out: std.bytes.Bytes, b: bool) {
+    if b { out.push_str("true") } else { out.push_str("false") }
+}
+
+priv fn jw_opt_u64(mut out: std.bytes.Bytes, o: Option<u64>) {
+    match o {
+        .Some(v) => out.push_u64(v),
+        .None => out.push_str("null"),
+    }
+}
+
+priv fn jw_jarray_raw(mut out: std.bytes.Bytes, items: Vec<str>) {
+    out.push_byte(91u8)
+    let i = 0u64
+    for it in items {
+        if i > 0u64 { out.push_byte(44u8) }
+        out.push_str(it)
+        i += 1u64
+    }
+    out.push_byte(93u8)
+}
+
+priv fn jw_jmap_raw(mut out: std.bytes.Bytes, keys: Vec<str>, vals: Vec<str>) {
+    out.push_byte(123u8)
+    for i in 0..keys.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        jw_str(mut out, keys[i])
+        out.push_byte(58u8)
+        out.push_str(vals[i])
+    }
+    out.push_byte(125u8)
+}
+
+priv fn jw_joined_path(mut out: std.bytes.Bytes, parts: Vec<str>, sep: str) {
+    out.push_byte(34u8)
+    let i = 0u64
+    for p in parts {
+        if i > 0u64 { out.push_str(sep) }
+        jw_escaped(mut out, p)
+        i += 1u64
+    }
+    out.push_byte(34u8)
+}
+
+priv fn jw_namepath(mut out: std.bytes.Bytes, module_path: Vec<str>, name: str) {
+    out.push_byte(34u8)
+    for p in module_path {
+        jw_escaped(mut out, p)
+        out.push_str("::")
+    }
+    jw_escaped(mut out, name)
+    out.push_byte(34u8)
+}
+
+pub fn jstr(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 2u64)
+    jw_str(mut out, s)
+    bytes_to_str(move out)
 }
 
 pub fn jopt_str(o: Option<str>) -> str {
-    match o { .Some(s) => jstr(s), .None => "null".clone() }
+    let out = std.bytes.Bytes.with_capacity(8u64)
+    jw_opt_str(mut out, o)
+    bytes_to_str(move out)
 }
 
 pub fn jbool(b: bool) -> str {
@@ -35,153 +107,237 @@ pub fn jbool(b: bool) -> str {
 }
 
 pub fn jopt_u64(o: Option<u64>) -> str {
-    match o { .Some(v) => u64_str(v), .None => "null".clone() }
+    let out = std.bytes.Bytes.with_capacity(8u64)
+    jw_opt_u64(mut out, o)
+    bytes_to_str(move out)
 }
 
 pub fn jarray(items: Vec<str>) -> str {
-    let out = "["
-    let i = 0u64
-    for it in items {
-        if i > 0u64 { out.push(",") }
-        out.push(it)
-        i += 1u64
-    }
-    out.push("]")
-    out
+    let out = std.bytes.Bytes.with_capacity(items.len() * 8u64 + 2u64)
+    jw_jarray_raw(mut out, items)
+    bytes_to_str(move out)
 }
 
 pub fn jmap(keys: Vec<str>, vals: Vec<str>) -> str {
-    let out = "{"
-    for i in 0..keys.len() {
-        if i > 0u64 { out.push(",") }
-        out.push(jstr(keys[i]))
-        out.push(":")
-        out.push(vals[i])
+    let out = std.bytes.Bytes.with_capacity(keys.len() * 16u64 + 2u64)
+    jw_jmap_raw(mut out, keys, vals)
+    bytes_to_str(move out)
+}
+
+priv fn jexpr_into(mut out: std.bytes.Bytes, e: Expr) {
+    match e {
+        .And { lhs, rhs } => {
+            out.push_str("[\"and\",\"and\",")
+            jexpr_into(mut out, lhs)
+            out.push_byte(44u8)
+            jexpr_into(mut out, rhs)
+            out.push_byte(93u8)
+        },
+        .Assert { condition, message, .. } => {
+            out.push_str("[\"assert\",")
+            jexpr_into(mut out, condition)
+            out.push_byte(44u8)
+            match message {
+                .Some(m) => jexpr_into(mut out, m),
+                .None => out.push_str("null"),
+            }
+            out.push_byte(93u8)
+        },
+        .Backtick { contents, .. } => {
+            out.push_str("[\"evaluate\",")
+            jw_str(mut out, contents)
+            out.push_byte(93u8)
+        },
+        .Call { name, args, .. } => {
+            out.push_str("[\"call\",")
+            jw_str(mut out, name)
+            for a in args {
+                out.push_byte(44u8)
+                jexpr_into(mut out, a)
+            }
+            out.push_byte(93u8)
+        },
+        .Comparison { lhs, op, rhs, .. } => {
+            out.push_byte(91u8)
+            jw_str(mut out, fmt_compare_op(op))
+            out.push_byte(44u8)
+            jexpr_into(mut out, lhs)
+            out.push_byte(44u8)
+            jexpr_into(mut out, rhs)
+            out.push_byte(93u8)
+        },
+        .Concat { lhs, rhs, .. } => {
+            out.push_str("[\"concatenate\",")
+            jexpr_into(mut out, lhs)
+            out.push_byte(44u8)
+            jexpr_into(mut out, rhs)
+            out.push_byte(93u8)
+        },
+        .ListConcat { lhs, rhs } => {
+            out.push_str("[\"list-concatenate\",")
+            jexpr_into(mut out, lhs)
+            out.push_byte(44u8)
+            jexpr_into(mut out, rhs)
+            out.push_byte(93u8)
+        },
+        .Conditional { condition, then_expr, else_expr } => {
+            out.push_str("[\"if\",")
+            jexpr_into(mut out, condition)
+            out.push_byte(44u8)
+            jexpr_into(mut out, then_expr)
+            out.push_byte(44u8)
+            match else_expr {
+                .Some(x) => jexpr_into(mut out, x),
+                .None => out.push_str("null"),
+            }
+            out.push_byte(93u8)
+        },
+        .FormatString { parts, .. } => {
+            out.push_str("[\"format\"")
+            if parts.len() > 0u64 {
+                out.push_byte(44u8)
+                jw_str(mut out, parts[0].text)
+            }
+            for i in 1..parts.len() {
+                match parts[i].expr {
+                    .Some(x) => { out.push_byte(44u8); jexpr_into(mut out, x) },
+                    .None => (),
+                }
+                out.push_byte(44u8)
+                jw_str(mut out, parts[i].text)
+            }
+            out.push_byte(93u8)
+        },
+        .Group { inner } => jexpr_into(mut out, inner),
+        .Join { lhs, rhs, .. } => {
+            out.push_str("[\"join\",")
+            match lhs {
+                .Some(l) => jexpr_into(mut out, l),
+                .None => out.push_str("null"),
+            }
+            out.push_byte(44u8)
+            jexpr_into(mut out, rhs)
+            out.push_byte(93u8)
+        },
+        .List { elements } => {
+            out.push_str("[\"list\"")
+            for el in elements {
+                out.push_byte(44u8)
+                jexpr_into(mut out, el)
+            }
+            out.push_byte(93u8)
+        },
+        .Not { operand } => {
+            out.push_str("[\"not\",")
+            jexpr_into(mut out, operand)
+            out.push_byte(93u8)
+        },
+        .Or { lhs, rhs } => {
+            out.push_str("[\"or\",")
+            jexpr_into(mut out, lhs)
+            out.push_byte(44u8)
+            jexpr_into(mut out, rhs)
+            out.push_byte(93u8)
+        },
+        .Str { value, .. } | .ExpandString { value, .. } => jw_str(mut out, value),
+        .Var { name, .. } => {
+            out.push_str("[\"variable\",")
+            jw_str(mut out, name)
+            out.push_byte(93u8)
+        },
     }
-    out.push("}")
-    out
 }
 
 pub fn jexpr(e: Expr) -> str {
-    match e {
-        .And { lhs, rhs } => { let items: Vec<str> = Vec.new(); items.push("and".clone()); items.push(jstr("and".clone())); items.push(jexpr(lhs)); items.push(jexpr(rhs)); let out = "["; for i in 0..items.len() { if i>0u64 {out.push(",")}; if i==0u64 { out.push(jstr("and".clone())) } else { out.push(items[i]) } }; out.push("]"); out }
-        .Assert { condition, message, .. } => {
-            let out = "[\"assert\","
-            out.push(jexpr(condition))
-            out.push(",")
-            match message { .Some(m) => out.push(jexpr(m)), .None => out.push("null".clone()) }
-            out.push("]")
-            out
-        },
-        .Backtick { contents, .. } => { let out = "[\"evaluate\","; out.push(jstr(contents)); out.push("]"); out },
-        .Call { name, args, .. } => {
-            let out = "[\"call\","
-            out.push(jstr(name))
-            for a in args { out.push(","); out.push(jexpr(a)) }
-            out.push("]")
-            out
-        },
-        .Comparison { lhs, op, rhs, .. } => {
-            let out = "["
-            out.push(jstr(fmt_compare_op(op)))
-            out.push(",")
-            out.push(jexpr(lhs))
-            out.push(",")
-            out.push(jexpr(rhs))
-            out.push("]")
-            out
-        },
-        .Concat { lhs, rhs, .. } => {
-            let out = "[\"concatenate\","
-            out.push(jexpr(lhs)); out.push(","); out.push(jexpr(rhs)); out.push("]"); out
-        },
-        .ListConcat { lhs, rhs } => {
-            let out = "[\"list-concatenate\","
-            out.push(jexpr(lhs)); out.push(","); out.push(jexpr(rhs)); out.push("]"); out
-        },
-        .Conditional { condition, then_expr, else_expr } => {
-            let out = "[\"if\","
-            out.push(jexpr(condition)); out.push(","); out.push(jexpr(then_expr)); out.push(",")
-            match else_expr { .Some(x) => out.push(jexpr(x)), .None => out.push("null".clone()) }
-            out.push("]")
-            out
-        },
-        .FormatString { parts, .. } => {
-            let out = "[\"format\""
-            if parts.len() > 0u64 { out.push(","); out.push(jstr(parts[0].text)) }
-            for i in 1..parts.len() {
-                match parts[i].expr {
-                    .Some(x) => { out.push(","); out.push(jexpr(x)) },
-                    .None => (),
-                }
-                out.push(",")
-                out.push(jstr(parts[i].text))
-            }
-            out.push("]")
-            out
-        },
-        .Group { inner } => jexpr(inner),
-        .Join { lhs, rhs, .. } => {
-            let out = "[\"join\","
-            match lhs { .Some(l) => out.push(jexpr(l)), .None => out.push("null".clone()) }
-            out.push(","); out.push(jexpr(rhs)); out.push("]"); out
-        },
-        .List { elements } => {
-            let out = "[\"list\""
-            for el in elements { out.push(","); out.push(jexpr(el)) }
-            out.push("]")
-            out
-        },
-        .Not { operand } => { let out = "[\"not\","; out.push(jexpr(operand)); out.push("]"); out },
-        .Or { lhs, rhs } => { let out = "[\"or\","; out.push(jexpr(lhs)); out.push(","); out.push(jexpr(rhs)); out.push("]"); out },
-        .Str { value, .. } => jstr(value),
-        .ExpandString { value, .. } => jstr(value),
-        .Var { name, .. } => { let out = "[\"variable\","; out.push(jstr(name)); out.push("]"); out },
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    jexpr_into(mut out, e)
+    bytes_to_str(move out)
+}
+
+priv fn jw_patterns(mut out: std.bytes.Bytes, pats: Vec<str>) {
+    if pats.len() == 0u64 {
+        out.push_str("null")
+    } else {
+        out.push_byte(91u8)
+        let i = 0u64
+        for pat in pats {
+            if i > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, pat)
+            i += 1u64
+        }
+        out.push_byte(93u8)
     }
+}
+
+priv fn jparam_into(mut out: std.bytes.Bytes, p: Param) {
+    out.push_str("{\"default\":")
+    match p.default {
+        .Some(d) => jexpr_into(mut out, d),
+        .None => out.push_str("null"),
+    }
+    out.push_str(",\"export\":")
+    jw_bool(mut out, p.export)
+    out.push_str(",\"flag\":")
+    jw_bool(mut out, p.flag)
+    out.push_str(",\"help\":")
+    jw_opt_str(mut out, p.help)
+    out.push_str(",\"kind\":")
+    let kind = match p.kind { .Singular => "singular", .Plus => "plus", .Star => "star" }
+    jw_str(mut out, kind)
+    out.push_str(",\"long\":")
+    jw_opt_str(mut out, p.long)
+    out.push_str(",\"max\":")
+    jw_opt_u64(mut out, p.max)
+    out.push_str(",\"min\":")
+    jw_opt_u64(mut out, p.min)
+    out.push_str(",\"multiple\":")
+    jw_bool(mut out, p.multiple)
+    out.push_str(",\"name\":")
+    jw_str(mut out, p.name)
+    out.push_str(",\"pattern\":")
+    jw_patterns(mut out, p.patterns)
+    out.push_str(",\"short\":")
+    jw_opt_str(mut out, p.short)
+    out.push_str(",\"value\":")
+    match p.value_expr {
+        .Some(x) => jexpr_into(mut out, x),
+        .None => out.push_str("null"),
+    }
+    out.push_byte(125u8)
 }
 
 pub fn jparam(p: Param) -> str {
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("default".clone()); vals.push(match p.default { .Some(d) => jexpr(d), .None => "null".clone() })
-    keys.push("export".clone()); vals.push(jbool(p.export))
-    keys.push("flag".clone()); vals.push(jbool(p.flag))
-    keys.push("help".clone()); vals.push(jopt_str(p.help))
-    let kind = match p.kind { .Singular => "singular".clone(), .Plus => "plus".clone(), .Star => "star".clone() }
-    keys.push("kind".clone()); vals.push(jstr(kind))
-    keys.push("long".clone()); vals.push(jopt_str(p.long))
-    keys.push("max".clone()); vals.push(jopt_u64(p.max))
-    keys.push("min".clone()); vals.push(jopt_u64(p.min))
-    keys.push("multiple".clone()); vals.push(jbool(p.multiple))
-    keys.push("name".clone()); vals.push(jstr(p.name))
-    if p.patterns.len() == 0u64 {
-        keys.push("pattern".clone()); vals.push("null".clone())
-    } else {
-        let items: Vec<str> = Vec.new()
-        for pat in p.patterns { items.push(jstr(pat)) }
-        keys.push("pattern".clone()); vals.push(jarray(items))
+    let out = std.bytes.Bytes.with_capacity(128u64)
+    jparam_into(mut out, p)
+    bytes_to_str(move out)
+}
+
+priv fn jdep_into(mut out: std.bytes.Bytes, d: Dependency) {
+    let star_idx: Option<u64> = .None
+    let ai = 0u64
+    for a in d.args {
+        if a.starred && star_idx is .None { star_idx = .Some(ai) }
+        ai += 1u64
     }
-    keys.push("short".clone());
-    match p.short { .Some(s) => vals.push(jstr(s)), .None => vals.push("null".clone()) }
-    keys.push("value".clone()); vals.push(match p.value_expr { .Some(x) => jexpr(x), .None => "null".clone() })
-    jmap(keys, vals)
+    if star_idx is .None && d.starred && d.args.len() > 0u64 { star_idx = .Some(0u64) }
+    out.push_str("{\"arguments\":[")
+    let i = 0u64
+    for a in d.args {
+        if i > 0u64 { out.push_byte(44u8) }
+        jexpr_into(mut out, a.expr)
+        i += 1u64
+    }
+    out.push_str("],\"recipe\":")
+    jw_joined_path(mut out, d.target, "::")
+    out.push_str(",\"star\":")
+    jw_opt_u64(mut out, star_idx)
+    out.push_byte(125u8)
 }
 
 pub fn jdep(d: Dependency) -> str {
-    let args: Vec<str> = Vec.new()
-    let star_idx: Option<u64> = .None
-    for a in d.args {
-        if a.starred && star_idx is .None { star_idx = .Some(args.len()) }
-        args.push(jexpr(a.expr))
-    }
-    // Mapped dependency star position uses argument index.
-    if star_idx is .None && d.starred && args.len() > 0u64 { star_idx = .Some(0u64) }
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("arguments".clone()); vals.push(jarray(args))
-    keys.push("recipe".clone()); vals.push(jstr(join_path_components(d.target, "::".clone())))
-    keys.push("star".clone()); vals.push(jopt_u64(star_idx))
-    jmap(keys, vals)
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    jdep_into(mut out, d)
+    bytes_to_str(move out)
 }
 
 pub fn jattr_unit(name: str) -> bool {
@@ -196,100 +352,157 @@ pub fn jsignal_rank(name: str) -> u64 {
     else { 4u64 }
 }
 
-priv fn jarg_param(p: Param, pname: str) -> str {
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("help".clone()); vals.push(jopt_str(p.help))
-    keys.push("long".clone()); vals.push(jopt_str(p.long))
-    keys.push("max".clone()); vals.push(jopt_u64(p.max))
-    keys.push("min".clone()); vals.push(jopt_u64(p.min))
-    keys.push("name".clone()); vals.push(jstr(pname))
-    if p.patterns.len() == 0u64 {
-        keys.push("pattern".clone()); vals.push("null".clone())
-    } else {
-        let items: Vec<str> = Vec.new()
-        for pat in p.patterns { items.push(jstr(pat)) }
-        keys.push("pattern".clone()); vals.push(jarray(items))
+priv fn jw_signal_value(mut out: std.bytes.Bytes, a: Attr, idx: u64) {
+    match a.positional[idx] {
+        .Str { value, .. } => jw_str(mut out, value),
+        _ => (),
     }
-    keys.push("short".clone()); vals.push(match p.short { .Some(s) => jstr(s), .None => "null".clone() })
-    keys.push("value".clone()); vals.push(match p.value_expr { .Some(x) => jexpr(x), .None => "null".clone() })
-    "{\"arg\":${jmap(keys, vals)}}"
 }
 
-pub fn jattr(a: Attr, recipe: Recipe) -> str {
+priv fn jarg_param_into(mut out: std.bytes.Bytes, p: Param, pname: str) {
+    out.push_str("{\"arg\":{\"help\":")
+    jw_opt_str(mut out, p.help)
+    out.push_str(",\"long\":")
+    jw_opt_str(mut out, p.long)
+    out.push_str(",\"max\":")
+    jw_opt_u64(mut out, p.max)
+    out.push_str(",\"min\":")
+    jw_opt_u64(mut out, p.min)
+    out.push_str(",\"name\":")
+    jw_str(mut out, pname)
+    out.push_str(",\"pattern\":")
+    jw_patterns(mut out, p.patterns)
+    out.push_str(",\"short\":")
+    jw_opt_str(mut out, p.short)
+    out.push_str(",\"value\":")
+    match p.value_expr {
+        .Some(x) => jexpr_into(mut out, x),
+        .None => out.push_str("null"),
+    }
+    out.push_str("}}")
+}
+
+priv fn jw_last_kw_any(mut out: std.bytes.Bytes, a: Attr, key: str) {
+    let idx: Option<u64> = .None
+    for ki in 0..a.keywords.len() {
+        if a.keywords[ki].name == key { idx = .Some(ki) }
+    }
+    match idx {
+        .Some(ki) => match a.keywords[ki].value {
+            .Some(e) => jexpr_into(mut out, e),
+            .None => out.push_str("null"),
+        },
+        .None => out.push_str("null"),
+    }
+}
+
+priv fn jw_last_kw_some(mut out: std.bytes.Bytes, a: Attr, key: str) {
+    let idx: Option<u64> = .None
+    for ki in 0..a.keywords.len() {
+        if a.keywords[ki].name == key {
+            match a.keywords[ki].value {
+                .Some(_) => idx = .Some(ki),
+                .None => (),
+            }
+        }
+    }
+    match idx {
+        .Some(ki) => match a.keywords[ki].value {
+            .Some(e) => jexpr_into(mut out, e),
+            .None => out.push_str("null"),
+        },
+        .None => out.push_str("null"),
+    }
+}
+
+priv fn jattr_into(mut out: std.bytes.Bytes, a: Attr, recipe: Recipe) {
     let name = a.name
     if jattr_unit(name) {
-        return jstr(name)
+        jw_str(mut out, name)
+        return
     }
     if name == "continue" {
-        let sigs: Vec<str> = Vec.new()
-        for e in a.positional {
-            match e {
-                .Str { value, .. } => sigs.push(value.clone()),
+        let sigs: Vec<u64> = Vec.new()
+        for i in 0..a.positional.len() {
+            match a.positional[i] {
+                .Str { .. } => sigs.push(i),
                 _ => (),
             }
         }
-        // sort by signal order
         let i = 1u64
         while i < sigs.len() {
-            let key = sigs[i].clone()
+            let key = sigs[i]
+            let key_rank = match a.positional[key] { .Str { value, .. } => jsignal_rank(value), _ => 4u64 }
             let j = i
-            while j > 0u64 && jsignal_rank(sigs[j - 1u64]) > jsignal_rank(key) {
-                sigs[j] = sigs[j - 1u64].clone()
+            while j > 0u64 {
+                let prev_rank = match a.positional[sigs[j - 1u64]] { .Str { value, .. } => jsignal_rank(value), _ => 4u64 }
+                if prev_rank <= key_rank { break }
+                sigs[j] = sigs[j - 1u64]
                 j -= 1u64
             }
             sigs[j] = key
             i += 1u64
         }
-        let items: Vec<str> = Vec.new()
-        for s in sigs { items.push(jstr(s)) }
-        return "{\"continue\":${jarray(items)}}"
+        out.push_str("{\"continue\":[")
+        let si = 0u64
+        for idx in sigs {
+            if si > 0u64 { out.push_byte(44u8) }
+            jw_signal_value(mut out, a, idx)
+            si += 1u64
+        }
+        out.push_str("]}")
+        return
     }
     if name == "metadata" {
-        let items: Vec<str> = Vec.new()
+        out.push_str("{\"metadata\":[")
+        let i = 0u64
         for e in a.positional {
+            if i > 0u64 { out.push_byte(44u8) }
             match e {
-                .Str { value, .. } => items.push(jstr(value)),
-                _ => items.push(jexpr(e)),
+                .Str { value, .. } => jw_str(mut out, value),
+                _ => jexpr_into(mut out, e),
             }
+            i += 1u64
         }
-        return "{\"metadata\":${jarray(items)}}"
+        out.push_str("]}")
+        return
     }
-    if name == "doc" || name == "confirm" || name == "timestamp" {
-        let val = if a.positional.len() > 0u64 { jexpr(a.positional[0]) } else { "null".clone() }
-        return "{\"${name}\":${val}}"
-    }
-    if name == "working-directory" || name == "extension" || name == "group" {
-        let val = if a.positional.len() > 0u64 { jexpr(a.positional[0]) } else { "null".clone() }
-        return "{\"${name}\":${val}}"
+    if name == "doc" || name == "confirm" || name == "timestamp" || name == "working-directory" || name == "extension" || name == "group" {
+        out.push_str("{\"")
+        out.push_str(name)
+        out.push_str("\":")
+        if a.positional.len() > 0u64 { jexpr_into(mut out, a.positional[0]) } else { out.push_str("null") }
+        out.push_byte(125u8)
+        return
     }
     if name == "env" {
-        let items: Vec<str> = Vec.new()
-        for e in a.positional { items.push(jexpr(e)) }
-        return "{\"env\":${jarray(items)}}"
+        out.push_str("{\"env\":[")
+        let i = 0u64
+        for e in a.positional {
+            if i > 0u64 { out.push_byte(44u8) }
+            jexpr_into(mut out, e)
+            i += 1u64
+        }
+        out.push_str("]}")
+        return
     }
     if name == "dotenv" {
-        let path = "null".clone()
-        for kw in a.keywords {
-            if kw.name == "path" {
-                match kw.value { .Some(e) => path = jexpr(e), .None => () }
-            }
-        }
-        return "{\"dotenv\":{\"path\":${path}}}"
+        out.push_str("{\"dotenv\":{\"path\":")
+        jw_last_kw_some(mut out, a, "path")
+        out.push_str("}}")
+        return
     }
     if name == "cache" {
-        let envv = "null".clone()
-        let extra = "null".clone()
-        let inputs = "null".clone()
-        let outputs = "null".clone()
-        for kw in a.keywords {
-            let jv = match kw.value { .Some(e) => jexpr(e), .None => "null".clone() }
-            if kw.name == "environment" { envv = jv }
-            else if kw.name == "extra" { extra = jv }
-            else if kw.name == "inputs" { inputs = jv }
-            else if kw.name == "outputs" { outputs = jv }
-        }
-        return "{\"cache\":{\"environment\":${envv},\"extra\":${extra},\"inputs\":${inputs},\"outputs\":${outputs}}}"
+        out.push_str("{\"cache\":{\"environment\":")
+        jw_last_kw_any(mut out, a, "environment")
+        out.push_str(",\"extra\":")
+        jw_last_kw_any(mut out, a, "extra")
+        out.push_str(",\"inputs\":")
+        jw_last_kw_any(mut out, a, "inputs")
+        out.push_str(",\"outputs\":")
+        jw_last_kw_any(mut out, a, "outputs")
+        out.push_str("}}")
+        return
     }
     if name == "arg" {
         let pname = if a.positional.len() > 0u64 {
@@ -297,76 +510,134 @@ pub fn jattr(a: Attr, recipe: Recipe) -> str {
         } else { "" }
         let idx = find_param_index(recipe.params, pname)
         if idx >= 0i64 {
-            return jarg_param(recipe.params[idx.to_u64()], pname)
+            jarg_param_into(mut out, recipe.params[idx.to_u64()], pname)
+        } else {
+            jarg_param_into(mut out, dummy_param(), pname)
         }
-        let dp = dummy_param()
-        return jarg_param(dp, pname)
+        return
     }
     if name == "script" {
-        if a.positional.len() == 0u64 { return "{\"script\":null}" }
-        let items: Vec<str> = Vec.new()
-        for e in a.positional {
-            match e { .Str { value, .. } => items.push(jstr(value)), _ => items.push(jexpr(e)) }
+        if a.positional.len() == 0u64 {
+            out.push_str("{\"script\":null}")
+            return
         }
         let cmd = match a.positional[0] { .Str { value, .. } => value, _ => "" }
-        let args: Vec<str> = Vec.new()
-        for i in 1..a.positional.len() {
-            match a.positional[i] { .Str { value, .. } => args.push(jstr(value)), _ => args.push(jexpr(a.positional[i])) }
+        out.push_str("{\"script\":{\"command\":")
+        jw_str(mut out, cmd)
+        out.push_str(",\"arguments\":[")
+        let i = 1u64
+        while i < a.positional.len() {
+            if i > 1u64 { out.push_byte(44u8) }
+            match a.positional[i] {
+                .Str { value, .. } => jw_str(mut out, value),
+                _ => jexpr_into(mut out, a.positional[i]),
+            }
+            i += 1u64
         }
-        return "{\"script\":{\"command\":${jstr(cmd)},\"arguments\":${jarray(args)}}}"
+        out.push_str("]}}")
+        return
     }
-    // Fallback: unit-like or argument string representation.
-    if a.positional.len() == 0u64 && a.keywords.len() == 0u64 { return jstr(name) }
-    let val = if a.positional.len() > 0u64 { jexpr(a.positional[0]) } else { "null".clone() }
-    "{\"${name}\":${val}}"
+    if a.positional.len() == 0u64 && a.keywords.len() == 0u64 {
+        jw_str(mut out, name)
+        return
+    }
+    out.push_str("{\"")
+    out.push_str(name)
+    out.push_str("\":")
+    if a.positional.len() > 0u64 { jexpr_into(mut out, a.positional[0]) } else { out.push_str("null") }
+    out.push_byte(125u8)
+}
+
+pub fn jattr(a: Attr, recipe: Recipe) -> str {
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    jattr_into(mut out, a, recipe)
+    bytes_to_str(move out)
 }
 
 pub fn dummy_param() -> Param {
     Param { name: "".clone(), default: .None, export: false, kind: .Singular, flag: false, long: .None, short: .None, help: .None, value_name: .None, min: .None, max: .None, multiple: false, patterns: Vec.new(), value_expr: .None, line: 0u64, col: 0u64 }
 }
 
-pub fn jrecipe(r: Recipe, jf: Justfile) -> str {
-    let attrs: Vec<str> = Vec.new()
-    for a in r.attributes { attrs.push(jattr(a, r)) }
-    let body: Vec<str> = Vec.new()
+priv fn jw_recipe_doc(mut out: std.bytes.Bytes, r: Recipe) {
+    for a in r.attributes {
+        if a.name == "doc" {
+            if a.positional.len() > 0u64 {
+                match a.positional[0] {
+                    .Str { value, .. } => { jw_str(mut out, value); return },
+                    _ => { out.push_str("null"); return },
+                }
+            }
+            out.push_str("null")
+            return
+        }
+    }
+    jw_opt_str(mut out, r.doc)
+}
+
+priv fn jrecipe_into(mut out: std.bytes.Bytes, r: Recipe, jf: Justfile) {
+    out.push_str("{\"attributes\":[")
+    let ai = 0u64
+    for a in r.attributes {
+        if ai > 0u64 { out.push_byte(44u8) }
+        jattr_into(mut out, a, r)
+        ai += 1u64
+    }
+    out.push_str("],\"body\":[")
+    let bi = 0u64
     for line in r.body {
-        let frags: Vec<str> = Vec.new()
+        if bi > 0u64 { out.push_byte(44u8) }
+        out.push_byte(91u8)
+        let fi = 0u64
         for f in line.fragments {
+            if fi > 0u64 { out.push_byte(44u8) }
             match f {
-                .Text { text } => frags.push(jstr(text)),
+                .Text { text } => jw_str(mut out, text),
                 .Interp { expr } => {
-                    let one: Vec<str> = Vec.new()
-                    one.push(jexpr(expr))
-                    frags.push(jarray(one))
+                    out.push_byte(91u8)
+                    jexpr_into(mut out, expr)
+                    out.push_byte(93u8)
                 },
             }
+            fi += 1u64
         }
-        body.push(jarray(frags))
+        out.push_byte(93u8)
+        bi += 1u64
     }
-    let deps: Vec<str> = Vec.new()
-    for d in r.deps { deps.push(jdep(d)) }
-    let params: Vec<str> = Vec.new()
-    for p in r.params { params.push(jparam(p)) }
-    let doc = json_recipe_doc(r)
-    let namepath = if jf.module_path.len() == 0u64 {
-        r.name.clone()
-    } else {
-        "${join_path_components(jf.module_path, "::".clone())}::${r.name}"
+    out.push_str("],\"dependencies\":[")
+    let di = 0u64
+    for d in r.deps {
+        if di > 0u64 { out.push_byte(44u8) }
+        jdep_into(mut out, d)
+        di += 1u64
     }
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("attributes".clone()); vals.push(jarray(attrs))
-    keys.push("body".clone()); vals.push(jarray(body))
-    keys.push("dependencies".clone()); vals.push(jarray(deps))
-    keys.push("doc".clone()); vals.push(jopt_str(doc))
-    keys.push("name".clone()); vals.push(jstr(r.name))
-    keys.push("namepath".clone()); vals.push(jstr(namepath))
-    keys.push("parameters".clone()); vals.push(jarray(params))
-    keys.push("priors".clone()); vals.push(u64_str(r.priors))
-    keys.push("private".clone()); vals.push(jbool(r.private || r.name.byte(0u64) == 95u8))
-    keys.push("quiet".clone()); vals.push(jbool(r.quiet))
-    keys.push("shebang".clone()); vals.push(jbool(r.shebang))
-    jmap(keys, vals)
+    out.push_str("],\"doc\":")
+    jw_recipe_doc(mut out, r)
+    out.push_str(",\"name\":")
+    jw_str(mut out, r.name)
+    out.push_str(",\"namepath\":")
+    jw_namepath(mut out, jf.module_path, r.name)
+    out.push_str(",\"parameters\":[")
+    let pi = 0u64
+    for p in r.params {
+        if pi > 0u64 { out.push_byte(44u8) }
+        jparam_into(mut out, p)
+        pi += 1u64
+    }
+    out.push_str("],\"priors\":")
+    out.push_u64(r.priors)
+    out.push_str(",\"private\":")
+    jw_bool(mut out, r.private || r.name.byte(0u64) == 95u8)
+    out.push_str(",\"quiet\":")
+    jw_bool(mut out, r.quiet)
+    out.push_str(",\"shebang\":")
+    jw_bool(mut out, r.shebang)
+    out.push_byte(125u8)
+}
+
+pub fn jrecipe(r: Recipe, jf: Justfile) -> str {
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    jrecipe_into(mut out, r, jf)
+    bytes_to_str(move out)
 }
 
 pub fn json_recipe_doc(r: Recipe) -> Option<str> {
@@ -384,94 +655,181 @@ pub fn json_recipe_doc(r: Recipe) -> Option<str> {
     r.doc.clone()
 }
 
+priv fn jalias_into(mut out: std.bytes.Bytes, a: Alias) {
+    out.push_str("{\"attributes\":[")
+    if a.attributes.len() > 0u64 {
+        let dr = dummy_recipe()
+        let ai = 0u64
+        for at in a.attributes {
+            if ai > 0u64 { out.push_byte(44u8) }
+            jattr_into(mut out, at, dr)
+            ai += 1u64
+        }
+    }
+    out.push_str("],\"name\":")
+    jw_str(mut out, a.name)
+    out.push_str(",\"target\":")
+    jw_joined_path(mut out, a.target, "::")
+    out.push_byte(125u8)
+}
+
 pub fn jalias(a: Alias, root: Justfile, module_path: Vec<str>) -> str {
-    let attrs: Vec<str> = Vec.new()
-    let dr = dummy_recipe()
-    for at in a.attributes { attrs.push(jattr(at, dr)) }
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("attributes".clone()); vals.push(jarray(attrs))
-    keys.push("name".clone()); vals.push(jstr(a.name))
-    keys.push("target".clone()); vals.push(jstr(join_path_components(a.target, "::".clone())))
+    let out = std.bytes.Bytes.with_capacity(96u64)
+    jalias_into(mut out, a)
     let _ = root
     let _ = module_path
-    jmap(keys, vals)
+    bytes_to_str(move out)
+}
+
+priv fn jassignment_into(mut out: std.bytes.Bytes, a: Assignment) {
+    out.push_str("{\"eager\":")
+    jw_bool(mut out, a.eager)
+    out.push_str(",\"export\":")
+    jw_bool(mut out, a.export)
+    out.push_str(",\"name\":")
+    jw_str(mut out, a.name)
+    out.push_str(",\"private\":")
+    jw_bool(mut out, a.private || a.name.byte(0u64) == 95u8)
+    out.push_str(",\"value\":")
+    jexpr_into(mut out, a.value)
+    out.push_byte(125u8)
 }
 
 pub fn jassignment(a: Assignment) -> str {
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("eager".clone()); vals.push(jbool(a.eager))
-    keys.push("export".clone()); vals.push(jbool(a.export))
-    keys.push("name".clone()); vals.push(jstr(a.name))
-    keys.push("private".clone()); vals.push(jbool(a.private || a.name.byte(0u64) == 95u8))
-    keys.push("value".clone()); vals.push(jexpr(a.value))
-    jmap(keys, vals)
+    let out = std.bytes.Bytes.with_capacity(96u64)
+    jassignment_into(mut out, a)
+    bytes_to_str(move out)
+}
+
+priv fn jinterp_into(mut out: std.bytes.Bytes, parts: Vec<str>) {
+    if parts.len() == 0u64 {
+        out.push_str("null")
+        return
+    }
+    out.push_str("{\"command\":")
+    jw_str(mut out, parts[0])
+    out.push_str(",\"arguments\":[")
+    let i = 1u64
+    while i < parts.len() {
+        if i > 1u64 { out.push_byte(44u8) }
+        jw_str(mut out, parts[i])
+        i += 1u64
+    }
+    out.push_str("]}")
 }
 
 pub fn jinterp(parts: Vec<str>) -> str {
-    if parts.len() == 0u64 { return "null".clone() }
-    let cmd = parts[0].clone()
-    let args: Vec<str> = Vec.new()
-    for i in 1..parts.len() { args.push(jstr(parts[i])) }
-    "{\"command\":${jstr(cmd)},\"arguments\":${jarray(args)}}"
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    jinterp_into(mut out, parts)
+    bytes_to_str(move out)
+}
+
+priv fn jdotenv_val_into(mut out: std.bytes.Bytes, list: Option<Vec<str>>) {
+    match list {
+        .Some(v) => {
+            if v.len() == 0u64 { out.push_str("null"); return }
+            if v.len() == 1u64 { jw_str(mut out, v[0]); return }
+            out.push_byte(91u8)
+            let i = 0u64
+            for x in v {
+                if i > 0u64 { out.push_byte(44u8) }
+                jw_str(mut out, x)
+                i += 1u64
+            }
+            out.push_byte(93u8)
+        },
+        .None => out.push_str("null"),
+    }
 }
 
 pub fn jdotenv_val(list: Option<Vec<str>>) -> str {
-    match list {
+    let out = std.bytes.Bytes.with_capacity(32u64)
+    jdotenv_val_into(mut out, list)
+    bytes_to_str(move out)
+}
+
+priv fn jsettings_into(mut out: std.bytes.Bytes, jf: Justfile) {
+    let s = jf.settings
+    out.push_str("{\"allow_duplicate_recipes\":")
+    jw_bool(mut out, s.allow_duplicate_recipes)
+    out.push_str(",\"allow_duplicate_variables\":")
+    jw_bool(mut out, s.allow_duplicate_variables)
+    out.push_str(",\"default_list\":")
+    jw_bool(mut out, s.default_list)
+    out.push_str(",\"default_script\":")
+    jw_bool(mut out, s.default_script)
+    out.push_str(",\"dotenv_command\":[")
+    match s.dotenv_command_list {
         .Some(v) => {
-            if v.len() == 0u64 { return "null".clone() }
-            if v.len() == 1u64 { return jstr(v[0]) }
-            let items: Vec<str> = Vec.new()
-            for x in v { items.push(jstr(x)) }
-            jarray(items)
+            let i = 0u64
+            for x in v {
+                if i > 0u64 { out.push_byte(44u8) }
+                jw_str(mut out, x)
+                i += 1u64
+            }
         },
-        .None => "null".clone(),
+        .None => (),
     }
+    out.push_str("],\"dotenv_filename\":")
+    jdotenv_val_into(mut out, s.dotenv_filename_list)
+    out.push_str(",\"dotenv_load\":")
+    jw_bool(mut out, s.dotenv_load)
+    out.push_str(",\"dotenv_override\":")
+    jw_bool(mut out, s.dotenv_override)
+    out.push_str(",\"dotenv_path\":")
+    jdotenv_val_into(mut out, s.dotenv_path_list)
+    out.push_str(",\"dotenv_required\":")
+    jw_bool(mut out, s.dotenv_required)
+    out.push_str(",\"dry_run\":")
+    if s.dry_run == "recipes" { jw_str(mut out, "recipes") } else { jw_str(mut out, "all") }
+    out.push_str(",\"export\":")
+    jw_bool(mut out, s.export)
+    out.push_str(",\"fallback\":")
+    jw_bool(mut out, s.fallback)
+    out.push_str(",\"guards\":")
+    jw_bool(mut out, s.guards)
+    out.push_str(",\"ignore_comments\":")
+    jw_bool(mut out, s.ignore_comments)
+    out.push_str(",\"indentation\":")
+    jw_opt_str(mut out, s.indentation)
+    out.push_str(",\"lazy\":")
+    jw_bool(mut out, s.lazy)
+    out.push_str(",\"lists\":")
+    jw_bool(mut out, s.lists)
+    out.push_str(",\"no_cd\":")
+    jw_bool(mut out, s.no_cd)
+    out.push_str(",\"no_exit_message\":")
+    jw_bool(mut out, s.no_exit_message)
+    out.push_str(",\"positional_arguments\":")
+    jw_bool(mut out, s.positional_arguments)
+    out.push_str(",\"quiet\":")
+    jw_bool(mut out, s.quiet)
+    out.push_str(",\"script_interpreter\":")
+    match s.script_interpreter_evaluated {
+        .Some(parts) => jinterp_into(mut out, parts),
+        .None => out.push_str("null"),
+    }
+    out.push_str(",\"shell\":")
+    match s.shell_evaluated {
+        .Some(parts) => jinterp_into(mut out, parts),
+        .None => out.push_str("null"),
+    }
+    out.push_str(",\"tempdir\":")
+    jw_opt_str(mut out, s.tempdir_evaluated)
+    out.push_str(",\"unstable\":")
+    jw_bool(mut out, s.unstable)
+    out.push_str(",\"windows_powershell\":")
+    jw_bool(mut out, s.windows_powershell)
+    out.push_str(",\"windows_shell\":null")
+    out.push_str(",\"working_directory\":")
+    jw_opt_str(mut out, s.working_directory_evaluated)
+    out.push_byte(125u8)
 }
 
 pub fn jsettings(jf: Justfile) -> str {
-    let s = jf.settings
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("allow_duplicate_recipes".clone()); vals.push(jbool(s.allow_duplicate_recipes))
-    keys.push("allow_duplicate_variables".clone()); vals.push(jbool(s.allow_duplicate_variables))
-    keys.push("default_list".clone()); vals.push(jbool(s.default_list))
-    keys.push("default_script".clone()); vals.push(jbool(s.default_script))
-    let dc: Vec<str> = Vec.new()
-    match s.dotenv_command_list {
-        .Some(v) => { for x in v { dc.push(jstr(x)) } },
-        .None => (),
-    }
-    keys.push("dotenv_command".clone()); vals.push(jarray(dc))
-    keys.push("dotenv_filename".clone()); vals.push(jdotenv_val(s.dotenv_filename_list))
-    keys.push("dotenv_load".clone()); vals.push(jbool(s.dotenv_load))
-    keys.push("dotenv_override".clone()); vals.push(jbool(s.dotenv_override))
-    keys.push("dotenv_path".clone()); vals.push(jdotenv_val(s.dotenv_path_list))
-    keys.push("dotenv_required".clone()); vals.push(jbool(s.dotenv_required))
-    let dry = if s.dry_run == "recipes" { "recipes".clone() } else { "all".clone() }
-    keys.push("dry_run".clone()); vals.push(jstr(dry))
-    keys.push("export".clone()); vals.push(jbool(s.export))
-    keys.push("fallback".clone()); vals.push(jbool(s.fallback))
-    keys.push("guards".clone()); vals.push(jbool(s.guards))
-    keys.push("ignore_comments".clone()); vals.push(jbool(s.ignore_comments))
-    keys.push("indentation".clone()); vals.push(jopt_str(s.indentation))
-    keys.push("lazy".clone()); vals.push(jbool(s.lazy))
-    keys.push("lists".clone()); vals.push(jbool(s.lists))
-    keys.push("no_cd".clone()); vals.push(jbool(s.no_cd))
-    keys.push("no_exit_message".clone()); vals.push(jbool(s.no_exit_message))
-    keys.push("positional_arguments".clone()); vals.push(jbool(s.positional_arguments))
-    keys.push("quiet".clone()); vals.push(jbool(s.quiet))
-    keys.push("script_interpreter".clone());
-    match s.script_interpreter_evaluated { .Some(parts) => vals.push(jinterp(parts)), .None => vals.push("null".clone()) }
-    keys.push("shell".clone());
-    match s.shell_evaluated { .Some(parts) => vals.push(jinterp(parts)), .None => vals.push("null".clone()) }
-    keys.push("tempdir".clone()); vals.push(jopt_str(s.tempdir_evaluated))
-    keys.push("unstable".clone()); vals.push(jbool(s.unstable))
-    keys.push("windows_powershell".clone()); vals.push(jbool(s.windows_powershell))
-    keys.push("windows_shell".clone()); vals.push("null".clone())
-    keys.push("working_directory".clone()); vals.push(jopt_str(s.working_directory_evaluated))
-    jmap(keys, vals)
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    jsettings_into(mut out, jf)
+    bytes_to_str(move out)
 }
 
 pub fn jmodule_doc(m: Module, jf: Justfile) -> Option<str> {
@@ -505,22 +863,23 @@ pub fn jmodule_groups(m: Module) -> Vec<str> {
     out
 }
 
-priv fn jdefault_recipe_name(jf: Justfile) -> Option<str> {
+priv fn jw_default_recipe(mut out: std.bytes.Bytes, jf: Justfile) {
     for r in jf.recipes {
-        if has_attr(r.attributes, "default") { return .Some(r.name.clone()) }
+        if has_attr(r.attributes, "default") { jw_str(mut out, r.name); return }
     }
     let found = false
+    let best_idx = 0u64
     let best_line = 0u64
-    let best_name = ""
-    for r in jf.recipes {
+    for i in 0..jf.recipes.len() {
+        let r = jf.recipes[i]
         if r.source_path != jf.path { continue }
         if !found || r.line < best_line {
             found = true
             best_line = r.line
-            best_name = r.name.clone()
+            best_idx = i
         }
     }
-    if found { .Some(best_name) } else { .None }
+    if found { jw_str(mut out, jf.recipes[best_idx].name) } else { out.push_str("null") }
 }
 
 priv fn jalias_target_resolves(
@@ -543,94 +902,172 @@ priv fn jalias_target_resolves(
     false
 }
 
-pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
-    // Assignments (unique names, later preferred).
-    let assign_names: Vec<str> = Vec.new()
-    let assign_vals: Vec<str> = Vec.new()
-    let assign_idx: Map<str, u64> = Map.new()
-    for a in jf.assignments {
-        let jv = jassignment(a)
-        if assign_idx.lookup_str(a.name) is .Some(ix) { assign_vals[ix] = jv } else {
-            let ix = assign_names.len()
-            assign_idx.insert(a.name.clone(), ix)
-            assign_names.push(a.name.clone())
-            assign_vals.push(jv)
-        }
+priv fn jmodule_into(mut out: std.bytes.Bytes, jf: Justfile, module_doc: Option<str>, groups: Vec<str>) {
+    let assign_seen: Map<str, u64> = Map.new()
+    let assign_dup = false
+    for i in 0..jf.assignments.len() {
+        let nm = jf.assignments[i].name
+        if assign_seen.lookup_str(nm) is .Some(_) { assign_dup = true } else { assign_seen.insert_str_view(nm, i) }
     }
-    // Recipes.
-    let recipe_names: Vec<str> = Vec.new()
-    let recipe_vals: Vec<str> = Vec.new()
-    let recipe_idx: Map<str, u64> = Map.new()
-    for r in jf.recipes {
-        let jv = jrecipe(r, jf)
-        if recipe_idx.lookup_str(r.name) is .Some(ix) { recipe_vals[ix] = jv } else {
-            let ix = recipe_names.len()
-            recipe_idx.insert(r.name.clone(), ix)
-            recipe_names.push(r.name.clone())
-            recipe_vals.push(jv)
-        }
+    let recipe_present: Map<str, u64> = Map.new()
+    let recipe_dup = false
+    for i in 0..jf.recipes.len() {
+        let nm = jf.recipes[i].name
+        if recipe_present.lookup_str(nm) is .Some(_) { recipe_dup = true } else { recipe_present.insert_str_view(nm, i) }
     }
-    // Aliases (recipe aliases only; module aliases are skipped in JSON).
     let alias_first: Map<str, u64> = Map.new()
     for i in 0..jf.aliases.len() {
         let a = jf.aliases[i]
-        if alias_first.lookup_str(a.name) is .None { alias_first.insert(a.name.clone(), i) }
+        if alias_first.lookup_str(a.name) is .None { alias_first.insert_str_view(a.name, i) }
     }
-    let alias_names: Vec<str> = Vec.new()
-    let alias_vals: Vec<str> = Vec.new()
-    let alias_idx: Map<str, u64> = Map.new()
-    for a in jf.aliases {
-        if !jalias_target_resolves(jf, a.target, 0u64, recipe_idx, alias_first) { continue }
-        let jv = jalias(a, jf, jf.module_path)
-        if alias_idx.lookup_str(a.name) is .Some(ix) { alias_vals[ix] = jv } else {
-            let ix = alias_names.len()
-            alias_idx.insert(a.name.clone(), ix)
-            alias_names.push(a.name.clone())
-            alias_vals.push(jv)
+    let selected: Vec<u64> = Vec.new()
+    let alias_dup = false
+    let alias_seen: Map<str, u64> = Map.new()
+    for i in 0..jf.aliases.len() {
+        let a = jf.aliases[i]
+        if !jalias_target_resolves(jf, a.target, 0u64, recipe_present, alias_first) { continue }
+        selected.push(i)
+        if alias_seen.lookup_str(a.name) is .Some(_) { alias_dup = true } else { alias_seen.insert_str_view(a.name, i) }
+    }
+
+    out.push_str("{\"aliases\":")
+    if !alias_dup {
+        out.push_byte(123u8)
+        for k in 0..selected.len() {
+            if k > 0u64 { out.push_byte(44u8) }
+            let a = jf.aliases[selected[k]]
+            jw_str(mut out, a.name)
+            out.push_byte(58u8)
+            jalias_into(mut out, a)
         }
+        out.push_byte(125u8)
+    } else {
+        let names: Vec<str> = Vec.new()
+        let vals: Vec<str> = Vec.new()
+        let idx: Map<str, u64> = Map.new()
+        for k in 0..selected.len() {
+            let jv = jalias(jf.aliases[selected[k]], jf, jf.module_path)
+            let a = jf.aliases[selected[k]]
+            if idx.lookup_str(a.name) is .Some(ix) { vals[ix] = jv } else {
+                let ix = names.len()
+                idx.insert_str_view(a.name, ix)
+                names.push(a.name.clone())
+                vals.push(jv)
+            }
+        }
+        jw_jmap_raw(mut out, names, vals)
     }
-    // Modules.
-    let mod_names: Vec<str> = Vec.new()
-    let mod_vals: Vec<str> = Vec.new()
+
+    out.push_str(",\"assignments\":")
+    if !assign_dup {
+        out.push_byte(123u8)
+        let i = 0u64
+        for a in jf.assignments {
+            if i > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, a.name)
+            out.push_byte(58u8)
+            jassignment_into(mut out, a)
+            i += 1u64
+        }
+        out.push_byte(125u8)
+    } else {
+        let names: Vec<str> = Vec.new()
+        let vals: Vec<str> = Vec.new()
+        let idx: Map<str, u64> = Map.new()
+        for a in jf.assignments {
+            let jv = jassignment(a)
+            if idx.lookup_str(a.name) is .Some(ix) { vals[ix] = jv } else {
+                let ix = names.len()
+                idx.insert_str_view(a.name, ix)
+                names.push(a.name.clone())
+                vals.push(jv)
+            }
+        }
+        jw_jmap_raw(mut out, names, vals)
+    }
+
+    out.push_str(",\"doc\":")
+    jw_opt_str(mut out, module_doc)
+    out.push_str(",\"first\":")
+    jw_default_recipe(mut out, jf)
+    out.push_str(",\"groups\":[")
+    let gi = 0u64
+    for g in groups {
+        if gi > 0u64 { out.push_byte(44u8) }
+        jw_str(mut out, g)
+        gi += 1u64
+    }
+    out.push_str("],\"module_path\":")
+    jw_joined_path(mut out, jf.module_path, "::")
+    out.push_str(",\"modules\":{")
+    let mi = 0u64
     for m in jf.modules {
         if m.loaded is .Some(child) {
+            if mi > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, m.name)
+            out.push_byte(58u8)
             let cdoc = jmodule_doc(m, child)
             let cgroups = jmodule_groups(m)
-            let jv = jmodule(child, cdoc, cgroups)
-            mod_names.push(m.name.clone())
-            mod_vals.push(jv)
+            jmodule_into(mut out, child, cdoc, cgroups)
+            mi += 1u64
         }
     }
-    // Unexports sorted.
+    out.push_str("},\"recipes\":")
+    if !recipe_dup {
+        out.push_byte(123u8)
+        let i = 0u64
+        for r in jf.recipes {
+            if i > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, r.name)
+            out.push_byte(58u8)
+            jrecipe_into(mut out, r, jf)
+            i += 1u64
+        }
+        out.push_byte(125u8)
+    } else {
+        let names: Vec<str> = Vec.new()
+        let vals: Vec<str> = Vec.new()
+        let idx: Map<str, u64> = Map.new()
+        for r in jf.recipes {
+            let jv = jrecipe(r, jf)
+            if idx.lookup_str(r.name) is .Some(ix) { vals[ix] = jv } else {
+                let ix = names.len()
+                idx.insert_str_view(r.name, ix)
+                names.push(r.name.clone())
+                vals.push(jv)
+            }
+        }
+        jw_jmap_raw(mut out, names, vals)
+    }
+    out.push_str(",\"settings\":")
+    jsettings_into(mut out, jf)
+    out.push_str(",\"source\":")
+    jw_str(mut out, jf.path)
+    out.push_str(",\"unexports\":[")
     let ux: Vec<str> = Vec.new()
     for u in jf.unexports { ux.push(u.clone()) }
     ux.sort()
-    let ux_json: Vec<str> = Vec.new()
-    for u in ux { ux_json.push(jstr(u)) }
-    let first = match jdefault_recipe_name(jf) { .Some(name) => jopt_str(.Some(name)), .None => "null".clone() }
-    let grp: Vec<str> = Vec.new()
-    for g in groups { grp.push(jstr(g)) }
-    let keys: Vec<str> = Vec.new()
-    let vals: Vec<str> = Vec.new()
-    keys.push("aliases".clone()); vals.push(jmap(alias_names, alias_vals))
-    keys.push("assignments".clone()); vals.push(jmap(assign_names, assign_vals))
-    keys.push("doc".clone()); vals.push(jopt_str(module_doc))
-    keys.push("first".clone()); vals.push(first)
-    keys.push("groups".clone()); vals.push(jarray(grp))
-    keys.push("module_path".clone()); vals.push(jstr(join_path_components(jf.module_path, "::".clone())))
-    keys.push("modules".clone()); vals.push(jmap(mod_names, mod_vals))
-    keys.push("recipes".clone()); vals.push(jmap(recipe_names, recipe_vals))
-    keys.push("settings".clone()); vals.push(jsettings(jf))
-    keys.push("source".clone()); vals.push(jstr(jf.path))
-    keys.push("unexports".clone()); vals.push(jarray(ux_json))
-    keys.push("warnings".clone()); vals.push("[]".clone())
-    jmap(keys, vals)
+    let ui = 0u64
+    for u in ux {
+        if ui > 0u64 { out.push_byte(44u8) }
+        jw_str(mut out, u)
+        ui += 1u64
+    }
+    out.push_str("],\"warnings\":[]}")
+}
+
+pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64 + jf.recipes.len() * 512u64)
+    jmodule_into(mut out, jf, module_doc, groups)
+    bytes_to_str(move out)
 }
 
 pub fn json_dump_text(root: Justfile, modules: Vec<ModuleData>, cfg: Config) -> str {
     let _ = modules
     let _ = cfg
-    let out = jmodule(root, root.doc, Vec.new())
-    out.push("\n")
-    out
+    let cap = 512u64 + root.recipes.len() * 600u64 + root.assignments.len() * 128u64
+    let out = std.bytes.Bytes.with_capacity(cap)
+    jmodule_into(mut out, root, root.doc, Vec.new())
+    out.push_byte(10u8)
+    bytes_to_str(move out)
 }
