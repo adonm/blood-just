@@ -5,5 +5,5 @@ Package {
     version: "0.1.0"
     entry: "just.main"
     test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
-    deps: [Dep { name: "regex", source: .Blood }]
+    deps: [Dep { name: "regex", source: .Path { path: "vendor/regex" } }]
 }

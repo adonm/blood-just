@@ -1,0 +1,6 @@
+/// Vendored `regex` package from Blood 0.0.22.
+Package {
+    name: "regex"
+    version: "0.1.0"
+    caps: []
+}
