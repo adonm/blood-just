@@ -135,7 +135,7 @@ pub fn execute(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.
         return
     }
     let res: Result<(), JustError> = try {
-        .Ok(execute_loaded(cfg.clone(), search.clone())?)
+        .Ok(execute_loaded(move cfg, search.clone())?)
     } catch {
         e => .Err(e),
     }
@@ -199,60 +199,66 @@ pub fn find_project_root(start: str) -> str needs { std.sys.Fs } {
 }
 
 pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let root = load_root(search.justfile.clone(), search.working_directory.clone(), cfg.unstable)?
-    validate_vars(root.clone(), Vec.new())?
-    cfg.overrides = normalize_overrides(root.clone(), cfg.overrides.clone())
+    let root = load_root(search.justfile, search.working_directory, cfg.unstable)?
+    validate_vars(root, Vec.new())?
+    let normalized = normalize_overrides(root, cfg.overrides)
+    cfg.overrides = normalized
     let env_vars = default_env()
-    let built = build_modules(root.clone(), cfg.clone(), search.clone(), env_vars, empty_scope(), Vec.new())?
-    let root = built.jf.clone()
-    let modules = built.modules.clone()
-    validate_overrides(modules.clone(), cfg.clone())?
+    let built = build_modules(move root, cfg, search, env_vars, empty_scope(), Vec.new())?
+    let root = built.jf
+    let modules = built.modules
+    validate_overrides(modules, cfg)?
     if cfg.subcommand == "list" {
-        let comps = module_path_from_positional(cfg.clone())?
-        let original = join_path_components(comps.clone(), " ".clone())
-        let resolved = resolve_module_for_list(root.clone(), comps, original)?
+        let comps = module_path_from_positional(cfg)?
+        if comps.len() == 0u64 {
+            let text = list_text(root, cfg, comps, root)?
+            write_stdout(text)
+            return
+        }
+        let original = join_path_components(comps, " ".clone())
+        let resolved = resolve_module_for_list(root, comps, original)?
         let jf = resolved.1
-        let text = list_text(root.clone(), cfg.clone(), resolved.0, jf)?
+        let text = list_text(root, cfg, resolved.0, jf)?
         write_stdout(text)
         return
     }
     if cfg.subcommand == "show" {
-        let text = show_text(root.clone(), cfg.clone())?
+        let text = show_text(root, cfg)?
         write_stdout(text)
         return
     }
     if cfg.subcommand == "evaluate" {
-        let text = evaluate_text(root.clone(), modules.clone(), cfg.clone())?
+        let text = evaluate_text(root, modules, cfg)?
         write_stdout(text)
         return
     }
     if cfg.subcommand == "summary" {
-        let paths = visible_recipe_paths(root.clone(), cfg.clone())
+        let paths = visible_recipe_paths(root, cfg)
         if paths.len() == 0u64 && !cfg.quiet {
             write_stderr("justfile contains no recipes\n")
         }
-        write_stdout(summary_text(root.clone(), cfg.clone()))
+        write_stdout(summary_text_from_paths(paths))
         return
     }
     if cfg.subcommand == "variables" {
-        write_stdout(variables_text(root.clone()))
+        write_stdout(variables_text(root))
         return
     }
     if cfg.subcommand == "groups" {
-        write_stdout(groups_text(root.clone(), cfg.clone()))
+        write_stdout(groups_text(root, cfg))
         return
     }
     if cfg.subcommand == "usage" {
-        let text = usage_text(root.clone(), cfg.clone())?
+        let text = usage_text(root, cfg)?
         write_stdout(text)
         return
     }
     if cfg.subcommand == "dump" {
         if cfg.dump_format == "json" {
-            write_stdout(json_dump_text(root.clone(), modules.clone(), cfg.clone()))
+            write_stdout(json_dump_text(root, modules, cfg))
             return
         }
-        let formatted = format_source(root.text.clone(), root.path.clone(), cfg.clone())?
+        let formatted = format_source(root.text, root.path, cfg)?
         write_stdout(formatted)
         return
     }
@@ -260,26 +266,25 @@ pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sy
         return
     }
     if cfg.subcommand == "command" {
-        run_arbitrary_command(root.clone(), modules.clone(), search.clone(), cfg.clone())?
+        run_arbitrary_command(root, modules, search, cfg)?
         return
     }
     if cfg.subcommand == "choose" {
-        choose_and_run(root.clone(), modules.clone(), search.clone(), cfg.clone())?
+        choose_and_run(root, modules, search, cfg)?
         return
     }
     if cfg.subcommand == "clean" {
-        cache_clean(search.clone(), cfg.clone())?
+        cache_clean(search, cfg)?
         return
     }
     // Default: run.
     if cfg.subcommand != "run" {
         fail err_runtime("unknown subcommand `${cfg.subcommand}`")
     }
-    if maybe_list_default_module(root.clone(), cfg.clone())? { return }
+    if maybe_list_default_module(root, cfg)? { return }
     // default-list setting or flag when no recipe arguments were given.
-    let root_md = modules[0].clone()
-    if cfg.positional.len() == 0u64 && (cfg.default_list_cli || root_md.jf.settings.default_list) {
-        let text = list_text(root.clone(), cfg.clone(), Vec.new(), root_md.jf.clone())?
+    if cfg.positional.len() == 0u64 && (cfg.default_list_cli || modules[0].jf.settings.default_list) {
+        let text = list_text(root, cfg, Vec.new(), modules[0].jf)?
         write_stdout(text)
         return
     }
@@ -290,11 +295,11 @@ pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sy
             let path_args: Vec<str> = Vec.new()
             for i in 0..cfg.positional.len() - 1u64 { path_args.push(cfg.positional[i].clone()) }
             let comps = module_path_from_values(path_args.clone())?
-            match resolve_module_path(root.clone(), Vec.new(), comps, 0u64) {
+            match resolve_module_path(root, Vec.new(), comps, 0u64) {
                 .Some(_) => {
                     let cfg2 = cfg.clone()
                     cfg2.positional = path_args
-                    let text = usage_text(root.clone(), cfg2)?
+                    let text = usage_text(root, cfg2)?
                     write_stdout(text)
                     return
                 },
@@ -303,7 +308,7 @@ pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sy
         }
     }
     let inv_res: Result<Vec<Invocation>, JustError> = try {
-        .Ok(parse_invocations(root.clone(), cfg.clone(), cfg.positional.clone())?)
+        .Ok(parse_invocations(root, cfg, cfg.positional)?)
     } catch {
         e => .Err(e),
     }
@@ -386,45 +391,40 @@ pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sy
     ()
 }
 
+pub fn maybe_default_nav(cur: Justfile, root: Justfile, path: Vec<str>, comps: Vec<str>, idx: u64, cfg: Config) -> bool needs { std.sys.Stdio } fails { JustError } {
+    if idx >= comps.len() {
+        if path.len() > 0u64 && cur.settings.default_list {
+            let text = list_text(root, cfg, path, cur)?
+            write_stdout(text)
+            return true
+        }
+        return false
+    }
+    let comp = comps[idx]
+    let mi = find_module_decl_index(cur, comp)
+    if mi < 0i64 { return false }
+    if cur.modules[mi.to_u64()].loaded is .Some(child) {
+        return maybe_default_nav(child, root, append_path(path, comp), comps, idx + 1u64, cfg)?
+    }
+    false
+}
+
 pub fn maybe_list_default_module(root: Justfile, cfg: Config) -> bool needs { std.sys.Stdio } fails { JustError } {
-    let pos = cfg.positional.clone()
+    let pos = cfg.positional
     if pos.len() == 0u64 { return false }
     let comps: Vec<str> = Vec.new()
-    if pos.len() == 1u64 && contains_colon(pos[0].clone()) {
+    if pos.len() == 1u64 && contains_colon(pos[0]) {
         let raw = pos[0].clone()
-        if endswith(raw.clone(), "::") {
-            raw = raw[0u64..raw.len() - 2u64].clone()
-        }
-        if raw.len() == 0u64 || startswith(raw.clone(), ":") || endswith(raw.clone(), ":") || contains_substr(raw.clone(), ":::") { return false }
-        for c in split_module_path(raw.clone()) { comps.push(c.clone()) }
+        if endswith(raw, "::") { raw = raw[0u64..raw.len() - 2u64].clone() }
+        if raw.len() == 0u64 || startswith(raw, ":") || endswith(raw, ":") || contains_substr(raw, ":::") { return false }
+        for c in split_module_path(raw) { comps.push(c.clone()) }
     } else {
-        for p in pos.clone() {
-            if contains_colon(p.clone()) || !is_valid_module_component(p.clone()) { return false }
+        for p in pos {
+            if contains_colon(p) || !is_valid_module_component(p) { return false }
             comps.push(p.clone())
         }
     }
-    let cur = root.clone()
-    let path: Vec<str> = Vec.new()
-    for comp in comps {
-        match find_module_decl(cur.clone(), comp.clone()) {
-            .Some(m) => {
-                match m.loaded.clone() {
-                    .Some(child) => {
-                        path.push(comp.clone())
-                        cur = child.clone()
-                    },
-                    .None => return false,
-                }
-            },
-            .None => return false,
-        }
-    }
-    if path.len() > 0u64 && cur.settings.default_list {
-        let text = list_text(root.clone(), cfg.clone(), path, cur)?
-        write_stdout(text)
-        return true
-    }
-    false
+    maybe_default_nav(root, root, Vec.new(), comps, 0u64, cfg)?
 }
 
 /// Split leading `NAME=VALUE` overrides and a leading search directory from positional args.
@@ -533,22 +533,22 @@ pub fn run_arbitrary_command(
     let binary = cfg.command[0].clone()
     let mut_args: Vec<str> = Vec.new()
     for i in 1..cfg.command.len() { mut_args.push(cfg.command[i].clone()) }
-    let md = modules[0].clone()
-    let ex = make_extra(.None, md.jf.clone(), search.clone(), default_env(), md.dotenv.clone(), cfg.overrides.clone(), module_workdir(md.jf.clone()), md.jf.path.clone())
+    let md = modules[0]
+    let ex = make_extra(.None, md.jf, search, default_env(), md.dotenv, cfg.overrides, module_workdir(md.jf), md.jf.path)
     let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false }
     st.ex.recipe = .Some("".clone())
-    let env = build_child_env(md.jf.clone(), md.scope.clone(), st)
+    let env = build_child_env(md.jf, md.scope, st)
     let program = ""
     let cmd_args: Vec<str> = Vec.new()
     if cfg.shell_command {
-        let shell = resolve_shell(md.jf.clone(), cfg.clone())
+        let shell = resolve_shell(md.jf, cfg)
         program = shell.program.clone()
-        for a in shell.args.clone() { cmd_args.push(a.clone()) }
+        for a in shell.args { cmd_args.push(a.clone()) }
         cmd_args.push(binary.clone())
-        for a in mut_args.clone() { cmd_args.push(a.clone()) }
+        for a in mut_args { cmd_args.push(a.clone()) }
     } else {
         program = binary.clone()
-        for a in mut_args.clone() { cmd_args.push(a.clone()) }
+        for a in mut_args { cmd_args.push(a.clone()) }
     }
     let res = run_inherit(program.clone(), cmd_args.clone(), search.working_directory.clone(), env, cfg.quiet)
     if res.io_error {
@@ -570,36 +570,38 @@ pub fn run_arbitrary_command(
 }
 
 pub fn choosable_recipe_paths(root: Justfile, jf: Justfile, base: Vec<str>, cfg: Config, mut out: Vec<str>) {
-    let recipes_ordered = jf.recipes.clone()
-    if !cfg.unsorted { sort_recipes_by_name(mut recipes_ordered) }
-    for r in recipes_ordered.clone() {
-        if !cfg.include_private && r.private { continue }
-        if min_arguments(r.clone()) > 0u64 { continue }
-        if disabled_recipe_modules(root.clone(), base.clone(), r.clone(), Vec.new()).len() > 0u64 { continue }
+    let disabled = disabled_flags_for_jf(root, base, jf)
+    let rkeys: Vec<NameIdx> = Vec.new()
+    for i in 0..jf.recipes.len() {
+        if !cfg.include_private && jf.recipes[i].private { continue }
+        if min_arguments(jf.recipes[i]) > 0u64 { continue }
+        if disabled[i] { continue }
         if cfg.groups_filter.len() > 0u64 {
-            let rgs = recipe_groups(r.clone())
+            let rgs = recipe_groups(jf.recipes[i])
             let hit = false
-            for g in cfg.groups_filter.clone() {
-                for rg in rgs.clone() { if rg == g { hit = true } }
+            for g in cfg.groups_filter {
+                for rg in rgs { if rg == g { hit = true } }
             }
             if !hit { continue }
         }
-        let p: Vec<str> = Vec.new()
-        for b in base.clone() { p.push(b.clone()) }
-        p.push(r.name.clone())
+        rkeys.push(NameIdx { name: jf.recipes[i].name.clone(), idx: i })
+    }
+    if !cfg.unsorted { sort_name_idxs(mut rkeys) }
+    for k in rkeys {
+        let p = append_path(base, jf.recipes[k.idx].name)
         out.push(join_path_components(p, "::".clone()))
     }
-    let mods: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        if !cfg.include_private && m.private { continue }
-        if m.loaded is .None { continue }
-        mods.push(m.clone())
+    let mkeys: Vec<NameIdx> = Vec.new()
+    for i in 0..jf.modules.len() {
+        if !cfg.include_private && jf.modules[i].private { continue }
+        if jf.modules[i].loaded is .None { continue }
+        mkeys.push(NameIdx { name: jf.modules[i].name.clone(), idx: i })
     }
-    if !cfg.unsorted { sort_modules_by_name(mut mods) }
-    for m in mods {
-        match m.loaded {
-            .Some(child) => choosable_recipe_paths(root.clone(), child, append_path(base.clone(), m.name.clone()), cfg.clone(), mut out),
-            .None => (),
+    if !cfg.unsorted { sort_name_idxs(mut mkeys) }
+    for k in mkeys {
+        let mi = k.idx
+        if jf.modules[mi].loaded is .Some(child) {
+            choosable_recipe_paths(root, child, append_path(base, jf.modules[mi].name), cfg, mut out)
         }
     }
 }
@@ -626,7 +628,7 @@ pub fn choose_and_run(
     cfg: Config,
 ) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     let names: Vec<str> = Vec.new()
-    choosable_recipe_paths(root.clone(), root.clone(), Vec.new(), cfg.clone(), mut names)
+    choosable_recipe_paths(root, root, Vec.new(), cfg, mut names)
     if names.len() == 0u64 {
         fail err_runtime("justfile contains no choosable recipes")
     }
@@ -634,23 +636,23 @@ pub fn choose_and_run(
         .Some(c) => c,
         .None => "fzf --multi --preview 'just --unstable --color always --show {}'".clone(),
     }
-    let shell = resolve_shell(root.clone(), cfg.clone())
+    let shell = resolve_shell(root, cfg)
     let cmd_args: Vec<str> = Vec.new()
-    for a in shell.args.clone() { cmd_args.push(a.clone()) }
+    for a in shell.args { cmd_args.push(a.clone()) }
     cmd_args.push(chooser.clone())
     let env = default_env()
     if cfg.chooser is .None {
-        env_set(mut env, "JUST_JUSTFILE", search.justfile.clone())
+        env_set(mut env, "JUST_JUSTFILE", search.justfile)
     }
     let display = shell.program.clone()
-    for a in shell.args.clone() { display.push(" "); display.push(a.clone()) }
-    display.push(" "); display.push(chooser.clone())
-    let cmd = build_command(shell.program.clone(), cmd_args, search.working_directory.clone(), env)
+    for a in shell.args { display.push(" "); display.push(a) }
+    display.push(" "); display.push(chooser)
+    let cmd = build_command(shell.program, cmd_args, search.working_directory, env)
     let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
     let child = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { kind, path } => fail err_runtime("chooser `$display` invocation failed: ${kind.message()}") }
     let input = ""
-    for n in names.clone() {
-        input.push(replace_all(n.clone(), "::".clone(), " ".clone()))
+    for n in names {
+        input.push(replace_all(n, "::".clone(), " ".clone()))
         input.push("\n")
     }
     try { child.write_all(std.bytes.of_str(input).view_of())? } catch { std.sys.IoError { .. } => () }
@@ -689,8 +691,8 @@ pub fn choose_and_run(
             if line.len() > 0u64 {
                 let words = split_ws(line)
                 if words.len() > 0u64 {
-                    let invocations = parse_invocations(root.clone(), cfg.clone(), words)?
-                    run_invocations(root.clone(), modules.clone(), cfg.clone(), search.clone(), invocations)?
+                    let invocations = parse_invocations(root, cfg, words)?
+                    run_invocations(root, modules, cfg, search, invocations)?
                 }
             }
             line_start = li + 1u64

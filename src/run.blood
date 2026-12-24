@@ -9,149 +9,252 @@ pub struct Invocation {
 }
 
 
-pub fn find_module_child(jf: Justfile, name: str) -> Option<Justfile> {
-    for m in jf.modules {
-        if m.name == name {
-            match m.loaded {
-                .Some(child) => return .Some(child.clone()),
-                .None => return .None,
-            }
-        }
-    }
-    .None
+pub struct TargetRecipe {
+    module_path: Vec<str>,
+    recipe_index: u64,
+    name: str,
 }
 
-pub fn find_module_decl(jf: Justfile, name: str) -> Option<Module> {
-    let fallback: Option<Module> = .None
-    for m in jf.modules {
-        if m.name == name {
-            if m.loaded is .Some(_) { return .Some(m.clone()) }
-            if fallback is .None { fallback = .Some(m.clone()) }
+pub enum TargetOutcome {
+    Absent { path: Vec<str> },
+    RecipeRef { target: TargetRecipe },
+    Unknown,
+}
+
+pub fn find_first_module_index(jf: Justfile, name: str) -> i64 {
+    for i in 0..jf.modules.len() {
+        if jf.modules[i].name == name { return i.to_i64() }
+    }
+    -1i64
+}
+
+pub fn find_module_decl_index(jf: Justfile, name: str) -> i64 {
+    let fallback = -1i64
+    for i in 0..jf.modules.len() {
+        if jf.modules[i].name == name {
+            if jf.modules[i].loaded is .Some(_) { return i.to_i64() }
+            if fallback < 0i64 { fallback = i.to_i64() }
         }
     }
     fallback
 }
 
-pub fn find_recipe_named(jf: Justfile, name: str) -> Option<Recipe> {
-    let best: Option<Recipe> = .None
-    for r in jf.recipes {
-        if r.name == name {
-            match best.clone() {
-                .None => best = .Some(r.clone()),
-                .Some(b) => if r.file_depth <= b.file_depth { best = .Some(r.clone()) },
-            }
+pub fn find_recipe_index(jf: Justfile, name: str) -> i64 {
+    let best = -1i64
+    for i in 0..jf.recipes.len() {
+        if jf.recipes[i].name == name {
+            if best < 0i64 { best = i.to_i64() }
+            else if jf.recipes[i].file_depth <= jf.recipes[best.to_u64()].file_depth { best = i.to_i64() }
         }
     }
     best
 }
 
+pub fn find_alias_index(jf: Justfile, name: str) -> i64 {
+    for i in 0..jf.aliases.len() {
+        if jf.aliases[i].name == name { return i.to_i64() }
+    }
+    -1i64
+}
+
+pub fn find_module_child(jf: Justfile, name: str) -> Option<Justfile> {
+    let fi = find_first_module_index(jf, name)
+    if fi < 0i64 { return .None }
+    if jf.modules[fi.to_u64()].loaded is .Some(child) { return .Some(child.clone()) }
+    .None
+}
+
+pub fn find_module_decl(jf: Justfile, name: str) -> Option<Module> {
+    let mi = find_module_decl_index(jf, name)
+    if mi < 0i64 { return .None }
+    .Some(jf.modules[mi.to_u64()].clone())
+}
+
+pub fn find_recipe_named(jf: Justfile, name: str) -> Option<Recipe> {
+    let ri = find_recipe_index(jf, name)
+    if ri < 0i64 { return .None }
+    .Some(jf.recipes[ri.to_u64()].clone())
+}
+
 pub fn find_alias_named(jf: Justfile, name: str) -> Option<Alias> {
-    for a in jf.aliases {
-        if a.name == name { return .Some(a.clone()) }
+    let ai = find_alias_index(jf, name)
+    if ai < 0i64 { return .None }
+    .Some(jf.aliases[ai.to_u64()].clone())
+}
+
+pub fn sub_jf_at(cur: Justfile, path: Vec<str>, idx: u64) -> Option<Justfile> {
+    if idx >= path.len() { return .Some(cur.clone()) }
+    let comp = path[idx]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return sub_jf_at(child, path, idx + 1u64)
     }
     .None
 }
 
 pub fn sub_jf(root: Justfile, path: Vec<str>) -> Option<Justfile> {
-    let cur = root.clone()
-    for comp in path {
-        match find_module_child(cur.clone(), comp.clone()) {
-            .Some(child) => cur = child,
-            .None => return .None,
+    sub_jf_at(root, path, 0u64)
+}
+
+pub fn resolve_mp_from(cur: Justfile, cur_path: Vec<str>, comps: Vec<str>, idx: u64, depth: u64) -> Option<Vec<str>> {
+    if depth > 8u64 { return .None }
+    if idx >= comps.len() { return .Some(cur_path.clone()) }
+    let comp = comps[idx]
+    let fi = find_first_module_index(cur, comp)
+    if fi >= 0i64 {
+        if cur.modules[fi.to_u64()].loaded is .Some(child) {
+            let np = append_path(cur_path, comp)
+            return resolve_mp_from(child, np, comps, idx + 1u64, depth)
         }
     }
-    .Some(cur)
+    let ai = find_alias_index(cur, comp)
+    if ai < 0i64 { return .None }
+    match resolve_mp_from(cur, cur_path, cur.aliases[ai.to_u64()].target, 0u64, depth + 1u64) {
+        .Some(np) => return resolve_mp_continue(cur, cur_path, np, cur_path.len(), comps, idx + 1u64, depth),
+        .None => .None,
+    }
+}
+
+pub fn resolve_mp_continue(cur: Justfile, cur_path: Vec<str>, target_path: Vec<str>, ti: u64, comps: Vec<str>, next_idx: u64, depth: u64) -> Option<Vec<str>> {
+    if ti >= target_path.len() {
+        return resolve_mp_from(cur, cur_path, comps, next_idx, depth)
+    }
+    let comp = target_path[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return resolve_mp_continue(child, append_path(cur_path, comp), target_path, ti + 1u64, comps, next_idx, depth)
+    }
+    .None
+}
+
+pub fn resolve_mp_at_base(cur: Justfile, cur_path: Vec<str>, base: Vec<str>, bi: u64, comps: Vec<str>, depth: u64) -> Option<Vec<str>> {
+    if bi >= base.len() { return resolve_mp_from(cur, cur_path, comps, 0u64, depth) }
+    let comp = base[bi]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return resolve_mp_at_base(child, append_path(cur_path, comp), base, bi + 1u64, comps, depth)
+    }
+    .None
 }
 
 pub fn resolve_module_path(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<Vec<str>> {
     if depth > 8u64 { return .None }
-    let cur_path = base_path.clone()
-    let cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => return .None }
-    for comp in comps {
-        match find_module_child(cur.clone(), comp.clone()) {
-            .Some(child) => {
-                cur_path.push(comp.clone())
-                cur = child
-            },
-            .None => {
-                match find_alias_named(cur.clone(), comp.clone()) {
-                    .Some(a) => {
-                        match resolve_module_path(root.clone(), cur_path.clone(), a.target.clone(), depth + 1u64) {
-                            .Some(p) => {
-                                cur_path = p.clone()
-                                cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => return .None }
-                            },
-                            .None => return .None,
-                        }
-                    },
-                    .None => return .None,
-                }
-            },
-        }
-    }
-    .Some(cur_path)
+    resolve_mp_at_base(root, Vec.new(), base_path, 0u64, comps, depth)
 }
 
-pub fn resolve_recipe_target(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<(Vec<str>, Recipe)> {
-    if depth > 8u64 || comps.len() == 0u64 { return .None }
-    let cur = match sub_jf(root.clone(), base_path.clone()) { .Some(j) => j, .None => return .None }
-    if comps.len() == 1u64 {
-        let name = comps[0].clone()
-        match find_recipe_named(cur.clone(), name.clone()) {
-            .Some(r) => return .Some((base_path.clone(), r)),
-            .None => (),
-        }
-        match find_alias_named(cur.clone(), name.clone()) {
-            .Some(a) => {
-                // Alias targets a recipe relative to the alias's module.
-                return resolve_recipe_target(root.clone(), base_path.clone(), a.target.clone(), depth + 1u64)
-            },
-            .None => return .None,
-        }
+pub fn recipe_at_path(cur: Justfile, path: Vec<str>, ti: u64, recipe_index: u64) -> Option<Recipe> {
+    if ti >= path.len() {
+        if recipe_index < cur.recipes.len() { return .Some(cur.recipes[recipe_index].clone()) }
+        return .None
     }
-    let first = comps[0].clone()
+    let comp = path[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return recipe_at_path(child, path, ti + 1u64, recipe_index)
+    }
+    .None
+}
+
+pub fn resolve_rt_at_desc(cur: Justfile, cur_path: Vec<str>, target_path: Vec<str>, ti: u64, rest: Vec<str>, depth: u64) -> Option<TargetRecipe> {
+    if ti >= target_path.len() {
+        return resolve_rt_from(cur, cur_path, rest, depth)
+    }
+    let comp = target_path[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return resolve_rt_at_desc(child, append_path(cur_path, comp), target_path, ti + 1u64, rest, depth)
+    }
+    .None
+}
+
+pub fn resolve_rt_from(cur: Justfile, cur_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<TargetRecipe> {
+    if depth > 8u64 || comps.len() == 0u64 { return .None }
+    if comps.len() == 1u64 {
+        let name = comps[0]
+        let ri = find_recipe_index(cur, name)
+        if ri >= 0i64 {
+            return .Some(TargetRecipe { module_path: cur_path.clone(), recipe_index: ri.to_u64(), name: cur.recipes[ri.to_u64()].name.clone() })
+        }
+        let ai = find_alias_index(cur, name)
+        if ai >= 0i64 {
+            return resolve_rt_from(cur, cur_path, cur.aliases[ai.to_u64()].target, depth + 1u64)
+        }
+        return .None
+    }
+    let first = comps[0]
     let rest: Vec<str> = Vec.new()
     for i in 1..comps.len() { rest.push(comps[i].clone()) }
-    match find_module_child(cur.clone(), first.clone()) {
-        .Some(child) => {
-            let np = base_path.clone()
-            np.push(first.clone())
-            match resolve_recipe_target(root.clone(), np, rest.clone(), depth + 1u64) {
+    let fi = find_first_module_index(cur, first)
+    if fi >= 0i64 {
+        if cur.modules[fi.to_u64()].loaded is .Some(child) {
+            let np = append_path(cur_path, first)
+            match resolve_rt_from(child, np, rest, depth + 1u64) {
                 .Some(x) => return .Some(x),
                 .None => (),
             }
-        },
-        .None => (),
+        }
     }
-    match find_alias_named(cur.clone(), first.clone()) {
-        .Some(a) => {
-            match resolve_module_path(root.clone(), base_path.clone(), a.target.clone(), depth + 1u64) {
-                .Some(np) => return resolve_recipe_target(root.clone(), np, rest.clone(), depth + 1u64),
-                .None => (),
-            }
-        },
-        .None => (),
+    let ai = find_alias_index(cur, first)
+    if ai >= 0i64 {
+        match resolve_mp_from(cur, cur_path.clone(), cur.aliases[ai.to_u64()].target, 0u64, depth + 1u64) {
+            .Some(np) => return resolve_rt_at_desc(cur, cur_path, np, cur_path.len(), rest, depth + 1u64),
+            .None => (),
+        }
     }
     .None
+}
+
+pub fn resolve_rt_at_base(cur: Justfile, cur_path: Vec<str>, base: Vec<str>, bi: u64, comps: Vec<str>, depth: u64) -> Option<TargetRecipe> {
+    if bi >= base.len() { return resolve_rt_from(cur, cur_path, comps, depth) }
+    let comp = base[bi]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return resolve_rt_at_base(child, append_path(cur_path, comp), base, bi + 1u64, comps, depth)
+    }
+    .None
+}
+
+pub fn resolve_recipe_target_ref(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<TargetRecipe> {
+    if depth > 8u64 || comps.len() == 0u64 { return .None }
+    resolve_rt_at_base(root, Vec.new(), base_path, 0u64, comps, depth)
+}
+
+pub fn resolve_recipe_target(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<(Vec<str>, Recipe)> {
+    match resolve_recipe_target_ref(root, base_path, comps, depth) {
+        .Some(t) => {
+            let mp = t.module_path.clone()
+            match recipe_at_path(root, mp.clone(), 0u64, t.recipe_index) {
+                .Some(r) => return .Some((mp, r)),
+                .None => return .None,
+            }
+        },
+        .None => .None,
+    }
 }
 
 pub fn default_recipe_for(jf: Justfile) -> Option<Recipe> {
     // A [default] recipe wins; otherwise the recipe in the module's own source file with the
     // smallest line number.
     for i in 0..jf.recipes.len() {
-        let r = jf.recipes[i].clone()
-        if has_attr(r.attributes.clone(), "default") { return .Some(r.clone()) }
+        if has_attr(jf.recipes[i].attributes, "default") { return .Some(jf.recipes[i].clone()) }
     }
-    let best: Option<Recipe> = .None
+    let best: i64 = -1i64
     for i in 0..jf.recipes.len() {
-        let r = jf.recipes[i].clone()
-        if r.source_path != jf.path { continue }
-        match best.clone() {
-            .None => best = .Some(r.clone()),
-            .Some(b) => if r.line < b.line { best = .Some(r.clone()) },
+        if jf.recipes[i].source_path != jf.path { continue }
+        if best < 0i64 {
+            best = i.to_i64()
+        } else if jf.recipes[i].line < jf.recipes[best.to_u64()].line {
+            best = i.to_i64()
         }
     }
-    best
+    if best < 0i64 { return .None }
+    .Some(jf.recipes[best.to_u64()].clone())
 }
 
 pub fn validate_default_recipe(r: Recipe) -> () fails { JustError } {
@@ -182,13 +285,13 @@ pub fn is_required(p: Param) -> bool {
 pub fn min_arguments(r: Recipe) -> u64 {
     let n = 0u64
     for p in r.params {
-        if is_required(p.clone()) { n += 1u64 }
+        if is_required(p) { n += 1u64 }
     }
     n
 }
 
 pub fn max_arguments(r: Recipe, lists: bool) -> u64 {
-    let variadic = for p in r.params.clone() {
+    let variadic = for p in r.params {
         if p.kind != .Singular { break true }
     } else { false }
     if !lists && variadic { return 1000000u64 }
@@ -233,25 +336,24 @@ pub fn parse_invocations(root: Justfile, cfg: Config, args: Vec<str>) -> Vec<Inv
     let out: Vec<Invocation> = Vec.new()
     let pos = 0u64
     if args.len() == 0u64 {
-        let inv = invoke_default(root.clone(), Vec.new())?
+        let inv = invoke_default(root, Vec.new())?
         out.push(inv)
         return out
     }
     while pos < args.len() {
-        let (inv, np) = parse_one_invocation(root.clone(), cfg.clone(), args.clone(), pos)?
+        let (inv, np) = parse_one_invocation(root, cfg, args, pos)?
         out.push(inv)
         pos = np
     }
     out
 }
 
-pub fn invoke_default(root: Justfile, module_path: Vec<str>) -> Invocation fails { JustError } {
-    let jf = match sub_jf(root.clone(), module_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
-    match default_recipe_for(jf.clone()) {
+pub fn invoke_default_module(jf: Justfile, module_path: Vec<str>) -> Invocation fails { JustError } {
+    match default_recipe_for(jf) {
         .Some(r) => {
-            validate_default_recipe(r.clone())?
+            validate_default_recipe(r)?
             let args: Vec<Value> = Vec.new()
-            for p in r.params.clone() { args.push(Value.empty()) }
+            for p in r.params { args.push(Value.empty()) }
             Invocation { module_path: module_path.clone(), recipe: r, args, display: "" }
         },
         .None => {
@@ -263,26 +365,44 @@ pub fn invoke_default(root: Justfile, module_path: Vec<str>) -> Invocation fails
     }
 }
 
+pub fn invoke_default_nav(cur: Justfile, target: Vec<str>, ti: u64) -> Invocation fails { JustError } {
+    if ti >= target.len() {
+        return invoke_default_module(cur, target)?
+    }
+    let comp = target[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { fail err_runtime("unknown module") }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return invoke_default_nav(child, target, ti + 1u64)?
+    }
+    fail err_runtime("unknown module")
+}
+
+pub fn invoke_default(root: Justfile, module_path: Vec<str>) -> Invocation fails { JustError } {
+    if module_path.len() == 0u64 { return invoke_default_module(root, module_path)? }
+    invoke_default_nav(root, module_path, 0u64)?
+}
+
 pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u64) -> (Invocation, u64) fails { JustError } {
     let first = args[pos].clone()
     let module_path: Vec<str> = Vec.new()
     let recipe: Option<Recipe> = .None
     let consumed = 0u64
     let display = ""
-    if contains_colon(first.clone()) {
+    if contains_colon(first) {
         let last_arg = pos + 1u64 == args.len()
         let raw = first.clone()
-        if last_arg && endswith(raw.clone(), "::") {
+        if last_arg && endswith(raw, "::") {
             raw = raw[0u64..raw.len() - 2u64].clone()
         }
-        let comps = split_module_path(raw.clone())
-        let valid = raw.len() > 0u64 && !startswith(raw.clone(), ":") && !endswith(raw.clone(), ":") && !contains_substr(raw.clone(), ":::")
+        let comps = split_module_path(raw)
+        let valid = raw.len() > 0u64 && !startswith(raw, ":") && !endswith(raw, ":") && !contains_substr(raw, ":::")
         let valid2 = valid
-        for c in comps.clone() { if !is_valid_module_component(c.clone()) { valid2 = false } }
+        for c in comps { if !is_valid_module_component(c) { valid2 = false } }
         if !valid2 {
             fail err_runtime("justfile does not contain recipe `$first`")
         }
-        match check_absent_path(root.clone(), comps.clone()) {
+        match check_absent_path(root, comps) {
             .Some(full) => fail err_runtime("optional module `$full` is absent"),
             .None => (),
         }
@@ -290,46 +410,37 @@ pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u6
         let cur_path: Vec<str> = Vec.new()
         let idx = 0u64
         while idx < comps.len() {
-            let comp = comps[idx].clone()
+            let comp = comps[idx]
             let is_last = idx + 1u64 == comps.len()
-            match find_module_decl(cur.clone(), comp.clone()) {
-                .Some(m) => {
-                    match m.loaded.clone() {
-                        .Some(child) => {
-                            cur_path.push(comp.clone())
-                            cur = child.clone()
-                            idx += 1u64
-                            continue
-                        },
-                        .None => {
-                            let fullc = cur_path.clone()
-                            fullc.push(comp.clone())
-                            let fp = join_path_components(fullc, "::".clone())
-                            fail err_runtime("optional module `$fp` is absent")
-                        },
-                    }
-                },
-                .None => (),
+            let mi = find_module_decl_index(cur, comp)
+            if mi >= 0i64 {
+                if cur.modules[mi.to_u64()].loaded is .Some(child) {
+                    cur_path.push(comp.clone())
+                    cur = child.clone()
+                    idx += 1u64
+                    continue
+                }
+                let fullc = append_path(cur_path, comp)
+                let fp = join_path_components(fullc, "::".clone())
+                fail err_runtime("optional module `$fp` is absent")
             }
-            match find_alias_named(cur.clone(), comp.clone()) {
-                .Some(al) => {
-                    match resolve_module_path(root.clone(), cur_path.clone(), al.target.clone(), 0u64) {
-                        .Some(np) => {
-                            cur_path = np.clone()
-                            cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
-                            idx += 1u64
-                            continue
-                        },
-                        .None => (),
-                    }
-                },
-                .None => (),
+            let ai = find_alias_index(cur, comp)
+            if ai >= 0i64 {
+                let target = cur.aliases[ai.to_u64()].target.clone()
+                match resolve_module_path(root, cur_path, target, 0u64) {
+                    .Some(np) => {
+                        cur_path = np
+                        cur = match sub_jf(root, cur_path) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+                        idx += 1u64
+                        continue
+                    },
+                    .None => (),
+                }
             }
-            match find_recipe_named(cur.clone(), comp.clone()) {
+            match find_recipe_named(cur, comp) {
                 .Some(r) => {
                     if !is_last {
-                        let parts = cur_path.clone()
-                        parts.push(comp.clone())
+                        let parts = append_path(cur_path, comp)
                         let pth = join_path_components(parts, "::".clone())
                         fail err_runtime("expected submodule at `$pth` but found recipe")
                     }
@@ -341,51 +452,47 @@ pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u6
                 },
                 .None => (),
             }
-            match find_alias_named(cur.clone(), comp.clone()) {
-                .Some(al) => {
-                    match resolve_recipe_target(root.clone(), cur_path.clone(), al.target.clone(), 0u64) {
-                        .Some((mp, r)) => {
-                            if !is_last {
-                                let parts = cur_path.clone()
-                                parts.push(comp.clone())
-                                let pth = join_path_components(parts, "::".clone())
-                                fail err_runtime("expected submodule at `$pth` but found recipe")
-                            }
-                            module_path = mp.clone()
-                            recipe = .Some(r)
-                            consumed = 1u64
-                            display = first.clone()
-                            break
-                        },
-                        .None => (),
-                    }
-                },
-                .None => (),
+            if ai >= 0i64 {
+                let target = cur.aliases[ai.to_u64()].target.clone()
+                match resolve_recipe_target(root, cur_path, target, 0u64) {
+                    .Some((mp, r)) => {
+                        if !is_last {
+                            let parts = append_path(cur_path, comp)
+                            let pth = join_path_components(parts, "::".clone())
+                            fail err_runtime("expected submodule at `$pth` but found recipe")
+                        }
+                        module_path = mp
+                        recipe = .Some(r)
+                        consumed = 1u64
+                        display = first.clone()
+                        break
+                    },
+                    .None => (),
+                }
             }
             if !is_last {
-                let parts = cur_path.clone()
-                parts.push(comp.clone())
+                let parts = append_path(cur_path, comp)
                 let pth = join_path_components(parts, "::".clone())
-                let sug = suggestion_submodule(cur.clone(), comp.clone())
+                let sug = suggestion_submodule(cur, comp)
                 let msg = "justfile does not contain submodule `$pth`"
                 append_suggestion(mut msg, sug)
                 fail err_runtime(msg)
             } else {
-                let parts = cur_path.clone()
-                parts.push(comp.clone())
+                let parts = append_path(cur_path, comp)
                 let full = join_path_components(parts, "::".clone())
-                let sug = suggestion_recipe(cur.clone(), comp.clone())
+                let sug = suggestion_recipe(cur, comp)
                 let msg = "justfile does not contain recipe `$full`"
                 append_suggestion(mut msg, sug)
                 fail err_runtime(msg)
             }
         }
         if recipe is .None {
-            let inv = invoke_default(root.clone(), cur_path.clone())?
+            let inv = invoke_default(root, cur_path)?
             module_path = inv.module_path.clone()
+            let iname = inv.recipe.name.clone()
             recipe = .Some(inv.recipe.clone())
             consumed = 1u64
-            display = join_path_components(append_path(cur_path.clone(), inv.recipe.name.clone()), "::".clone())
+            display = join_path_components(append_path(cur_path, iname), "::".clone())
         }
     } else {
         // Space-separated module path and recipe resolution.
@@ -394,74 +501,65 @@ pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u6
         let i = pos
         let resolved = false
         while i < args.len() {
-            let a = args[i].clone()
-            if contains_colon(a.clone()) {
+            let a = args[i]
+            if contains_colon(a) {
                 if consumed == 0u64 {
                     fail err_runtime("justfile does not contain recipe `$a`")
                 }
                 break
             }
-            let m = find_module_decl(cur.clone(), a.clone())
-            match m {
-                .Some(decl) => {
-                    match decl.loaded {
-                        .Some(child) => {
-                            cur_path.push(a.clone())
-                            cur = child.clone()
-                            consumed += 1u64
-                            i += 1u64
-                            continue
-                        },
-                        .None => {
-                            let full = join_path_components(append_path(cur_path.clone(), a.clone()), "::".clone())
-                            fail err_runtime("optional module `$full` is absent")
-                        },
-                    }
-                },
-                .None => (),
+            let mi = find_module_decl_index(cur, a)
+            if mi >= 0i64 {
+                if cur.modules[mi.to_u64()].loaded is .Some(child) {
+                    cur_path.push(a.clone())
+                    cur = child.clone()
+                    consumed += 1u64
+                    i += 1u64
+                    continue
+                }
+                let full = join_path_components(append_path(cur_path, a), "::".clone())
+                fail err_runtime("optional module `$full` is absent")
             }
-            let al = find_alias_named(cur.clone(), a.clone())
-            match al {
-                .Some(alias) => {
-                    match resolve_module_path(root.clone(), cur_path.clone(), alias.target.clone(), 0u64) {
-                        .Some(np) => {
-                            cur_path = np.clone()
-                            cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => fail err_runtime("unknown module") }
-                            consumed += 1u64
-                            i += 1u64
-                            continue
-                        },
-                        .None => {
-                            match resolve_recipe_target(root.clone(), cur_path.clone(), alias.target.clone(), 0u64) {
-                                .Some((mp, r)) => {
-                                    let dm = disabled_alias_modules(root.clone(), cur_path.clone(), alias.clone())
-                                    if dm.len() > 0u64 { fail disabled_alias_error(alias.name.clone(), dm) }
-                                    module_path = mp
-                                    recipe = .Some(r)
-                                    consumed += 1u64
-                                    resolved = true
-                                    break
-                                },
-                                .None => {
-                                    let dm = disabled_alias_modules(root.clone(), cur_path.clone(), alias.clone())
-                                    if dm.len() > 0u64 { fail disabled_alias_error(alias.name.clone(), dm) }
-                                    let pp = join_path_components(cur_path.clone(), "::".clone())
-                                    let pathstr = if cur_path.len() == 0u64 { a.clone() } else { "${pp}::$a" }
-                                    let sug = suggestion_recipe(cur.clone(), a.clone())
-                                    let msg = "justfile does not contain recipe `$pathstr`"
-                                    append_suggestion(mut msg, sug)
-                                    fail err_runtime(msg)
-                                },
-                            }
-                        },
-                    }
-                },
-                .None => (),
+            let ai = find_alias_index(cur, a)
+            if ai >= 0i64 {
+                let alias = cur.aliases[ai.to_u64()].clone()
+                match resolve_module_path(root, cur_path, alias.target, 0u64) {
+                    .Some(np) => {
+                        cur_path = np
+                        cur = match sub_jf(root, cur_path) { .Some(j) => j, .None => fail err_runtime("unknown module") }
+                        consumed += 1u64
+                        i += 1u64
+                        continue
+                    },
+                    .None => {
+                        match resolve_recipe_target(root, cur_path, alias.target, 0u64) {
+                            .Some((mp, r)) => {
+                                let dm = disabled_alias_modules(root, cur_path, alias)
+                                if dm.len() > 0u64 { fail disabled_alias_error(alias.name, dm) }
+                                module_path = mp
+                                recipe = .Some(r)
+                                consumed += 1u64
+                                resolved = true
+                                break
+                            },
+                            .None => {
+                                let dm = disabled_alias_modules(root, cur_path, alias)
+                                if dm.len() > 0u64 { fail disabled_alias_error(alias.name, dm) }
+                                let pp = join_path_components(cur_path, "::".clone())
+                                let pathstr = if cur_path.len() == 0u64 { a.clone() } else { "${pp}::$a" }
+                                let sug = suggestion_recipe(cur, a)
+                                let msg = "justfile does not contain recipe `$pathstr`"
+                                append_suggestion(mut msg, sug)
+                                fail err_runtime(msg)
+                            },
+                        }
+                    },
+                }
             }
-            match find_recipe_named(cur.clone(), a.clone()) {
+            match find_recipe_named(cur, a) {
                 .Some(r) => {
-                    let dm = disabled_recipe_modules(root.clone(), cur_path.clone(), r.clone(), Vec.new())
-                    if dm.len() > 0u64 { fail disabled_recipe_error(r.name.clone(), dm) }
+                    let dm = disabled_recipe_modules(root, cur_path, r, Vec.new())
+                    if dm.len() > 0u64 { fail disabled_recipe_error(r.name, dm) }
                     module_path = cur_path.clone()
                     recipe = .Some(r)
                     consumed += 1u64
@@ -469,10 +567,9 @@ pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u6
                     break
                 },
                 .None => {
-                    let parts = cur_path.clone()
-                    parts.push(a.clone())
+                    let parts = append_path(cur_path, a)
                     let joined = join_path_components(parts, " ".clone())
-                    let sug = suggestion_recipe(cur.clone(), a.clone())
+                    let sug = suggestion_recipe(cur, a)
                     let msg = "justfile does not contain recipe `$joined`"
                     append_suggestion(mut msg, sug)
                     fail err_runtime(msg)
@@ -480,16 +577,16 @@ pub fn parse_one_invocation(root: Justfile, cfg: Config, args: Vec<str>, pos: u6
             }
         }
         if !resolved {
-            let inv = invoke_default(root.clone(), cur_path.clone())?
+            let inv = invoke_default(root, cur_path)?
             consumed = args.len() - pos
             return (inv, pos + consumed)
         }
-        display = join_path_components(append_path(cur_path.clone(), recipe_name_of(recipe)), " ".clone())
+        display = join_path_components(append_path(cur_path, recipe_name_of(recipe)), " ".clone())
     }
     let r = match recipe { .Some(x) => x, .None => fail err_runtime("justfile contains no default recipe") }
-    let dm = disabled_recipe_modules(root.clone(), module_path.clone(), r.clone(), Vec.new())
-    if dm.len() > 0u64 { fail disabled_recipe_error(r.name.clone(), dm) }
-    let (arg_groups, newpos) = parse_recipe_args(root.clone(), cfg.clone(), module_path.clone(), r.clone(), args.clone(), pos + consumed)?
+    let dm = disabled_recipe_modules(root, module_path, r, Vec.new())
+    if dm.len() > 0u64 { fail disabled_recipe_error(r.name, dm) }
+    let (arg_groups, newpos) = parse_recipe_args(root, cfg, module_path, r, args, pos + consumed)?
     let inv = Invocation { module_path, recipe: r, args: arg_groups, display }
     (inv, newpos)
 }
@@ -527,25 +624,25 @@ pub fn lev_distance(a: str, b: str) -> u64 {
 pub fn suggestion_recipe(jf: Justfile, input: str) -> Option<str> {
     let best: Option<str> = .None
     let bestd = 3u64
-    for r in jf.recipes.clone() {
-        if r.private || r.name.byte(0u64) == 95u8 { continue }
-        let d = lev_distance(input.clone(), r.name.clone())
+    for i in 0..jf.recipes.len() {
+        if jf.recipes[i].private || jf.recipes[i].name.byte(0u64) == 95u8 { continue }
+        let d = lev_distance(input, jf.recipes[i].name)
         if d < bestd {
             bestd = d
             let s = "Did you mean `"
-            s.push(r.name.clone())
+            s.push(jf.recipes[i].name)
             s.push("`?")
             best = .Some(s)
         }
     }
-    for a in jf.aliases.clone() {
-        if a.private || a.name.byte(0u64) == 95u8 { continue }
-        let d = lev_distance(input.clone(), a.name.clone())
+    for i in 0..jf.aliases.len() {
+        if jf.aliases[i].private || jf.aliases[i].name.byte(0u64) == 95u8 { continue }
+        let d = lev_distance(input, jf.aliases[i].name)
         if d < bestd {
             bestd = d
-            let tgt = join_path_components(a.target.clone(), "::".clone())
+            let tgt = join_path_components(jf.aliases[i].target, "::".clone())
             let s = "Did you mean `"
-            s.push(a.name.clone())
+            s.push(jf.aliases[i].name)
             s.push("`, an alias for `")
             s.push(tgt)
             s.push("`?")
@@ -558,13 +655,13 @@ pub fn suggestion_recipe(jf: Justfile, input: str) -> Option<str> {
 pub fn suggestion_submodule(jf: Justfile, input: str) -> Option<str> {
     let best: Option<str> = .None
     let bestd = 3u64
-    for m in jf.modules.clone() {
-        if m.loaded is .None { continue }
-        let d = lev_distance(input.clone(), m.name.clone())
+    for i in 0..jf.modules.len() {
+        if jf.modules[i].loaded is .None { continue }
+        let d = lev_distance(input, jf.modules[i].name)
         if d < bestd {
             bestd = d
             let s = "Did you mean `"
-            s.push(m.name.clone())
+            s.push(jf.modules[i].name)
             s.push("`?")
             best = .Some(s)
         }
@@ -591,11 +688,11 @@ pub fn parse_recipe_args(
     args: Vec<str>,
     start: u64,
 ) -> (Vec<Value>, u64) fails { JustError } {
-    let params = recipe.params.clone()
+    let params = recipe.params
     let groups: Vec<Value> = Vec.new()
-    for p in params.clone() { groups.push(Value.empty()) }
+    for p in params { groups.push(Value.empty()) }
     let has_options = false
-    for p in params.clone() {
+    for p in params {
         if p.long is .Some(_) || p.short is .Some(_) { has_options = true }
     }
     let end_of_options = !has_options
@@ -663,7 +760,7 @@ pub fn parse_recipe_args(
                         if val_for_sw is .Some(_) {
                             fail err_runtime("recipe `${recipe.name}` flag `$disp` does not take value")
                         }
-                        let help = usage_recipe_detailed(root.clone(), module_path.clone(), recipe.clone(), cfg.clone(), " ".clone())
+                        let help = usage_recipe_detailed(root, module_path, recipe, cfg, " ".clone())
                         fail JustError { kind: .Runtime, message: "", help_text: help, exit_code: 0u8, print_message: false }
                     }
                     if long_switch {
@@ -727,7 +824,7 @@ pub fn parse_recipe_args(
         let is_opt = p.long is .Some(_) || p.short is .Some(_)
         if is_opt { continue }
         maxpos += 1u64
-        if is_required(p.clone()) { minpos += 1u64 }
+        if is_required(p) { minpos += 1u64 }
         if p.kind != .Singular { variadic_pos = true }
     }
     if variadic_pos { maxpos = 1000000u64 }
@@ -755,16 +852,16 @@ pub fn parse_recipe_args(
             msg.push("takes at most $maxpos")
         }
         msg.push("\nusage:\n    ")
-        msg.push(usage_header_error(root.clone(), module_path.clone(), recipe.clone()))
+        msg.push(usage_header_error(root, module_path, recipe))
         fail err_runtime(msg)
     }
     // Pattern checks for CLI arguments (value expressions are checked when parameters are bound).
     for pi in 0..params.len() {
         let p = params[pi]
         if p.patterns.len() == 0u64 || p.value_expr is .Some(_) { continue }
-        for el in groups[pi].elements.clone() {
-            if !patterns_match(p.patterns.clone(), el.clone()) {
-                let pats = or_patterns(p.patterns.clone())
+        for el in groups[pi].elements {
+            if !patterns_match(p.patterns, el) {
+                let pats = or_patterns(p.patterns)
                 fail err_runtime("argument `$el` passed to recipe `${recipe.name}` parameter `${p.name}` does not match pattern $pats")
             }
         }
@@ -897,14 +994,14 @@ pub fn run_invocations(
 ) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     let ran: Vec<str> = Vec.new()
     for inv in invocations {
-        let idx = find_module(modules.clone(), inv.module_path.clone())
+        let idx = find_module(modules, inv.module_path)
         if idx < 0i64 {
-            let ip = join_path_components(inv.module_path.clone(), "::".clone())
+            let ip = join_path_components(inv.module_path, "::".clone())
             fail err_runtime("unknown module `$ip`")
         }
         let stack: Vec<str> = Vec.new()
         let t0 = std.time.wall_ns()
-        run_recipe(root.clone(), modules.clone(), cfg.clone(), search.clone(), idx, inv.recipe.clone(), inv.args.clone(), false, stack, mut ran)?
+        run_recipe(root, modules, cfg, search, idx, inv.recipe, inv.args, false, stack, mut ran)?
         if cfg.time {
             let dt = std.time.wall_ns() - t0
             let ms = if dt < 0i64 { 0u64 } else { (dt / 1000000i64).to_u64() }
@@ -934,15 +1031,15 @@ pub fn run_recipe(
     stack: Vec<str>,
     mut ran: Vec<str>,
 ) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let md = modules[module_idx.to_u64()].clone()
-    let jf = md.jf.clone()
+    let md = modules[module_idx.to_u64()]
+    let jf = md.jf
     let mpstr = join_path_components(md.path.clone(), "::".clone())
     let key = if md.path.len() == 0u64 { recipe.name.clone() } else { "${mpstr}::${recipe.name}" }
     let ran_key = key.clone()
     ran_key.push("|")
-    for av in args.clone() { ran_key.push(show_value(av.clone())); ran_key.push("\u{1f}") }
-    if name_in_list(ran.clone(), ran_key.clone()) { return () }
-    for s in stack.clone() {
+    for av in args { ran_key.push(show_value(av)); ran_key.push("\u{1f}") }
+    if name_in_list(ran, ran_key) { return () }
+    for s in stack {
         if s == key {
             // circular dependency
             if stack[stack.len() - 1u64] == key {
@@ -965,7 +1062,7 @@ pub fn run_recipe(
         let header = "===> running recipe `"
         header.push(label)
         header.push("`...")
-        if color_enabled(cfg.clone()) {
+        if color_enabled(cfg) {
             let line = "\x1b[1;36m"
             line.push(header)
             line.push("\x1b[0m")
@@ -977,13 +1074,13 @@ pub fn run_recipe(
         }
     }
 
-    let workdir = module_workdir(jf.clone())
-    let ex = make_extra(.Some(recipe.name.clone()), jf.clone(), search.clone(), default_env(), md.dotenv.clone(), cfg.overrides.clone(), workdir.clone(), recipe.source_path.clone())
+    let workdir = module_workdir(jf)
+    let ex = make_extra(.Some(recipe.name.clone()), jf, search, default_env(), md.dotenv, cfg.overrides, workdir.clone(), recipe.source_path)
     let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false, in_params: true }
     st.ex.is_dependency = is_dependency
 
     // Bind parameters in order (defaults may reference earlier parameters).
-    let params = recipe.params.clone()
+    let params = recipe.params
     if args.len() != params.len() {
         fail err_runtime("internal: arguments do not match parameter count")
     }
@@ -1141,11 +1238,11 @@ pub fn run_recipe(
         }
     }
     let priors = recipe.priors
-    run_dependencies(root.clone(), modules.clone(), cfg.clone(), search.clone(), jf.clone(), recipe.clone(), scope.clone(), st.clone(), recipe.deps.clone(), 0u64, priors, next_stack.clone(), mut ran)?
-    run_recipe_body(jf.clone(), md.clone(), cfg.clone(), search.clone(), recipe.clone(), scope.clone(), positional.clone(), st.clone(), next_stack.clone())?
+    run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, 0u64, priors, next_stack, mut ran)?
+    run_recipe_body(jf, md, cfg, search, recipe, scope, positional, st, next_stack)?
     let total_deps = recipe.deps.len()
     let fresh_ran: Vec<str> = Vec.new()
-    run_dependencies(root.clone(), modules.clone(), cfg.clone(), search.clone(), jf.clone(), recipe.clone(), scope.clone(), st.clone(), recipe.deps.clone(), priors, total_deps, next_stack.clone(), mut fresh_ran)?
+    run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, priors, total_deps, next_stack, mut fresh_ran)?
     ran.push(ran_key.clone())
     ()
 }
@@ -1169,7 +1266,7 @@ pub fn run_dependencies(
     let di = from
     while di < to && di < deps.len() {
         let dep = deps[di].clone()
-        let target = resolve_recipe_target(root.clone(), jf.module_path.clone(), dep.target.clone(), 0u64)
+        let target = resolve_recipe_target(root, jf.module_path, dep.target, 0u64)
         let (dep_mp, dep_recipe) = match target {
             .Some(t) => t,
             .None => {
@@ -1180,8 +1277,8 @@ pub fn run_dependencies(
         // Dependency argument count check.
         {
             let found = dep.args.len()
-            let mn = min_arguments(dep_recipe.clone())
-            let mx = max_arguments(dep_recipe.clone(), jf.settings.lists)
+            let mn = min_arguments(dep_recipe)
+            let mx = max_arguments(dep_recipe, jf.settings.lists)
             if found < mn || found > mx {
                 let takes = ""
                 if mn == mx {
@@ -1198,19 +1295,19 @@ pub fn run_dependencies(
                 msg.push(" but takes ")
                 msg.push(takes)
                 let lastc = dep.target[dep.target.len() - 1u64].clone()
-                let lt = line_text_for(jf.path.clone(), dep.line, jf.clone())
+                let lt = line_text_for(jf.path, dep.line, jf)
                 fail err_compile(msg, jf.path.clone(), dep.line + 1u64, dep.col + 1u64, lastc.len(), lt)
             }
         }
         // Evaluate dependency arguments into Values.
         let evaled: Vec<Value> = Vec.new()
-        for a in dep.args.clone() {
-            evaled.push(eval_expr(a.expr.clone(), jf.clone(), scope.clone(), st.clone())?)
+        for a in dep.args {
+            evaled.push(eval_expr(a.expr, jf, scope, st)?)
         }
         // Group arguments by parameter groups (matching just's group_arguments).
         let groups: Vec<Value> = Vec.new()
         let rest = 0u64
-        for p in dep_recipe.params.clone() {
+        for p in dep_recipe.params {
             if p.kind != .Singular && !jf.settings.lists {
                 let elements: Vec<str> = Vec.new()
                 let ri = rest
@@ -1245,14 +1342,14 @@ pub fn run_dependencies(
                 for gi in 0..groups.len() {
                     if gi == si { g2.push(Value.one(e.clone())) } else { g2.push(groups[gi].clone()) }
                 }
-                let idx = find_module(modules.clone(), dep_mp.clone())
+                let idx = find_module(modules, dep_mp)
                 if idx < 0i64 { fail err_runtime("unknown module") }
-                run_recipe(root.clone(), modules.clone(), cfg.clone(), search.clone(), idx, dep_recipe.clone(), g2, true, stack.clone(), mut ran)?
+                run_recipe(root, modules, cfg, search, idx, dep_recipe, g2, true, stack, mut ran)?
             }
         } else {
-            let idx = find_module(modules.clone(), dep_mp.clone())
+            let idx = find_module(modules, dep_mp)
             if idx < 0i64 { fail err_runtime("unknown module") }
-            run_recipe(root.clone(), modules.clone(), cfg.clone(), search.clone(), idx, dep_recipe.clone(), groups, true, stack.clone(), mut ran)?
+            run_recipe(root, modules, cfg, search, idx, dep_recipe, groups, true, stack, mut ran)?
         }
         di += 1u64
     }
@@ -1743,117 +1840,293 @@ pub enum WalkResult {
     Unknown,
 }
 
-pub fn walk_target(move root: Justfile, move base_path: Vec<str>, move comps: Vec<str>, depth: u64) -> WalkResult {
+pub fn walk_target_outcome(cur: Justfile, cur_path: Vec<str>, comps: Vec<str>, depth: u64) -> TargetOutcome {
     if depth > 12u64 || comps.len() == 0u64 { return .Unknown }
-    let cur = match sub_jf(root.clone(), base_path.clone()) { .Some(j) => j, .None => return .Unknown }
     for idx in 0..comps.len() {
-        let comp = comps[idx].clone()
+        let comp = comps[idx]
         let is_last = idx + 1u64 == comps.len()
         if !is_last {
-            match find_module_decl(cur.clone(), comp.clone()) {
-                .Some(m) => {
-                    match m.loaded.clone() {
-                        .Some(child) => {
-                            let np = base_path.clone()
+            let mi = find_module_decl_index(cur, comp)
+            if mi >= 0i64 {
+                if cur.modules[mi.to_u64()].loaded is .Some(_) {
+                    let fi = find_first_module_index(cur, comp)
+                    if fi >= 0i64 {
+                        if cur.modules[fi.to_u64()].loaded is .Some(child) {
+                            let np = cur_path.clone()
                             for k in 0..=idx { np.push(comps[k].clone()) }
-                            // Continue recursively with the remaining components from this child.
                             let rest: Vec<str> = Vec.new()
                             for k in idx + 1u64..comps.len() { rest.push(comps[k].clone()) }
-                            return walk_target(root.clone(), move np, move rest, depth + 1u64)
-                        },
-                        .None => {
-                            let full = base_path.clone()
-                            for k in 0..=idx { full.push(comps[k].clone()) }
-                            return .Absent { path: full }
-                        },
+                            return walk_target_outcome(child, np, rest, depth + 1u64)
+                        }
                     }
-                },
-                .None => {
-                    match find_alias_named(cur.clone(), comp.clone()) {
-                        .Some(a) => {
-                            let combined: Vec<str> = Vec.new()
-                            for t in a.target.clone() { combined.push(t.clone()) }
-                            for k in idx + 1u64..comps.len() { combined.push(comps[k].clone()) }
-                            return walk_target(root.clone(), base_path.clone(), move combined, depth + 1u64)
-                        },
-                        .None => return .Unknown,
-                    }
-                },
-            }
-        }
-        // Last component.
-        match find_recipe_named(cur.clone(), comp.clone()) {
-            .Some(r) => return .Recipe { module_path: base_path.clone(), recipe: r },
-            .None => (),
-        }
-        match find_alias_named(cur.clone(), comp.clone()) {
-            .Some(a) => {
-                // Alias target may be a recipe or module path; try recipe resolution.
-                return walk_target(root.clone(), base_path.clone(), a.target.clone(), depth + 1u64)
-            },
-            .None => (),
-        }
-        match find_module_decl(cur.clone(), comp.clone()) {
-            .Some(m) => {
-                match m.loaded {
-                    .Some(_) => return .Unknown,
-                    .None => {
-                        let full = base_path.clone()
-                        full.push(comp)
-                        return .Absent { path: full }
-                    },
+                    return .Unknown
+                } else {
+                    let full = cur_path.clone()
+                    for k in 0..=idx { full.push(comps[k].clone()) }
+                    return .Absent { path: full }
                 }
-            },
-            .None => (),
+            }
+            let ai = find_alias_index(cur, comp)
+            if ai < 0i64 { return .Unknown }
+            let combined: Vec<str> = Vec.new()
+            for t in cur.aliases[ai.to_u64()].target { combined.push(t.clone()) }
+            for k in idx + 1u64..comps.len() { combined.push(comps[k].clone()) }
+            return walk_target_outcome(cur, cur_path, combined, depth + 1u64)
+        }
+        let ri = find_recipe_index(cur, comp)
+        if ri >= 0i64 {
+            return .RecipeRef { target: TargetRecipe { module_path: cur_path.clone(), recipe_index: ri.to_u64(), name: cur.recipes[ri.to_u64()].name.clone() } }
+        }
+        let ai = find_alias_index(cur, comp)
+        if ai >= 0i64 {
+            return walk_target_outcome(cur, cur_path, cur.aliases[ai.to_u64()].target, depth + 1u64)
+        }
+        let mi = find_module_decl_index(cur, comp)
+        if mi >= 0i64 {
+            if cur.modules[mi.to_u64()].loaded is .Some(_) { return .Unknown }
+            let full = cur_path.clone()
+            full.push(comp.clone())
+            return .Absent { path: full }
         }
         return .Unknown
     }
     .Unknown
 }
 
+pub fn walk_target_nav(cur: Justfile, cur_path: Vec<str>, base: Vec<str>, bi: u64, comps: Vec<str>, depth: u64) -> TargetOutcome {
+    if bi >= base.len() { return walk_target_outcome(cur, cur_path, comps, depth) }
+    let comp = base[bi]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .Unknown }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return walk_target_nav(child, append_path(cur_path, comp), base, bi + 1u64, comps, depth)
+    }
+    .Unknown
+}
+
+pub fn walk_target_outcome_from(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> TargetOutcome {
+    if depth > 12u64 || comps.len() == 0u64 { return .Unknown }
+    walk_target_nav(root, Vec.new(), base_path, 0u64, comps, depth)
+}
+
+pub fn walk_target(move root: Justfile, move base_path: Vec<str>, move comps: Vec<str>, depth: u64) -> WalkResult {
+    match walk_target_outcome_from(root, base_path, comps, depth) {
+        .Absent { path } => .Absent { path },
+        .RecipeRef { target } => {
+            let mp = target.module_path.clone()
+            match recipe_at_path(root, mp.clone(), 0u64, target.recipe_index) {
+                .Some(r) => return .Recipe { module_path: mp, recipe: r },
+                .None => return .Unknown,
+            }
+        },
+        .Unknown => .Unknown,
+    }
+}
+
 pub fn dummy_recipe() -> Recipe {
     Recipe { name: "".clone(), line: 0u64, col: 0u64, quiet: false, private: false, doc: Option.None, params: Vec.new(), deps: Vec.new(), priors: 0u64, body: Vec.new(), shebang: false, attributes: Vec.new(), source_path: "".clone(), source_dir: "".clone(), order: 0u64, file_depth: 0u64 }
 }
 
-pub fn disabled_recipe_modules(root: Justfile, module_path: Vec<str>, recipe: Recipe, visited: Vec<Vec<str>>) -> Vec<str> {
-    disabled_recipe_modules_mut(root, module_path, recipe, mut visited.clone())
+pub fn encode_recipe_key(path: Vec<str>, name: str) -> str {
+    let s = ""
+    for p in path {
+        std.text.push_u64(mut s, p.len())
+        s.push(":")
+        s.push(p)
+    }
+    s.push("|")
+    s.push(name)
+    s
 }
 
-pub fn disabled_recipe_modules_mut(root: Justfile, module_path: Vec<str>, recipe: Recipe, mut visited: Vec<Vec<str>>) -> Vec<str> {
-    let key: Vec<str> = Vec.new()
-    for p in module_path.clone() { key.push(p.clone()) }
-    key.push(recipe.name.clone())
-    for v in visited.clone() { if path_eq(v.clone(), key.clone()) { return Vec.new() } }
-    visited.push(key)
-    let out: Vec<str> = Vec.new()
-    for dep in recipe.deps.clone() {
-        match walk_target(root.clone(), module_path.clone(), dep.target.clone(), 0u64) {
-            .Absent { path } => push_unique_str(mut out, join_path_components(path, "::".clone())),
-            .Recipe { module_path: mp2, recipe: r2 } => {
-                let sub = disabled_recipe_modules_mut(root.clone(), mp2, r2, mut visited)
-                for x in sub { push_unique_str(mut out, x) }
+pub fn find_recipe_exact_index(jf: Justfile, recipe: Recipe) -> i64 {
+    for i in 0..jf.recipes.len() {
+        if jf.recipes[i].name == recipe.name && jf.recipes[i].line == recipe.line && jf.recipes[i].source_path == recipe.source_path {
+            return i.to_i64()
+        }
+    }
+    find_recipe_index(jf, recipe.name)
+}
+
+pub fn disabled_start(root: Justfile, module_path: Vec<str>, recipe: Recipe, mut seen: std.Set<str>, mut out: Vec<str>) {
+    if module_path.len() == 0u64 {
+        let ri = find_recipe_exact_index(root, recipe)
+        if ri >= 0i64 { disabled_dfs_module(root, root, Vec.new(), ri.to_u64(), mut seen, mut out) }
+        return
+    }
+    disabled_start_nav(root, root, Vec.new(), module_path, 0u64, recipe, mut seen, mut out)
+}
+
+pub fn disabled_start_nav(cur: Justfile, root: Justfile, cur_path: Vec<str>, target: Vec<str>, ti: u64, recipe: Recipe, mut seen: std.Set<str>, mut out: Vec<str>) {
+    if ti >= target.len() {
+        let ri = find_recipe_exact_index(cur, recipe)
+        if ri >= 0i64 { disabled_dfs_module(cur, root, cur_path, ri.to_u64(), mut seen, mut out) }
+        return
+    }
+    let comp = target[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        disabled_start_nav(child, root, append_path(cur_path, comp), target, ti + 1u64, recipe, mut seen, mut out)
+    }
+}
+
+pub fn disabled_dfs_from_root(root: Justfile, module_path: Vec<str>, recipe_index: u64, mut seen: std.Set<str>, mut out: Vec<str>) {
+    if module_path.len() == 0u64 {
+        disabled_dfs_module(root, root, Vec.new(), recipe_index, mut seen, mut out)
+        return
+    }
+    disabled_dfs_nav(root, root, Vec.new(), module_path, 0u64, recipe_index, mut seen, mut out)
+}
+
+pub fn disabled_dfs_nav(cur: Justfile, root: Justfile, cur_path: Vec<str>, target: Vec<str>, ti: u64, recipe_index: u64, mut seen: std.Set<str>, mut out: Vec<str>) {
+    if ti >= target.len() {
+        disabled_dfs_module(cur, root, cur_path, recipe_index, mut seen, mut out)
+        return
+    }
+    let comp = target[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        disabled_dfs_nav(child, root, append_path(cur_path, comp), target, ti + 1u64, recipe_index, mut seen, mut out)
+    }
+}
+
+pub fn disabled_dfs_module(cur: Justfile, root: Justfile, cur_path: Vec<str>, recipe_index: u64, mut seen: std.Set<str>, mut out: Vec<str>) {
+    if recipe_index >= cur.recipes.len() { return }
+    let key = encode_recipe_key(cur_path, cur.recipes[recipe_index].name)
+    if !seen.insert(move key) { return }
+    for di in 0..cur.recipes[recipe_index].deps.len() {
+        let outcome = walk_target_outcome(cur, cur_path, cur.recipes[recipe_index].deps[di].target, 0u64)
+        match outcome {
+            .Absent { path } => {
+                let joined = join_path_components(path, "::".clone())
+                push_unique_str(mut out, joined)
             },
+            .RecipeRef { target } => disabled_dfs_from_root(root, target.module_path, target.recipe_index, mut seen, mut out),
             .Unknown => (),
         }
     }
+}
+
+pub fn recipe_identity_key(jf: Justfile, module_path: Vec<str>, index: u64) -> str {
+    let s = encode_recipe_key(module_path, jf.recipes[index].name)
+    s.push("|")
+    std.text.push_u64(mut s, jf.recipes[index].line)
+    s.push("|")
+    s.push(jf.recipes[index].source_path)
+    s
+}
+
+pub fn recipe_is_bad_module(cur: Justfile, root: Justfile, cur_path: Vec<str>, recipe_index: u64, mut memo: std.Map<str, u8>) -> u8 {
+    if recipe_index >= cur.recipes.len() { return 1u8 }
+    let key = recipe_identity_key(cur, cur_path, recipe_index)
+    match memo.lookup(key) {
+        .Some(0u8) => return 3u8,
+        .Some(1u8) => return 1u8,
+        .Some(2u8) => return 2u8,
+        .Some(3u8) => (),
+        .Some(_) => (),
+        .None => (),
+    }
+    memo.insert(move key.clone(), 0u8)
+    let bad = false
+    let tainted = false
+    for di in 0..cur.recipes[recipe_index].deps.len() {
+        let outcome = walk_target_outcome(cur, cur_path, cur.recipes[recipe_index].deps[di].target, 0u64)
+        match outcome {
+            .Absent { .. } => { bad = true },
+            .RecipeRef { target } => {
+                let sub = recipe_is_bad_from_root(root, target.module_path, target.recipe_index, mut memo)
+                if sub == 2u8 { bad = true }
+                else if sub == 3u8 { tainted = true }
+            },
+            .Unknown => (),
+        }
+        if bad { break }
+    }
+    if bad {
+        memo.insert(move key, 2u8)
+        return 2u8
+    }
+    if tainted {
+        memo.insert(move key, 3u8)
+        return 3u8
+    }
+    memo.insert(move key, 1u8)
+    1u8
+}
+
+pub fn recipe_is_bad_from_root(root: Justfile, module_path: Vec<str>, recipe_index: u64, mut memo: std.Map<str, u8>) -> u8 {
+    if module_path.len() == 0u64 {
+        return recipe_is_bad_module(root, root, Vec.new(), recipe_index, mut memo)
+    }
+    recipe_is_bad_nav(root, root, Vec.new(), module_path, 0u64, recipe_index, mut memo)
+}
+
+pub fn recipe_is_bad_nav(cur: Justfile, root: Justfile, cur_path: Vec<str>, target: Vec<str>, ti: u64, recipe_index: u64, mut memo: std.Map<str, u8>) -> u8 {
+    if ti >= target.len() {
+        return recipe_is_bad_module(cur, root, cur_path, recipe_index, mut memo)
+    }
+    let comp = target[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return 1u8 }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return recipe_is_bad_nav(child, root, append_path(cur_path, comp), target, ti + 1u64, recipe_index, mut memo)
+    }
+    1u8
+}
+
+pub fn disabled_flags_for_jf(root: Justfile, module_path: Vec<str>, jf: Justfile) -> Vec<bool> {
+    let flags: Vec<bool> = Vec.new()
+    if jf.recipes.len() == 0u64 { return flags }
+    let memo: std.Map<str, u8> = std.Map.new<str, u8>()
+    for i in 0..jf.recipes.len() {
+        let status = recipe_is_bad_module(jf, root, module_path, i, mut memo)
+        flags.push(status == 2u8)
+    }
+    flags
+}
+
+pub fn disabled_recipe_modules(root: Justfile, module_path: Vec<str>, recipe: Recipe, visited: Vec<Vec<str>>) -> Vec<str> {
+    let seen: std.Set<str> = std.Set.new<str>()
+    for v in visited {
+        if v.len() > 0u64 {
+            let path: Vec<str> = Vec.new()
+            for i in 0..v.len() - 1u64 { path.push(v[i].clone()) }
+            seen.insert(move encode_recipe_key(path, v[v.len() - 1u64]))
+        }
+    }
+    let out: Vec<str> = Vec.new()
+    disabled_start(root, module_path, recipe, mut seen, mut out)
     out.sort()
     out
 }
 
+pub fn disabled_recipe_modules_mut(root: Justfile, module_path: Vec<str>, recipe: Recipe, mut visited: Vec<Vec<str>>) -> Vec<str> {
+    disabled_recipe_modules(root, module_path, recipe, visited)
+}
+
 pub fn disabled_alias_modules(root: Justfile, module_path: Vec<str>, alias: Alias) -> Vec<str> {
-    match walk_target(root.clone(), module_path.clone(), alias.target.clone(), 0u64) {
+    match walk_target_outcome_from(root, module_path, alias.target, 0u64) {
         .Absent { path } => {
             let out: Vec<str> = Vec.new()
             out.push(join_path_components(path, "::".clone()))
             out
         },
-        .Recipe { module_path: mp2, recipe } => disabled_recipe_modules(root.clone(), mp2, recipe, Vec.new()),
+        .RecipeRef { target } => {
+            let seen: std.Set<str> = std.Set.new<str>()
+            let out: Vec<str> = Vec.new()
+            disabled_dfs_from_root(root, target.module_path, target.recipe_index, mut seen, mut out)
+            out.sort()
+            out
+        },
         .Unknown => Vec.new(),
     }
 }
 
 pub fn push_unique_str(mut v: Vec<str>, s: str) {
-    for x in v.clone() { if x == s { return } }
+    for x in v { if x == s { return } }
     v.push(s.clone())
 }
 
@@ -1875,33 +2148,35 @@ pub fn disabled_alias_error(alias_name: str, mods: Vec<str>) -> JustError {
 }
 
 pub fn check_absent_path(root: Justfile, comps: Vec<str>) -> Option<str> {
-    // Walk module components (ignoring a trailing recipe name) and return the first absent module path.
-    let cur_path: Vec<str> = Vec.new()
-    let cur = root.clone()
-    for idx in 0..comps.len() {
-        let c = comps[idx].clone()
-        match find_module_decl(cur.clone(), c.clone()) {
-            .Some(m) => {
-                match m.loaded {
-                    .Some(child) => { cur_path.push(c.clone()); cur = child.clone() },
-                    .None => {
-                        cur_path.push(c.clone())
-                        return .Some(join_path_components(cur_path, "::".clone()))
-                    },
-                }
-            },
-            .None => {
-                match find_alias_named(cur.clone(), c.clone()) {
-                    .Some(a) => {
-                        match resolve_module_path(root.clone(), cur_path.clone(), a.target.clone(), 0u64) {
-                            .Some(np) => { cur_path = np.clone(); cur = match sub_jf(root.clone(), cur_path.clone()) { .Some(j) => j, .None => return .None } },
-                            .None => return .None,
-                        }
-                    },
-                    .None => return .None,
-                }
-            },
+    check_absent_from(root, root, Vec.new(), comps, 0u64)
+}
+
+pub fn check_absent_from(cur: Justfile, root: Justfile, cur_path: Vec<str>, comps: Vec<str>, idx: u64) -> Option<str> {
+    if idx >= comps.len() { return .None }
+    let c = comps[idx]
+    let mi = find_module_decl_index(cur, c)
+    if mi >= 0i64 {
+        if cur.modules[mi.to_u64()].loaded is .Some(child) {
+            return check_absent_from(child, root, append_path(cur_path, c), comps, idx + 1u64)
         }
+        let np = append_path(cur_path, c)
+        return .Some(join_path_components(np, "::".clone()))
+    }
+    let ai = find_alias_index(cur, c)
+    if ai < 0i64 { return .None }
+    match resolve_module_path(root, cur_path, cur.aliases[ai.to_u64()].target, 0u64) {
+        .Some(np) => return check_absent_descend(root, root, Vec.new(), np, 0u64, comps, idx + 1u64),
+        .None => .None,
+    }
+}
+
+pub fn check_absent_descend(cur: Justfile, root: Justfile, cur_path: Vec<str>, target: Vec<str>, ti: u64, comps: Vec<str>, idx: u64) -> Option<str> {
+    if ti >= target.len() { return check_absent_from(cur, root, cur_path, comps, idx) }
+    let comp = target[ti]
+    let fi = find_first_module_index(cur, comp)
+    if fi < 0i64 { return .None }
+    if cur.modules[fi.to_u64()].loaded is .Some(child) {
+        return check_absent_descend(child, root, append_path(cur_path, comp), target, ti + 1u64, comps, idx)
     }
     .None
 }
