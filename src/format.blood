@@ -7,7 +7,6 @@ pub struct FmtItem {
     start_line: u64,
     order: u64,
     idx: u64,
-    attrs: Vec<Attr>,
 }
 
 pub struct FmtBuf {
@@ -30,17 +29,13 @@ pub fn fmt_blank(mut b: FmtBuf) {
 pub fn fmt_item_sort(items: Vec<FmtItem>) -> Vec<FmtItem> {
     let out: Vec<FmtItem> = Vec.new()
     for it in items { out.push(it.clone()) }
-    let i = 1u64
-    while i < out.len() {
-        let key = out[i].clone()
-        let j = i
-        while j > 0u64 && (out[j - 1u64].start_line > key.start_line || (out[j - 1u64].start_line == key.start_line && out[j - 1u64].order > key.order)) {
-            out[j] = out[j - 1u64].clone()
-            j -= 1u64
-        }
-        out[j] = key
-        i += 1u64
-    }
+    out.sort_by(|a: FmtItem, b: FmtItem| -> Ordering {
+        if a.start_line < b.start_line { Ordering.Less }
+        else if a.start_line > b.start_line { Ordering.Greater }
+        else if a.order < b.order { Ordering.Less }
+        else if a.order > b.order { Ordering.Greater }
+        else { Ordering.Equal }
+    })
     out
 }
 
@@ -54,63 +49,70 @@ pub fn first_attr_line(attrs: Vec<Attr>, default_line: u64) -> u64 {
 pub fn collect_fmt_items(jf: Justfile, range_start: u64, range_end: u64) -> Vec<FmtItem> {
     let items: Vec<FmtItem> = Vec.new()
     for i in 0..jf.setting_items.len() {
-        let s = jf.setting_items[i].clone()
-        let sl = first_attr_line(s.attributes.clone(), s.line)
+        let s = jf.setting_items[i]
+        let sl = first_attr_line(s.attributes, s.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "setting".clone(), line: s.line, start_line: sl, order: s.order, idx: i, attrs: s.attributes.clone() })
+            items.push(FmtItem { kind: "setting".clone(), line: s.line, start_line: sl, order: s.order, idx: i })
         }
     }
     for i in 0..jf.assignments.len() {
-        let a = jf.assignments[i].clone()
-        let sl = first_attr_line(a.attributes.clone(), a.line)
+        let a = jf.assignments[i]
+        let sl = first_attr_line(a.attributes, a.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "assignment".clone(), line: a.line, start_line: sl, order: a.order, idx: i, attrs: a.attributes.clone() })
+            items.push(FmtItem { kind: "assignment".clone(), line: a.line, start_line: sl, order: a.order, idx: i })
         }
     }
     for i in 0..jf.aliases.len() {
-        let a = jf.aliases[i].clone()
-        let sl = first_attr_line(a.attributes.clone(), a.line)
+        let a = jf.aliases[i]
+        let sl = first_attr_line(a.attributes, a.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "alias".clone(), line: a.line, start_line: sl, order: a.order, idx: i, attrs: a.attributes.clone() })
+            items.push(FmtItem { kind: "alias".clone(), line: a.line, start_line: sl, order: a.order, idx: i })
         }
     }
     for i in 0..jf.recipes.len() {
-        let r = jf.recipes[i].clone()
-        let sl = first_attr_line(r.attributes.clone(), r.line)
+        let r = jf.recipes[i]
+        let sl = first_attr_line(r.attributes, r.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "recipe".clone(), line: r.line, start_line: sl, order: r.order, idx: i, attrs: r.attributes.clone() })
+            items.push(FmtItem { kind: "recipe".clone(), line: r.line, start_line: sl, order: r.order, idx: i })
         }
     }
     for i in 0..jf.modules.len() {
-        let m = jf.modules[i].clone()
-        let sl = first_attr_line(m.attributes.clone(), m.line)
+        let m = jf.modules[i]
+        let sl = first_attr_line(m.attributes, m.line)
         if sl >= range_start && sl < range_end {
             let kind = if m.inline_jf is .Some(_) { "module_inline" } else { "module_ext" }
-            items.push(FmtItem { kind: kind.clone(), line: m.line, start_line: sl, order: m.order, idx: i, attrs: m.attributes.clone() })
+            items.push(FmtItem { kind: kind.clone(), line: m.line, start_line: sl, order: m.order, idx: i })
         }
     }
     for i in 0..jf.imports.len() {
-        let imp = jf.imports[i].clone()
-        let sl = first_attr_line(imp.attributes.clone(), imp.line)
+        let imp = jf.imports[i]
+        let sl = first_attr_line(imp.attributes, imp.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "import".clone(), line: imp.line, start_line: sl, order: imp.order, idx: i, attrs: imp.attributes.clone() })
+            items.push(FmtItem { kind: "import".clone(), line: imp.line, start_line: sl, order: imp.order, idx: i })
         }
     }
     for i in 0..jf.functions.len() {
-        let f = jf.functions[i].clone()
-        let sl = first_attr_line(f.attributes.clone(), f.line)
+        let f = jf.functions[i]
+        let sl = first_attr_line(f.attributes, f.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "function".clone(), line: f.line, start_line: sl, order: f.order, idx: i, attrs: f.attributes.clone() })
+            items.push(FmtItem { kind: "function".clone(), line: f.line, start_line: sl, order: f.order, idx: i })
         }
     }
     for i in 0..jf.unexport_items.len() {
-        let u = jf.unexport_items[i].clone()
-        let sl = first_attr_line(u.attributes.clone(), u.line)
+        let u = jf.unexport_items[i]
+        let sl = first_attr_line(u.attributes, u.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "unexport".clone(), line: u.line, start_line: sl, order: u.line, idx: i, attrs: u.attributes.clone() })
+            items.push(FmtItem { kind: "unexport".clone(), line: u.line, start_line: sl, order: u.line, idx: i })
         }
     }
-    fmt_item_sort(items)
+    items.sort_by(|a: FmtItem, b: FmtItem| -> Ordering {
+        if a.start_line < b.start_line { Ordering.Less }
+        else if a.start_line > b.start_line { Ordering.Greater }
+        else if a.order < b.order { Ordering.Less }
+        else if a.order > b.order { Ordering.Greater }
+        else { Ordering.Equal }
+    })
+    items
 }
 
 pub fn leading_ws_str(s: str) -> str {
@@ -132,11 +134,11 @@ pub fn trailing_comment_of(line: str) -> Option<str> {
                 quote = b
                 i += 1u64
             } else if b == 35u8 {
-                let c = line[i..line.len()].clone()
-                while c.len() > 0u64 && (c.byte(c.len() - 1u64) == 32u8 || c.byte(c.len() - 1u64) == 9u8 || c.byte(c.len() - 1u64) == 13u8) {
-                    c = c[0u64..c.len() - 1u64].clone()
+                let end = line.len()
+                while end > i && (line.byte(end - 1u64) == 32u8 || line.byte(end - 1u64) == 9u8 || line.byte(end - 1u64) == 13u8) {
+                    end -= 1u64
                 }
-                return .Some(c)
+                return .Some(line[i..end].clone())
             } else {
                 i += 1u64
             }
@@ -160,7 +162,7 @@ pub fn fmt_stmt_end(lines: Vec<str>, start: u64, limit: u64) -> u64 {
     let depth = 0i64
     let li = start
     while li < limit && li < lines.len() {
-        let line = lines[li].clone()
+        let line = lines[li]
         let i = 0u64
         let new_quote = quote
         while i < line.len() {
@@ -213,11 +215,11 @@ pub fn fmt_stmt_end(lines: Vec<str>, start: u64, limit: u64) -> u64 {
         // Determine if statement continues onto next line.
         let cont = depth > 0i64 || new_quote != 0u8
         if !cont {
-            let t = line.clone()
-            while t.len() > 0u64 && (t.byte(t.len() - 1u64) == 32u8 || t.byte(t.len() - 1u64) == 9u8 || t.byte(t.len() - 1u64) == 13u8) {
-                t = t[0u64..t.len() - 1u64].clone()
+            let end = line.len()
+            while end > 0u64 && (line.byte(end - 1u64) == 32u8 || line.byte(end - 1u64) == 9u8 || line.byte(end - 1u64) == 13u8) {
+                end -= 1u64
             }
-            if t.len() > 0u64 && t.byte(t.len() - 1u64) == 92u8 { cont = true }
+            if end > 0u64 && line.byte(end - 1u64) == 92u8 { cont = true }
         }
         if cont {
             quote = new_quote
@@ -332,7 +334,7 @@ pub fn fmt_expr(e: Expr) -> str {
             s.push(" }")
             match else_expr {
                 .Some(e) => {
-                    match e.clone() {
+                    match e {
                         .Conditional { .. } => { s.push(" else "); s.push(fmt_expr(e)); },
                         _ => { s.push(" else { "); s.push(fmt_expr(e)); s.push(" }"); },
                     }
@@ -384,16 +386,16 @@ pub fn fmt_param(p: Param) -> str {
 }
 
 pub fn fmt_dep(d: Dependency) -> str {
-    let path = join_path_components(d.target.clone(), "::".clone())
+    let path = join_path_components(d.target, "::".clone())
     if d.args.len() == 0u64 { return path }
     let s = ""
     if d.starred { s.push("*") }
     s.push("(")
     s.push(path)
-    for a in d.args.clone() {
+    for a in d.args {
         s.push(" ")
         if a.starred { s.push("*") }
-        s.push(fmt_expr(a.expr.clone()))
+        s.push(fmt_expr(a.expr))
     }
     s.push(")")
     s
@@ -401,18 +403,18 @@ pub fn fmt_dep(d: Dependency) -> str {
 
 pub fn fmt_attr(a: Attr) -> str {
     let s = "["
-    s.push(a.name.clone())
+    s.push(a.name)
     if a.positional.len() > 0u64 || a.keywords.len() > 0u64 {
         s.push("(")
         let i = 0u64
-        for e in a.positional.clone() {
+        for e in a.positional {
             if i > 0u64 { s.push(", ") }
             s.push(fmt_expr(e))
             i += 1u64
         }
-        for kw in a.keywords.clone() {
+        for kw in a.keywords {
             if i > 0u64 { s.push(", ") }
-            s.push(kw.name.clone())
+            s.push(kw.name)
             match kw.value {
                 .Some(v) => { s.push("="); s.push(fmt_expr(v)) },
                 .None => (),
@@ -441,8 +443,8 @@ pub fn fmt_recipe_lines(r: Recipe, raw_header: str, prefix: str, indent: str) ->
     let out: Vec<str> = Vec.new()
     let h = prefix.clone()
     if r.quiet { h.push("@") }
-    h.push(r.name.clone())
-    for p in r.params.clone() {
+    h.push(r.name)
+    for p in r.params {
         h.push(" ")
         h.push(fmt_param(p))
     }
@@ -450,16 +452,15 @@ pub fn fmt_recipe_lines(r: Recipe, raw_header: str, prefix: str, indent: str) ->
     for i in 0..r.deps.len() {
         if i == r.priors { h.push(" &&") }
         h.push(" ")
-        h.push(fmt_dep(r.deps[i].clone()))
+        h.push(fmt_dep(r.deps[i]))
     }
     out.push(fmt_append_comment(h, raw_header))
-    for bl in r.body.clone() {
+    for bl in r.body {
         if bl.fragments.len() == 0u64 {
             out.push("".clone())
             continue
         }
-        let s = prefix.clone()
-        s.push(indent.clone())
+        let s = "${prefix}${indent}"
         for frag in bl.fragments {
             match frag {
                 .Text { text } => s.push(text),
@@ -476,98 +477,137 @@ pub fn fmt_recipe_lines(r: Recipe, raw_header: str, prefix: str, indent: str) ->
 }
 
 pub fn fmt_item_line(jf: Justfile, it: FmtItem, raw_lines: Vec<str>) -> str {
-    let raw_line = raw_lines[it.line].clone()
-    match it.kind.clone() {
-        "setting" => {
-            let s = jf.setting_items[it.idx].clone()
-            let line = "set ".clone()
-            line.push(s.name.clone())
-            if s.is_bool {
-                if !s.bool_value { line.push(" := false") }
-                return fmt_append_comment(line, raw_line)
-            }
-            line.push(" := ")
-            if s.name == "shell" || s.name == "windows-shell" || s.name == "script-interpreter" {
-                line.push("[")
-                let i = 0u64
-                for e in s.args.clone() {
-                    if i > 0u64 { line.push(", ") }
-                    line.push(fmt_expr(e))
-                    i += 1u64
-                }
-                line.push("]")
-            } else if s.args.len() > 0u64 {
-                line.push(fmt_expr(s.args[0].clone()))
-            }
-            fmt_append_comment(line, raw_line)
-        },
-        "assignment" => {
-            let a = jf.assignments[it.idx].clone()
-            let line = "".clone()
-            if a.eager { line.push("eager ") }
-            if a.export { line.push("export ") }
-            line.push(a.name.clone())
-            line.push(" := ")
-            line.push(fmt_expr(a.value.clone()))
-            fmt_append_comment(line, raw_line)
-        },
-        "alias" => {
-            let a = jf.aliases[it.idx].clone()
-            let line = "alias ".clone()
-            line.push(a.name.clone())
-            line.push(" := ")
-            line.push(join_path_components(a.target.clone(), "::".clone()))
-            fmt_append_comment(line, raw_line)
-        },
-        "unexport" => {
-            let u = jf.unexport_items[it.idx].clone()
-            let line = "unexport ".clone()
-            line.push(u.name.clone())
-            fmt_append_comment(line, raw_line)
-        },
-        "import" => {
-            fmt_append_comment(trim(raw_line), raw_line)
-        },
-        "module_ext" => {
-            fmt_append_comment(trim(raw_line), raw_line)
-        },
-        "function" => {
-            let f = jf.functions[it.idx].clone()
-            let line = f.name.clone()
-            line.push("(")
+    let raw_line = raw_lines[it.line]
+    if it.kind == "setting" {
+        let s = jf.setting_items[it.idx]
+        let line = "set ".clone()
+        line.push(s.name)
+        if s.is_bool {
+            if !s.bool_value { line.push(" := false") }
+            return fmt_append_comment(line, raw_line)
+        }
+        line.push(" := ")
+        if s.name == "shell" || s.name == "windows-shell" || s.name == "script-interpreter" {
+            line.push("[")
             let i = 0u64
-            for p in f.params.clone() {
+            for e in s.args {
                 if i > 0u64 { line.push(", ") }
-                line.push(p.clone())
+                line.push(fmt_expr(e))
                 i += 1u64
             }
-            line.push(") := ")
-            line.push(fmt_expr(f.body.clone()))
-            fmt_append_comment(line, raw_line)
-        },
-        "module_inline" => {
-            let m = jf.modules[it.idx].clone()
-            let line = "mod ".clone()
-            if m.optional { line.push("?") }
-            if m.optional { line.push(" ") }
-            line.push(m.name.clone())
-            line.push("::")
-            fmt_append_comment(line, raw_line)
-        },
-        _ => trim(raw_line),
+            line.push("]")
+        } else if s.args.len() > 0u64 {
+            line.push(fmt_expr(s.args[0]))
+        }
+        return fmt_append_comment(line, raw_line)
+    }
+    if it.kind == "assignment" {
+        let a = jf.assignments[it.idx]
+        let line = ""
+        if a.eager { line.push("eager ") }
+        if a.export { line.push("export ") }
+        line.push(a.name)
+        line.push(" := ")
+        line.push(fmt_expr(a.value))
+        return fmt_append_comment(line, raw_line)
+    }
+    if it.kind == "alias" {
+        let a = jf.aliases[it.idx]
+        let line = "alias ".clone()
+        line.push(a.name)
+        line.push(" := ")
+        line.push(join_path_components(a.target, "::".clone()))
+        return fmt_append_comment(line, raw_line)
+    }
+    if it.kind == "unexport" {
+        let u = jf.unexport_items[it.idx]
+        let line = "unexport ".clone()
+        line.push(u.name)
+        return fmt_append_comment(line, raw_line)
+    }
+    if it.kind == "import" || it.kind == "module_ext" {
+        return fmt_append_comment(trim(raw_line), raw_line)
+    }
+    if it.kind == "function" {
+        let f = jf.functions[it.idx]
+        let line = f.name.clone()
+        line.push("(")
+        let i = 0u64
+        for p in f.params {
+            if i > 0u64 { line.push(", ") }
+            line.push(p)
+            i += 1u64
+        }
+        line.push(") := ")
+        line.push(fmt_expr(f.body))
+        return fmt_append_comment(line, raw_line)
+    }
+    if it.kind == "module_inline" {
+        let m = jf.modules[it.idx]
+        let line = "mod ".clone()
+        if m.optional { line.push("?") }
+        if m.optional { line.push(" ") }
+        line.push(m.name)
+        line.push("::")
+        return fmt_append_comment(line, raw_line)
+    }
+    trim(raw_line)
+}
+
+priv fn fmt_emit_item_attrs(mut buf: FmtBuf, jf: Justfile, it: FmtItem, lines: Vec<str>, prefix: str) {
+    if it.kind == "setting" {
+        for a in jf.setting_items[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "assignment" {
+        for a in jf.assignments[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "alias" {
+        for a in jf.aliases[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "recipe" {
+        for a in jf.recipes[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "module_inline" || it.kind == "module_ext" {
+        for a in jf.modules[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "import" {
+        for a in jf.imports[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "function" {
+        for a in jf.functions[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
+    } else if it.kind == "unexport" {
+        for a in jf.unexport_items[it.idx].attributes {
+            let raw = lines[a.line]
+            fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a), raw)}")
+        }
     }
 }
 
 pub fn fmt_block_end(lines: Vec<str>, block_start: u64, limit: u64, parent_raw_base: str) -> u64 {
     let li = block_start
     while li < limit {
-        let raw = lines[li].clone()
-        if trim(raw.clone()).len() == 0u64 { li += 1u64; continue }
+        let raw = lines[li]
+        if trim(raw).len() == 0u64 { li += 1u64; continue }
         let ws = leading_ws_str(raw)
         if ws.len() <= parent_raw_base.len() {
             return li
         }
-        if !startswith(ws.clone(), parent_raw_base.clone()) {
+        if !startswith(ws, parent_raw_base) {
             return li
         }
         li += 1u64
@@ -578,7 +618,7 @@ pub fn fmt_block_end(lines: Vec<str>, block_start: u64, limit: u64, parent_raw_b
 pub fn fmt_first_indented_line(lines: Vec<str>, start: u64, end: u64) -> Option<u64> {
     let li = start
     while li < end {
-        if trim(lines[li].clone()).len() > 0u64 { return .Some(li) }
+        if trim(lines[li]).len() > 0u64 { return .Some(li) }
         li += 1u64
     }
     .None
@@ -587,10 +627,10 @@ pub fn fmt_first_indented_line(lines: Vec<str>, start: u64, end: u64) -> Option<
 pub fn fmt_is_module_body(lines: Vec<str>, header_line: u64, limit: u64, parent_raw_base: str) -> bool {
     let li = header_line + 1u64
     while li < limit {
-        let raw = lines[li].clone()
-        if trim(raw.clone()).len() == 0u64 { li += 1u64; continue }
+        let raw = lines[li]
+        if trim(raw).len() == 0u64 { li += 1u64; continue }
         let ws = leading_ws_str(raw)
-        return ws.len() > parent_raw_base.len() && startswith(ws.clone(), parent_raw_base.clone())
+        return ws.len() > parent_raw_base.len() && startswith(ws, parent_raw_base)
     }
     false
 }
@@ -604,36 +644,35 @@ pub fn format_jf_range(
     raw_base: str,
     indentation: str,
 ) -> Vec<str> fails { JustError } {
-    let items = collect_fmt_items(jf.clone(), range_start, range_end)
+    let items = collect_fmt_items(jf, range_start, range_end)
     let buf = FmtBuf { lines: Vec.new(), pending_blank: false }
     let li = range_start
     let ii = 0u64
     while li < range_end && li < lines.len() {
         if ii < items.len() && items[ii].start_line == li {
-            let it = items[ii].clone()
-            // Attributes.
-            for a in it.attrs.clone() {
-                let raw = lines[a.line].clone()
-                fmt_emit(mut buf, "${prefix}${fmt_append_comment(fmt_attr(a.clone()), raw)}".clone())
-            }
+            let it = items[ii]
+            fmt_emit_item_attrs(mut buf, jf, it, lines, prefix)
             if it.kind == "module_inline" {
-                let m = jf.modules[it.idx].clone()
-                let header = fmt_item_line(jf.clone(), it.clone(), lines.clone())
-                fmt_emit(mut buf, "${prefix}${header}".clone())
+                let m = jf.modules[it.idx]
+                let header = fmt_item_line(jf, it, lines)
+                fmt_emit(mut buf, "${prefix}${header}")
                 let end = li + 1u64
-                if fmt_is_module_body(lines.clone(), it.line, range_end, raw_base.clone()) {
-                    let raw_end = fmt_block_end(lines.clone(), it.line + 1u64, range_end, raw_base.clone())
+                if fmt_is_module_body(lines, it.line, range_end, raw_base) {
+                    let raw_end = fmt_block_end(lines, it.line + 1u64, range_end, raw_base)
                     // Trim trailing blank lines from the module block.
                     let be = raw_end
-                    while be > it.line + 1u64 && trim(lines[be - 1u64].clone()).len() == 0u64 { be -= 1u64 }
-                    let child = match m.inline_jf { .Some(c) => c, .None => jf.clone() }
-                    let child_base_idx = fmt_first_indented_line(lines.clone(), it.line + 1u64, be)
+                    while be > it.line + 1u64 && trim(lines[be - 1u64]).len() == 0u64 { be -= 1u64 }
+                    let child_base_idx = fmt_first_indented_line(lines, it.line + 1u64, be)
                     let child_base = match child_base_idx {
-                        .Some(x) => leading_ws_str(lines[x].clone()),
+                        .Some(x) => leading_ws_str(lines[x]),
                         .None => raw_base.clone(),
                     }
                     let child_prefix = "${prefix}${indentation}"
-                    let sub = format_jf_range(child, lines.clone(), it.line + 1u64, be, child_prefix, child_base, indentation.clone())?
+                    let sub = if m.inline_jf is .Some(child) {
+                        format_jf_range(child, lines, it.line + 1u64, be, child_prefix, child_base, indentation)?
+                    } else {
+                        format_jf_range(jf, lines, it.line + 1u64, be, child_prefix, child_base, indentation)?
+                    }
                     // Append sub lines preserving its blank lines.
                     for l in sub {
                         if l.len() == 0u64 { fmt_blank(mut buf) } else { fmt_emit(mut buf, l) }
@@ -647,10 +686,10 @@ pub fn format_jf_range(
                 continue
             }
             if it.kind == "recipe" {
-                let r = jf.recipes[it.idx].clone()
-                let rl = fmt_recipe_lines(r.clone(), lines[it.line].clone(), prefix.clone(), indentation.clone())
-                for l in rl.clone() { fmt_emit(mut buf, l) }
-                let end = fmt_stmt_end(lines.clone(), it.line, range_end)
+                let r = jf.recipes[it.idx]
+                let rl = fmt_recipe_lines(r, lines[it.line], prefix, indentation)
+                for l in rl { fmt_emit(mut buf, l) }
+                let end = fmt_stmt_end(lines, it.line, range_end)
                 if r.body.len() > 0u64 {
                     let last = r.body[r.body.len() - 1u64].number + 1u64
                     if last > end { end = last }
@@ -659,46 +698,43 @@ pub fn format_jf_range(
                 ii += 1u64
                 continue
             }
-            let text = fmt_item_line(jf.clone(), it.clone(), lines.clone())
-            fmt_emit(mut buf, "${prefix}${text}".clone())
-            let end = fmt_stmt_end(lines.clone(), it.line, range_end)
+            let text = fmt_item_line(jf, it, lines)
+            fmt_emit(mut buf, "${prefix}${text}")
+            let end = fmt_stmt_end(lines, it.line, range_end)
             li = end
             ii += 1u64
             continue
         }
-        let raw = lines[li].clone()
-        if trim(raw.clone()).len() == 0u64 {
+        let raw = lines[li]
+        if trim(raw).len() == 0u64 {
             fmt_blank(mut buf)
             li += 1u64
             continue
         }
         // Comment or unexpected raw line: normalize indentation to target prefix.
-        let content = raw.clone()
-        if raw_base.len() > 0u64 && startswith(content.clone(), raw_base.clone()) {
-            content = content[raw_base.len()..content.len()].clone()
-        }
-        content = trim(content)
-        if startswith(content.clone(), "#!".clone()) && li > 0u64 {
+        let content = trim(raw)
+        if startswith(content, "#!") && li > 0u64 {
             let c2 = "# !"
             c2.push(content[2u64..content.len()].clone())
-            content = c2
+            fmt_emit(mut buf, "${prefix}${c2}")
+        } else {
+            fmt_emit(mut buf, "${prefix}${content}")
         }
-        fmt_emit(mut buf, "${prefix}${content}".clone())
         li += 1u64
     }
     buf.lines
 }
 
 pub fn format_indentation_for(jf: Justfile, cfg: Config) -> str {
-    match cfg.indentation.clone() {
+    match cfg.indentation {
         .Some(i) => {
-            if i.len() > 0u64 { return i }
+            if i.len() > 0u64 { return i.clone() }
         },
         .None => (),
     }
-    for it in jf.setting_items.clone() {
+    for it in jf.setting_items {
         if it.name != "indentation" { continue }
-        if !platform_attrs_active(it.attributes.clone()) { continue }
+        if !platform_attrs_active(it.attributes) { continue }
         if it.args.len() > 0u64 {
             match it.args[0] {
                 .Str { value, .. } => {
@@ -709,8 +745,7 @@ pub fn format_indentation_for(jf: Justfile, cfg: Config) -> str {
         }
     }
     if jf.settings.indentation is .Some(i) {
-        let v = jf.settings.indentation.clone() ?? ""
-        if v.len() > 0u64 { return v }
+        if i.len() > 0u64 { return i.clone() }
     }
     "    ".clone()
 }
@@ -721,16 +756,16 @@ pub fn find_dropped_comment(text: str, path: str) -> () fails { JustError } {
     let quote = 0u8
     let li = 0u64
     while li < lines.len() {
-        let line = lines[li].clone()
+        let line = lines[li]
         let i = 0u64
         while i < line.len() {
             let b = line.byte(i)
             if quote == 0u8 {
                 if b == 35u8 {
                     if depth > 0i64 {
-                        let c = line[i..line.len()].clone()
-                        while c.len() > 0u64 && (c.byte(c.len() - 1u64) == 32u8 || c.byte(c.len() - 1u64) == 9u8 || c.byte(c.len() - 1u64) == 13u8) { c = c[0u64..c.len() - 1u64].clone() }
-                        fail err_compile("formatting would drop comment", path.clone(), li + 1u64, i + 1u64, c.len(), line)
+                        let end = line.len()
+                        while end > i && (line.byte(end - 1u64) == 32u8 || line.byte(end - 1u64) == 9u8 || line.byte(end - 1u64) == 13u8) { end -= 1u64 }
+                        fail err_compile("formatting would drop comment", path.clone(), li + 1u64, i + 1u64, end - i, line)
                     }
                     break
                 }
@@ -750,15 +785,15 @@ pub fn find_dropped_comment(text: str, path: str) -> () fails { JustError } {
 }
 
 pub fn format_source(text: str, path: str, cfg: Config) -> str fails { JustError } {
-    let norm = replace_all(text.clone(), "\r\n".clone(), "\n".clone())
-    let _ = find_dropped_comment(norm.clone(), path.clone())?
+    let norm = replace_all(text, "\r\n", "\n")
+    let _ = find_dropped_comment(norm, path)?
     if norm.len() == 0u64 { return "".clone() }
-    let jf = parse_justfile(norm.clone(), path.clone(), path_dirname(path.clone()), Vec.new())?
-    let indent = format_indentation_for(jf.clone(), cfg)
+    let jf = parse_justfile(norm, path, path_dirname(path), Vec.new())?
+    let indent = format_indentation_for(jf, cfg)
     let lines = norm.split("\n")
     let line_count = if norm.byte(norm.len() - 1u64) == 10u8 { lines.len() - 1u64 } else { lines.len() }
     if line_count == 0u64 { return "\n".clone() }
-    let out = format_jf_range(jf, lines, 0u64, line_count, "".clone(), "".clone(), indent)?
+    let out = format_jf_range(jf, lines, 0u64, line_count, "", "", indent)?
     if out.len() == 0u64 {
         if norm == "\n" { return "\n".clone() }
         return "".clone()
