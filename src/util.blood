@@ -307,41 +307,15 @@ pub fn write_stdout(s: str) needs { std.sys.Stdio } {
     let _ = try { std.sys.Stdio.write_out(s)?; true } catch { e => false }
 }
 
-/// Replace every occurrence of `from` in `s` with `to`.
+/// Whether `sub` occurs in `s` at byte `pos`.
 pub fn bytes_match_at(s: str, pos: u64, sub: str) -> bool {
-    if pos + sub.len() > s.len() { return false }
-    for j in 0..sub.len() {
-        if s.byte(pos + j) != sub.byte(j) { return false }
-    }
-    true
+    if pos > s.len() || sub.len() > s.len() - pos { return false }
+    std.text.matches_at(s, pos, sub)
 }
 
+/// Replace every occurrence of `from` in `s` with `to`, left to right without overlaps.
 pub fn replace_all(s: str, from: str, to: str) -> str {
-    if from.len() == 0u64 { return s.clone() }
-    let out = ""
-    let i = 0u64
-    while i < s.len() {
-        if bytes_match_at(s.clone(), i, from.clone()) {
-            out.push(to)
-            i += from.len()
-        } else {
-            let b = s.byte(i)
-            if b < 128u8 { out.push_byte(b) }
-            else {
-                let k = 1u64
-                if b >= 240u8 { k = 4u64 }
-                else if b >= 224u8 { k = 3u64 }
-                else if b >= 192u8 { k = 2u64 }
-                let end = i + k
-                let bound = if end > s.len() { s.len() } else { end }
-                out.push(s[i..bound].clone())
-                i = bound
-                continue
-            }
-            i += 1u64
-        }
-    }
-    out
+    s.replace(from, to)
 }
 
 pub fn startswith(s: str, prefix: str) -> bool {
