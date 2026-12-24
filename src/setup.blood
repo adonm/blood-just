@@ -851,14 +851,21 @@ pub fn validate_recipe_cycles(jf: Justfile) -> () needs { std.sys.Fs } fails { J
 }
 
 pub fn dedupe_allowed_recipes(mut jf: Justfile) -> () {
+    // Mirror upstream: later duplicates win, but a duplicate from a deeper
+    // imported file never replaces a shallower definition. Replacement keeps
+    // the original table slot so listing order stays stable.
     let out: Vec<Recipe> = Vec.new()
-    for i in 0..jf.recipes.len() {
+    for i in 0..jf.recipes.clone().len() {
         let r = jf.recipes[i].clone()
-        let later = false
-        for j in i + 1u64..jf.recipes.len() {
-            if jf.recipes[j].name == r.name && jf.recipes[j].source_path == r.source_path { later = true }
+        let found = -1i64
+        for k in 0..out.len() {
+            if out[k].name == r.name { found = k.to_i64(); break }
         }
-        if !later { out.push(r) }
+        if found < 0i64 {
+            out.push(r)
+        } else if r.file_depth <= out[found.to_u64()].file_depth {
+            out[found.to_u64()] = r
+        }
     }
     jf.recipes = out
 }
@@ -1019,7 +1026,7 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
         }
     }
     for a in jf.assignments {
-        if a.export && unexport_seen.lookup_str(a.name) is .Some(_) {
+        if (a.export || jf.settings.export) && unexport_seen.lookup_str(a.name) is .Some(_) {
             let lt = line_text_for(a.source_path, a.line, jf)
             fail err_compile("variable ${a.name} is both exported and unexported", a.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
         }

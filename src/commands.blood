@@ -232,7 +232,7 @@ pub fn append_doc_colored(mut out: str, doc: str) {
 pub fn attr_source(a: Attr) -> str {
     let s = "["
     s.push(a.name.clone())
-    if a.positional.len() > 0u64 {
+    if a.positional.len() > 0u64 || a.keywords.len() > 0u64 {
         s.push("(")
         let i = 0u64
         for e in a.positional.clone() {
@@ -328,7 +328,7 @@ pub fn recipe_show_text(r: Recipe, alias_line: Option<str>) -> str {
         out.push("\n    ")
         for frag in line.fragments {
             match frag {
-                .Text { text } => out.push(replace_all(text.clone(), "{{{{", "{{")),
+                .Text { text } => out.push(text),
                 .Interp { expr } => {
                     out.push("{{ ")
                     out.push(expr_source(expr))
@@ -2080,25 +2080,26 @@ pub fn suggestion_variable_or_submodule(jf: Justfile, input: str) -> Option<str>
 }
 
 pub fn show_string_colored(s: str) -> str {
-    let out = "\""
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    out.push_byte(34u8)
     let i = 0u64
     while i < s.len() {
         let b = s.byte(i)
         if b == 9u8 || b == 10u8 || b == 13u8 || b == 34u8 || b == 92u8 {
-            out.push("\x1b[36m")
-            if b == 9u8 { out.push("\\t") }
-            else if b == 10u8 { out.push("\\n") }
-            else if b == 13u8 { out.push("\\r") }
-            else if b == 34u8 { out.push("\\\"") }
-            else { out.push("\\\\") }
-            out.push("\x1b[32m")
+            out.push_str("\x1b[36m")
+            if b == 9u8 { out.push_str("\\t") }
+            else if b == 10u8 { out.push_str("\\n") }
+            else if b == 13u8 { out.push_str("\\r") }
+            else if b == 34u8 { out.push_str("\\\"") }
+            else { out.push_str("\\\\") }
+            out.push_str("\x1b[32m")
         } else {
             out.push_byte(b)
         }
         i += 1u64
     }
-    out.push("\"")
-    out
+    out.push_byte(34u8)
+    bytes_to_str(move out)
 }
 
 pub fn show_value_colored(v: Value) -> str {

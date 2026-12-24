@@ -241,12 +241,12 @@ pub fn fmt_compare_op(op: CompOp) -> str {
 }
 
 pub fn fmt_format_string_raw(raw: str) -> str {
-    let out = ""
+    let out = std.bytes.Bytes.with_capacity(raw.len() + 8u64)
     let i = 0u64
     while i < raw.len() {
         if i + 1u64 < raw.len() && raw.byte(i) == 123u8 && raw.byte(i + 1u64) == 123u8 {
             if i + 3u64 < raw.len() && raw.byte(i + 2u64) == 123u8 && raw.byte(i + 3u64) == 123u8 {
-                out.push("{{{{".clone())
+                out.push_str("{{{{")
                 i += 4u64
                 continue
             }
@@ -273,16 +273,16 @@ pub fn fmt_format_string_raw(raw: str) -> str {
                 continue
             }
             let inner = trim(raw[i + 2u64..close].clone())
-            out.push("{{ ".clone())
-            out.push(inner)
-            out.push(" }}".clone())
+            out.push_str("{{ ")
+            out.push_str(inner)
+            out.push_str(" }}")
             i = close + 2u64
         } else {
             out.push_byte(raw.byte(i))
             i += 1u64
         }
     }
-    out
+    bytes_to_str(move out)
 }
 
 pub fn fmt_expr(e: Expr) -> str {

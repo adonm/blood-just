@@ -546,6 +546,26 @@ pub fn write_text_direct(path: str, text: str) needs { std.sys.Fs } fails { std.
     ()
 }
 
+pub fn fs_write_executable(path: str, text: str) needs { std.sys.Fs } fails { JustError } {
+    let fd = try {
+        std.sys.Fs.open(path.clone(), std.sys.OpenHow.Truncate)?
+    } catch {
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+    }
+    let b = std.bytes.of_str(text)
+    try {
+        std.sys.Fs.write_all(fd, b.view_of())?
+        std.sys.set_file_mode(fd, 493u32)?
+    } catch {
+        e => {
+            std.sys.Fs.close_quiet(fd)
+            fail err_runtime("I/O error at `$path`: $e")
+        },
+    }
+    std.sys.Fs.close_quiet(fd)
+    ()
+}
+
 pub fn fs_write_text(path: str, text: str) needs { std.sys.Fs } fails { JustError } {
     try {
         std.sys.write_text(path, text)?

@@ -1748,7 +1748,7 @@ pub fn run_script_body(
         .None => shell_kind_extension(program.clone()),
     }
     let path = temp_script_path_for(cfg.clone(), jf.clone(), search.clone(), recipe.name.clone(), extension)?
-    fs_write_text(path.clone(), script_text)?
+    fs_write_executable(path.clone(), script_text)?
     cmd_args.push(path.clone())
     if settings.positional_arguments || has_attr(recipe.attributes.clone(), "positional-arguments") {
         for p in positional.clone() { cmd_args.push(p.clone()) }

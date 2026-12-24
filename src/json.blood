@@ -127,7 +127,7 @@ pub fn jmap(keys: Vec<str>, vals: Vec<str>) -> str {
 priv fn jexpr_into(mut out: std.bytes.Bytes, e: Expr) {
     match e {
         .And { lhs, rhs } => {
-            out.push_str("[\"and\",\"and\",")
+            out.push_str("[\"and\",")
             jexpr_into(mut out, lhs)
             out.push_byte(44u8)
             jexpr_into(mut out, rhs)
@@ -669,7 +669,11 @@ priv fn jalias_into(mut out: std.bytes.Bytes, a: Alias) {
     out.push_str("],\"name\":")
     jw_str(mut out, a.name)
     out.push_str(",\"target\":")
-    jw_joined_path(mut out, a.target, "::")
+    if a.target.len() > 0u64 {
+        jw_str(mut out, a.target[a.target.len() - 1u64])
+    } else {
+        jw_str(mut out, "".clone())
+    }
     out.push_byte(125u8)
 }
 
