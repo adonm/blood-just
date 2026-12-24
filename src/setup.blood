@@ -353,28 +353,24 @@ pub fn expr_is_const(e: Expr, jf: Justfile, scope: Scope) -> bool {
 }
 
 pub fn eval_const_assignments(jf: Justfile, cfg: Config, search: SearchInfo) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let env_vars = default_env()
+    eval_const_assignments_with_env(jf, cfg, search, env_vars)?
+}
+
+pub fn eval_const_assignments_with_env(jf: Justfile, cfg: Config, search: SearchInfo, env_vars: Vec<str>) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     let vctx = VisitCtx { assignments: build_assignment_index(jf), state: std.Map.new<str, u64>(), order: Vec.new(), chain: Vec.new() }
     for a in jf.assignments {
         visit_assignment(a.name, jf, mut vctx)?
     }
-    let ordered: Vec<str> = Vec.new()
-    let seen: std.Set<str> = std.Set.new<str>()
-    for n in vctx.order {
-        if !seen.contains_str(n) {
-            seen.insert(n.clone())
-            ordered.push(n.clone())
-        }
-    }
     let scope = empty_scope()
-    let env_vars = default_env()
     let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.path)
     let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-    for name in ordered {
+    for name in vctx.order {
         let ai = match vctx.assignments.lookup_str(name) { .Some(x) => x, .None => continue }
         let a = jf.assignments[ai]
         match override_for(cfg, jf.module_path, a.name) {
             .Some(ov) => {
-                scope_bind_new(mut scope, a.name, Value.one(ov), a.export || jf.settings.export, a.private)
+                scope_bind_new_moved(mut scope, a.name, Value.one(ov), a.export || jf.settings.export, a.private)
                 continue
             },
             .None => (),
@@ -383,7 +379,7 @@ pub fn eval_const_assignments(jf: Justfile, cfg: Config, search: SearchInfo) -> 
         st.ex.source_file = a.source_path.clone()
         st.ex.source_dir = path_dirname(a.source_path)
         let value = eval_expr(a.value, jf, scope, st)?
-        scope_bind_new(mut scope, a.name, value, a.export || jf.settings.export, a.private)
+        scope_bind_new_moved(mut scope, a.name, move value, a.export || jf.settings.export, a.private)
     }
     scope
 }
@@ -587,8 +583,8 @@ pub fn dep_target_recipe(jf: Justfile, target: Vec<str>) -> Option<Recipe> {
 }
 
 pub fn module_recipe_key(module_path: Vec<str>, name: str) -> str {
+    if module_path.len() == 0u64 { return name.clone() }
     let p = join_path_components(module_path, "::".clone())
-    if p.len() == 0u64 { return name.clone() }
     "${p}::$name"
 }
 
@@ -730,68 +726,93 @@ pub struct CycleCtx {
     done: std.Set<str>,
     order: Vec<str>,
     stack: Vec<str>,
+    active: std.Map<str, u64>,
+    root_recipes: std.Map<str, u64>,
+}
+
+priv fn cycle_visit_dep(
+    root: Justfile,
+    base_path: Vec<str>,
+    r: Recipe,
+    d: Dependency,
+    dep_mp: Vec<str>,
+    dep_rec: Recipe,
+    mut ctx: CycleCtx,
+) -> () needs { std.sys.Fs } fails { JustError } {
+    let depkey = module_recipe_key(dep_mp, dep_rec.name)
+    match ctx.active.lookup_str(depkey) {
+        .Some(idx) => {
+            let cyc: Vec<str> = Vec.new()
+            for i in idx..ctx.stack.len() {
+                cyc.push(base_recipe_name(ctx.stack[i]))
+            }
+            cyc.push(dep_rec.name.clone())
+            let lt = line_text_for(r.source_path, d.line, root)
+            let lastc_len = d.target[d.target.len() - 1u64].len()
+            if cyc.len() == 2u64 {
+                let msg = "recipe `${r.name}` depends on itself"
+                fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc_len, lt)
+            }
+            let joined = join_path_components(cyc, " -> ".clone())
+            let msg = "recipe `${r.name}` has circular dependency `$joined`"
+            fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc_len, lt)
+        },
+        .None => recipe_cycle_dfs_inner(root, dep_mp, dep_rec, mut ctx)?,
+    }
 }
 
 pub fn recipe_cycle_dfs_inner(root: Justfile, base_path: Vec<str>, r: Recipe, mut ctx: CycleCtx) -> () needs { std.sys.Fs } fails { JustError } {
     let key = module_recipe_key(base_path, r.name)
     if ctx.done.contains_str(key) { return () }
+    ctx.active.insert(key.clone(), ctx.stack.len())
     ctx.stack.push(key.clone())
     for d in r.deps {
-        let lastc = d.target[d.target.len() - 1u64]
-        let depname = join_path_components(d.target, "::".clone())
-        match fast_resolve_recipe_target(root, base_path, d.target, 0u64) {
-            .None => {
-                let absent = if base_path.len() == 0u64 {
-                    check_absent_path(root, d.target) is .Some(_)
-                } else {
-                    match sub_jf(root, base_path) {
-                        .Some(cur_jf) => check_absent_path(cur_jf, d.target) is .Some(_),
-                        .None => check_absent_path(root, d.target) is .Some(_),
-                    }
-                }
-                if absent { continue }
-                let lt = line_text_for(r.source_path, d.line, root)
-                let msg = "recipe `${r.name}` has unknown dependency `$depname`"
-                fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
+        let fast_idx: Option<u64> = if base_path.len() == 0u64 && d.target.len() == 1u64 {
+            ctx.root_recipes.lookup_str(d.target[0])
+        } else { .None }
+        match fast_idx {
+            .Some(di) => {
+                let empty_mp: Vec<str> = Vec.new()
+                cycle_visit_dep(root, base_path, r, d, empty_mp, root.recipes[di], mut ctx)?
             },
-            .Some(pair) => {
-                let dep_mp = pair.0
-                let dep_rec = pair.1
-                let depkey = module_recipe_key(dep_mp, dep_rec.name)
-                let idx_opt: Option<u64> = .None
-                for i in 0..ctx.stack.len() {
-                    if ctx.stack[i] == depkey { idx_opt = .Some(i) }
-                }
-                match idx_opt {
-                    .Some(idx) => {
-                        let cyc: Vec<str> = Vec.new()
-                        for i in idx..ctx.stack.len() {
-                            cyc.push(base_recipe_name(ctx.stack[i]))
+            .None => {
+                match fast_resolve_recipe_target(root, base_path, d.target, 0u64) {
+                    .None => {
+                        let absent = if base_path.len() == 0u64 {
+                            check_absent_path(root, d.target) is .Some(_)
+                        } else {
+                            match sub_jf(root, base_path) {
+                                .Some(cur_jf) => check_absent_path(cur_jf, d.target) is .Some(_),
+                                .None => check_absent_path(root, d.target) is .Some(_),
+                            }
                         }
-                        cyc.push(dep_rec.name.clone())
+                        if absent { continue }
+                        let depname = join_path_components(d.target, "::".clone())
+                        let lastc_len = d.target[d.target.len() - 1u64].len()
                         let lt = line_text_for(r.source_path, d.line, root)
-                        if cyc.len() == 2u64 {
-                            let msg = "recipe `${r.name}` depends on itself"
-                            fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
-                        }
-                        let joined = join_path_components(cyc, " -> ".clone())
-                        let msg = "recipe `${r.name}` has circular dependency `$joined`"
-                        fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc.len(), lt)
+                        let msg = "recipe `${r.name}` has unknown dependency `$depname`"
+                        fail err_compile(msg, r.source_path, d.line + 1u64, d.col + 1u64, lastc_len, lt)
                     },
-                    .None => recipe_cycle_dfs_inner(root, dep_mp, dep_rec, mut ctx)?,
+                    .Some(pair) => {
+                        cycle_visit_dep(root, base_path, r, d, pair.0, pair.1, mut ctx)?
+                    },
                 }
             },
         }
     }
-    let _ = ctx.stack.pop() ?? ""
+    let popped = ctx.stack.pop() ?? ""
+    let _ = ctx.active.remove(popped)
     if ctx.done.insert(key.clone()) { ctx.order.push(key) }
     ()
 }
 
 pub fn recipe_cycle_dfs(root: Justfile, base_path: Vec<str>, r: Recipe, stack: Vec<str>, mut done: Vec<str>) -> () needs { std.sys.Fs } fails { JustError } {
-    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new() }
+    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new(), active: std.Map.new<str, u64>(), root_recipes: std.Map.new<str, u64>() }
     for k in done { ctx.done.insert(k.clone()) }
-    for k in stack { ctx.stack.push(k.clone()) }
+    for k in stack {
+        ctx.active.insert(k.clone(), ctx.stack.len())
+        ctx.stack.push(k.clone())
+    }
     recipe_cycle_dfs_inner(root, base_path, r, mut ctx)?
     for k in move ctx.order { done.push(k) }
     ()
@@ -810,7 +831,19 @@ pub fn base_recipe_name(key: str) -> str {
 }
 
 pub fn validate_recipe_cycles(jf: Justfile) -> () needs { std.sys.Fs } fails { JustError } {
-    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new() }
+    let root_recipes: std.Map<str, u64> = std.Map.new<str, u64>()
+    for i in 0..jf.recipes.len() {
+        let a = jf.recipes[i]
+        match root_recipes.lookup_str(a.name) {
+            .None => root_recipes.insert_str_view(a.name, i),
+            .Some(best_i) => {
+                if a.file_depth <= jf.recipes[best_i].file_depth {
+                    root_recipes.insert_str_view(a.name, i)
+                }
+            },
+        }
+    }
+    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new(), active: std.Map.new<str, u64>(), root_recipes }
     for r in jf.recipes {
         recipe_cycle_dfs_inner(jf, Vec.new(), r, mut ctx)?
     }
@@ -945,46 +978,50 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
     }
     // Duplicate recipes.
     if !jf.settings.allow_duplicate_recipes {
+        let seen: std.Map<str, u64> = std.Map.new<str, u64>()
         for i in 0..jf.recipes.len() {
-            for j in 0..i {
-                if jf.recipes[i].name == jf.recipes[j].name {
+            let nm = jf.recipes[i].name
+            match seen.lookup_str(nm) {
+                .Some(j) => {
                     let a = jf.recipes[j]
                     let b = jf.recipes[i]
                     let msg = "recipe `${b.name}` first defined on line ${a.line + 1u64} is redefined on line ${b.line + 1u64}"
                     fail recipe_compile_error(jf, b, msg)
-                }
+                },
+                .None => seen.insert_str_view(nm, i),
             }
         }
     }
     if !jf.settings.allow_duplicate_variables {
+        let seen: std.Map<str, u64> = std.Map.new<str, u64>()
         for i in 0..jf.assignments.len() {
-            for j in 0..i {
-                if jf.assignments[i].name == jf.assignments[j].name {
+            let nm = jf.assignments[i].name
+            match seen.lookup_str(nm) {
+                .Some(_) => {
                     let b = jf.assignments[i]
                     let lt = source_line(jf.text, b.line + 1u64)
                     fail err_compile("variable `${b.name}` has multiple definitions", jf.path, b.line + 1u64, b.col + 1u64, b.name.len(), lt)
-                }
+                },
+                .None => seen.insert_str_view(nm, i),
             }
         }
     }
     // Unexport duplicates and export conflicts.
+    let unexport_seen: std.Map<str, u64> = std.Map.new<str, u64>()
     for i in 0..jf.unexport_items.len() {
         let u = jf.unexport_items[i]
-        for j in 0..i {
-            if jf.unexport_items[j].name == u.name {
+        match unexport_seen.lookup_str(u.name) {
+            .Some(_) => {
                 let lt = line_text_for(u.source_path, u.line, jf)
                 fail err_compile("variable `${u.name}` is unexported multiple times", u.source_path, u.line + 1u64, u.col + 1u64, u.name.len(), lt)
-            }
+            },
+            .None => unexport_seen.insert_str_view(u.name, i),
         }
     }
     for a in jf.assignments {
-        if a.export {
-            for u in jf.unexport_items {
-                if u.name == a.name {
-                    let lt = line_text_for(a.source_path, a.line, jf)
-                    fail err_compile("variable ${a.name} is both exported and unexported", a.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
-                }
-            }
+        if a.export && unexport_seen.lookup_str(a.name) is .Some(_) {
+            let lt = line_text_for(a.source_path, a.line, jf)
+            fail err_compile("variable ${a.name} is both exported and unexported", a.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
         }
     }
     // Default attribute duplicates.
@@ -1004,19 +1041,23 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
     }
     validate_recipe_cycles(jf)?
     // Function redefinitions.
-    for i in 0..jf.functions.len() {
-        let a = jf.functions[i]
-        for j in 0..i {
-            let b = jf.functions[j]
-            if a.name == b.name {
-                let a_first = a.line < b.line || (a.line == b.line && a.col < b.col)
-                let first_line = if a_first { a.line } else { b.line }
-                let second_line = if a_first { b.line } else { a.line }
-                let second_col = if a_first { b.col } else { a.col }
-                let second_path = if a_first { b.source_path } else { a.source_path }
-                let lt = line_text_for(second_path, second_line, jf)
-                let msg = "function `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
-                fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
+    if jf.functions.len() > 1u64 {
+        let fseen: std.Map<str, u64> = std.Map.new<str, u64>()
+        for i in 0..jf.functions.len() {
+            let a = jf.functions[i]
+            match fseen.lookup_str(a.name) {
+                .None => fseen.insert_str_view(a.name, i),
+                .Some(j) => {
+                    let b = jf.functions[j]
+                    let a_first = a.line < b.line || (a.line == b.line && a.col < b.col)
+                    let first_line = if a_first { a.line } else { b.line }
+                    let second_line = if a_first { b.line } else { a.line }
+                    let second_col = if a_first { b.col } else { a.col }
+                    let second_path = if a_first { b.source_path } else { a.source_path }
+                    let lt = line_text_for(second_path, second_line, jf)
+                    let msg = "function `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
+                    fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
+                },
             }
         }
     }
@@ -1032,89 +1073,124 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
             }
         }
     }
-    for i in 0..jf.modules.len() {
-        let a = jf.modules[i]
-        if a.optional && a.loaded is .None { continue }
-        for j in 0..i {
-            let b = jf.modules[j]
-            if b.optional && b.loaded is .None { continue }
-            if a.name == b.name {
-                let a_first = a.order < b.order
-                let first_line = if a_first { a.line } else { b.line }
-                let second_line = if a_first { b.line } else { a.line }
-                let second_col = if a_first { b.col } else { a.col }
-                let second_path = if a_first { b.source_path } else { a.source_path }
-                let lt = line_text_for(second_path, second_line, jf)
-                let msg = "module `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
-                fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
+    if jf.modules.len() > 0u64 {
+        let mseen: std.Map<str, u64> = std.Map.new<str, u64>()
+        for i in 0..jf.modules.len() {
+            let a = jf.modules[i]
+            if a.optional && a.loaded is .None { continue }
+            match mseen.lookup_str(a.name) {
+                .None => mseen.insert_str_view(a.name, i),
+                .Some(j) => {
+                    let b = jf.modules[j]
+                    let a_first = a.order < b.order
+                    let first_line = if a_first { a.line } else { b.line }
+                    let second_line = if a_first { b.line } else { a.line }
+                    let second_col = if a_first { b.col } else { a.col }
+                    let second_path = if a_first { b.source_path } else { a.source_path }
+                    let lt = line_text_for(second_path, second_line, jf)
+                    let msg = "module `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
+                    fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
+                },
             }
         }
-    }
-    for m in jf.modules {
-        if m.optional && m.loaded is .None { continue }
-        for r in jf.recipes {
-            if m.name != r.name { continue }
-            if m.order < r.order {
-                let lt = line_text_for(r.source_path, r.line, jf)
-                let msg = "module `${m.name}` defined on line ${m.line + 1u64} is redefined as a recipe on line ${r.line + 1u64}"
-                fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
-            } else {
-                let lt = line_text_for(m.source_path, m.line, jf)
-                let msg = "recipe `${r.name}` defined on line ${r.line + 1u64} is redefined as a module on line ${m.line + 1u64}"
-                fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, m.name.len(), lt)
-            }
+        let rmap: std.Map<str, u64> = std.Map.new<str, u64>()
+        for i in 0..jf.recipes.len() {
+            let nm = jf.recipes[i].name
+            if rmap.lookup_str(nm) is .None { rmap.insert_str_view(nm, i) }
         }
-        for al in jf.aliases {
-            if m.name != al.name { continue }
-            if m.order < al.order {
-                let lt = line_text_for(al.source_path, al.line, jf)
-                let msg = "module `${m.name}` defined on line ${m.line + 1u64} is redefined as an alias on line ${al.line + 1u64}"
-                fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
-            } else {
-                let lt = line_text_for(m.source_path, m.line, jf)
-                let msg = "alias `${al.name}` defined on line ${al.line + 1u64} is redefined as a module on line ${m.line + 1u64}"
-                fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, m.name.len(), lt)
+        let amap: std.Map<str, u64> = std.Map.new<str, u64>()
+        for i in 0..jf.aliases.len() {
+            let nm = jf.aliases[i].name
+            if amap.lookup_str(nm) is .None { amap.insert_str_view(nm, i) }
+        }
+        for m in jf.modules {
+            if m.optional && m.loaded is .None { continue }
+            match rmap.lookup_str(m.name) {
+                .Some(ri) => {
+                    let r = jf.recipes[ri]
+                    if m.order < r.order {
+                        let lt = line_text_for(r.source_path, r.line, jf)
+                        let msg = "module `${m.name}` defined on line ${m.line + 1u64} is redefined as a recipe on line ${r.line + 1u64}"
+                        fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+                    } else {
+                        let lt = line_text_for(m.source_path, m.line, jf)
+                        let msg = "recipe `${r.name}` defined on line ${r.line + 1u64} is redefined as a module on line ${m.line + 1u64}"
+                        fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, m.name.len(), lt)
+                    }
+                },
+                .None => (),
+            }
+            match amap.lookup_str(m.name) {
+                .Some(ai) => {
+                    let al = jf.aliases[ai]
+                    if m.order < al.order {
+                        let lt = line_text_for(al.source_path, al.line, jf)
+                        let msg = "module `${m.name}` defined on line ${m.line + 1u64} is redefined as an alias on line ${al.line + 1u64}"
+                        fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
+                    } else {
+                        let lt = line_text_for(m.source_path, m.line, jf)
+                        let msg = "alias `${al.name}` defined on line ${al.line + 1u64} is redefined as a module on line ${m.line + 1u64}"
+                        fail err_compile(msg, m.source_path, m.line + 1u64, m.col + 1u64, m.name.len(), lt)
+                    }
+                },
+                .None => (),
             }
         }
     }
     // Alias conflicts and targets.
-    for i in 0..jf.aliases.len() {
-        let a = jf.aliases[i]
-        for j in 0..i {
-            let b = jf.aliases[j]
-            if a.name == b.name {
-                let a_first = a.order < b.order
-                let first_line = if a_first { a.line } else { b.line }
-                let second_line = if a_first { b.line } else { a.line }
-                let second_col = if a_first { b.col } else { a.col }
-                let second_path = if a_first { b.source_path } else { a.source_path }
-                let lt = line_text_for(second_path, second_line, jf)
-                let msg = "alias `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
-                fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
+    if jf.aliases.len() > 0u64 {
+        let rmap: std.Map<str, u64> = std.Map.new<str, u64>()
+        for i in 0..jf.recipes.len() {
+            let nm = jf.recipes[i].name
+            if rmap.lookup_str(nm) is .None { rmap.insert_str_view(nm, i) }
+        }
+        let aseen: std.Map<str, u64> = std.Map.new<str, u64>()
+        for i in 0..jf.aliases.len() {
+            let a = jf.aliases[i]
+            match aseen.lookup_str(a.name) {
+                .None => aseen.insert_str_view(a.name, i),
+                .Some(j) => {
+                    let b = jf.aliases[j]
+                    let a_first = a.order < b.order
+                    let first_line = if a_first { a.line } else { b.line }
+                    let second_line = if a_first { b.line } else { a.line }
+                    let second_col = if a_first { b.col } else { a.col }
+                    let second_path = if a_first { b.source_path } else { a.source_path }
+                    let lt = line_text_for(second_path, second_line, jf)
+                    let msg = "alias `${a.name}` first defined on line ${first_line + 1u64} is redefined on line ${second_line + 1u64}"
+                    fail err_compile(msg, second_path, second_line + 1u64, second_col + 1u64, a.name.len(), lt)
+                },
             }
         }
-    }
-    for al in jf.aliases {
-        for r in jf.recipes {
-            if al.name != r.name { continue }
-            if al.order < r.order {
-                let lt = line_text_for(r.source_path, r.line, jf)
-                let msg = "alias `${al.name}` defined on line ${al.line + 1u64} is redefined as a recipe on line ${r.line + 1u64}"
-                fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+        for al in jf.aliases {
+            match rmap.lookup_str(al.name) {
+                .Some(ri) => {
+                    let r = jf.recipes[ri]
+                    if al.order < r.order {
+                        let lt = line_text_for(r.source_path, r.line, jf)
+                        let msg = "alias `${al.name}` defined on line ${al.line + 1u64} is redefined as a recipe on line ${r.line + 1u64}"
+                        fail err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
+                    } else {
+                        let lt = line_text_for(al.source_path, al.line, jf)
+                        let msg = "recipe `${r.name}` defined on line ${r.line + 1u64} is redefined as an alias on line ${al.line + 1u64}"
+                        fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
+                    }
+                },
+                .None => (),
+            }
+            let target_known = if al.target.len() == 1u64 && rmap.lookup_str(al.target[0]) is .Some(_) {
+                true
             } else {
+                resolve_recipe_target(jf, Vec.new(), al.target, 0u64) is .Some(_)
+                    || resolve_module_path(jf, Vec.new(), al.target, 0u64) is .Some(_)
+                    || check_absent_path(jf, al.target) is .Some(_)
+            }
+            if !target_known {
                 let lt = line_text_for(al.source_path, al.line, jf)
-                let msg = "recipe `${r.name}` defined on line ${r.line + 1u64} is redefined as an alias on line ${al.line + 1u64}"
+                let tgt = join_path_components(al.target, "::".clone())
+                let msg = "alias `${al.name}` has an unknown target `$tgt`"
                 fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
             }
-        }
-        let target_known = resolve_recipe_target(jf, Vec.new(), al.target, 0u64) is .Some(_)
-            || resolve_module_path(jf, Vec.new(), al.target, 0u64) is .Some(_)
-            || check_absent_path(jf, al.target) is .Some(_)
-        if !target_known {
-            let lt = line_text_for(al.source_path, al.line, jf)
-            let tgt = join_path_components(al.target, "::".clone())
-            let msg = "alias `${al.name}` has an unknown target `$tgt`"
-            fail err_compile(msg, al.source_path, al.line + 1u64, al.col + 1u64, al.name.len(), lt)
         }
     }
     ()
@@ -1397,32 +1473,37 @@ pub fn eval_assignments(
     dotenv: Vec<(str, str)>,
     parent: Scope,
 ) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let empty = empty_scope()
+    eval_assignments_cached(jf, cfg, search, env_vars, dotenv, parent, mut empty)?
+}
+
+pub fn eval_assignments_cached(
+    jf: Justfile,
+    cfg: Config,
+    search: SearchInfo,
+    env_vars: Vec<str>,
+    dotenv: Vec<(str, str)>,
+    parent: Scope,
+    mut const_scope: Scope,
+) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let scope = parent.clone()
+    if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" {
+        scope.lists = jf.settings.lists
+        return scope
+    }
     // Determine topological order.
     let vctx = VisitCtx { assignments: build_assignment_index(jf), state: std.Map.new<str, u64>(), order: Vec.new(), chain: Vec.new() }
     // only evaluate assignments that are not overridden? dependencies still; just evaluates all unless lazy
     for a in jf.assignments {
         visit_assignment(a.name, jf, mut vctx)?
     }
-    // Deduplicate order preserving first occurrence (visit pushes after deps, may push dup if state not shared).
-    let ordered: Vec<str> = Vec.new()
-    let seen: std.Set<str> = std.Set.new<str>()
-    for n in vctx.order {
-        if !seen.contains_str(n) {
-            seen.insert(n.clone())
-            ordered.push(n.clone())
-        }
-    }
-    let scope = parent.clone()
-    if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" {
-        scope.lists = jf.settings.lists
-        return scope
-    }
     let workdir = module_workdir(jf)
     let needed_opt = compute_needed_assignments(jf, cfg)
     let bind_idx = index_bindings(scope)
+    let const_idx = index_bindings(const_scope)
     let ex = make_extra(.None, jf, search, env_vars, dotenv, cfg.overrides, workdir, jf.path)
     let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false }
-    for name in ordered {
+    for name in vctx.order {
         match needed_opt {
             .Some(needed) => if !name_in_list(needed, name) { continue },
             .None => (),
@@ -1432,9 +1513,18 @@ pub fn eval_assignments(
         let value: Value = match override_for(cfg, jf.module_path, a.name) {
             .Some(ov) => Value.one(ov),
             .None => {
-                st.ex.source_file = a.source_path.clone()
-                st.ex.source_dir = path_dirname(a.source_path)
-                eval_expr(a.value, jf, scope, st)?
+                let cached: Option<Value> = match const_idx.lookup_str(a.name) {
+                    .Some(ci) => if const_scope.bindings[ci].name == a.name { .Some(std.mem.replace(mut const_scope.bindings[ci].value, Value.empty())) } else { .None },
+                    .None => .None,
+                }
+                match cached {
+                    .Some(v) => v,
+                    .None => {
+                        st.ex.source_file = a.source_path.clone()
+                        st.ex.source_dir = path_dirname(a.source_path)
+                        eval_expr(a.value, jf, scope, st)?
+                    },
+                }
             },
         }
         let export = a.export || jf.settings.export
@@ -1980,15 +2070,29 @@ pub fn resolve_docs(
     for ri in 0..jf.recipes.len() {
         for ai in 0..jf.recipes[ri].attributes.len() {
             if jf.recipes[ri].attributes[ai].name == "doc" && jf.recipes[ri].attributes[ai].positional.len() > 0u64 {
-                let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.recipes[ri].source_path)
-                let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-                let v = eval_expr(jf.recipes[ri].attributes[ai].positional[0], jf, cscope, st)?
-                let joined = v.join()
+                let literal: Option<str> = match jf.recipes[ri].attributes[ai].positional[0] {
+                    .Str { value, .. } => .Some(value.clone()),
+                    _ => .None,
+                }
                 let np: Vec<Expr> = Vec.new()
-                let rq = "'"
-                rq.push(joined)
-                rq.push("'")
-                np.push(.Str { value: joined, raw: rq })
+                match literal {
+                    .Some(joined) => {
+                        let rq = "'"
+                        rq.push(joined)
+                        rq.push("'")
+                        np.push(.Str { value: joined, raw: rq })
+                    },
+                    .None => {
+                        let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.recipes[ri].source_path)
+                        let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
+                        let v = eval_expr(jf.recipes[ri].attributes[ai].positional[0], jf, cscope, st)?
+                        let joined = v.join()
+                        let rq = "'"
+                        rq.push(joined)
+                        rq.push("'")
+                        np.push(.Str { value: joined, raw: rq })
+                    },
+                }
                 jf.recipes[ri].attributes[ai].positional = np
             }
         }
@@ -2006,17 +2110,71 @@ pub fn resolve_docs(
                 if jf.modules[mi].attributes[di].positional.len() == 0u64 {
                     jf.modules[mi].doc = Option.None
                 } else {
-                    let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.modules[mi].source_path)
-                    let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
-                    let v = eval_expr(jf.modules[mi].attributes[di].positional[0], jf, cscope, st)?
-                    let joined = v.join()
-                    if joined.len() == 0u64 { jf.modules[mi].doc = Option.None } else { jf.modules[mi].doc = .Some(joined) }
+                    let literal: Option<str> = match jf.modules[mi].attributes[di].positional[0] {
+                        .Str { value, .. } => .Some(value.clone()),
+                        _ => .None,
+                    }
+                    match literal {
+                        .Some(joined) => {
+                            if joined.len() == 0u64 { jf.modules[mi].doc = Option.None } else { jf.modules[mi].doc = .Some(joined) }
+                        },
+                        .None => {
+                            let ex = make_extra(.None, jf, search, env_vars, Vec.new(), cfg.overrides, jf.directory, jf.modules[mi].source_path)
+                            let st = EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: true }
+                            let v = eval_expr(jf.modules[mi].attributes[di].positional[0], jf, cscope, st)?
+                            let joined = v.join()
+                            if joined.len() == 0u64 { jf.modules[mi].doc = Option.None } else { jf.modules[mi].doc = .Some(joined) }
+                        },
+                    }
                 }
             },
             .None => (),
         }
     }
     jf
+}
+
+pub fn build_root_tree(
+    move jf: Justfile,
+    cfg: Config,
+    search: SearchInfo,
+    env_vars: Vec<str>,
+    parent_scope: Scope,
+    parent_dotenv: Vec<(str, str)>,
+) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let pair = build_root_tree_with_scope(move jf, cfg, search, env_vars, parent_scope, parent_dotenv)?
+    pair.0
+}
+
+pub fn build_root_tree_with_scope(
+    move jf: Justfile,
+    cfg: Config,
+    search: SearchInfo,
+    env_vars: Vec<str>,
+    parent_scope: Scope,
+    parent_dotenv: Vec<(str, str)>,
+) -> (Justfile, Scope) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars)?
+    let jf = eval_settings(move jf, cfg, search, env_vars, cscope)?
+    if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
+    validate_jf(jf, cfg)?
+    let jf = resolve_recipe_args(jf, cfg, search, env_vars, cscope)?
+    let jf = resolve_docs(jf, cscope, cfg, search, env_vars)?
+    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars, parent_dotenv)? }
+    let scope = eval_assignments_cached(jf, cfg, search, env_vars, dotenv, parent_scope, mut cscope)?
+    if jf.modules.len() == 0u64 { return (jf, scope) }
+    let child_env = merge_dotenv(dotenv, exported_env_pairs(scope))
+    for i in 0..jf.modules.len() {
+        let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
+        match child {
+            .Some(c) => {
+                let sub = build_root_tree(move c, cfg, search, env_vars, empty_scope(), child_env.clone())?
+                jf.modules[i].loaded = .Some(move sub)
+            },
+            .None => (),
+        }
+    }
+    (jf, scope)
 }
 
 pub fn build_modules(
@@ -2027,17 +2185,17 @@ pub fn build_modules(
     parent_scope: Scope,
     parent_dotenv: Vec<(str, str)>,
 ) -> BuiltTree needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let cscope = eval_const_assignments(jf, cfg, search)?
+    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars)?
     let jf = eval_settings(move jf, cfg, search, env_vars, cscope)?
     if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
     validate_jf(jf, cfg)?
     let jf = resolve_recipe_args(jf, cfg, search, env_vars, cscope)?
     let jf = resolve_docs(jf, cscope, cfg, search, env_vars)?
     let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars, parent_dotenv)? }
-    let scope = eval_assignments(jf, cfg, search, env_vars, dotenv, parent_scope)?
+    let scope = eval_assignments_cached(jf, cfg, search, env_vars, dotenv, parent_scope, mut cscope)?
     let out: Vec<ModuleData> = Vec.new()
     out.push(ModuleData { path: jf.module_path.clone(), jf: jf.clone(), scope: scope.clone(), dotenv: dotenv.clone() })
-    let child_env = merge_dotenv(dotenv, exported_env_pairs(scope))
+    let child_env = if jf.modules.len() > 0u64 { merge_dotenv(dotenv, exported_env_pairs(scope)) } else { Vec.new() }
     for i in 0..jf.modules.len() {
         let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
         match child {

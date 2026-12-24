@@ -446,7 +446,7 @@ pub fn complete_run(shell: str, args: Vec<str>) -> () needs { std.sys.Fs, std.sy
         .Err(_) => return,
     }
     let load_res: Result<Justfile, JustError> = try {
-        .Ok(load_root(search.justfile.clone(), search.working_directory.clone(), true)?)
+        .Ok(load_root_fast(search.justfile.clone(), search.working_directory.clone(), true)?)
     } catch {
         e => .Err(e),
     }

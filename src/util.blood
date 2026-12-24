@@ -17,6 +17,14 @@ pub fn is_digit(b: u8) -> bool {
     b >= 48u8 && b <= 57u8
 }
 
+pub fn bytes_to_str(move b: std.bytes.Bytes) -> str {
+    let parsed: Result<str, std.Malformed> = try { .Ok(b.into_str()?) } catch { e => .Err(e) }
+    match parsed {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
 pub fn u64_str(n: u64) -> str {
     let s = ""
     std.text.push_u64(mut s, n)
@@ -682,6 +690,11 @@ pub fn platform_atom_active(name: str) -> bool {
     if name == "macos" { return t == 1u8 }
     if name == "linux" { return t == 0u8 }
     if name == "unix" { return t == 0u8 || t == 1u8 }
+    false
+}
+
+pub fn attrs_have_platform(attrs: Vec<Attr>) -> bool {
+    for a in attrs { if is_platform_enabler(a.name) { return true } }
     false
 }
 

@@ -198,13 +198,52 @@ pub fn find_project_root(start: str) -> str needs { std.sys.Fs } {
     start.clone()
 }
 
+pub fn load_root_fast(path: str, working_dir: str, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let text = fs_read_text(path.clone())?
+    let jf = parse_justfile(text, path.clone(), working_dir, Vec.new())?
+    if !justfile_needs_finish_loading(jf) { return jf }
+    load_root(path, working_dir, unstable_ok)?
+}
+
+pub fn justfile_needs_finish_loading(jf: Justfile) -> bool {
+    if jf.imports.len() > 0u64 || jf.modules.len() > 0u64 { return true }
+    for it in jf.setting_items { if attrs_have_platform(it.attributes) { return true } }
+    for a in jf.assignments { if attrs_have_platform(a.attributes) { return true } }
+    for f in jf.functions { if attrs_have_platform(f.attributes) { return true } }
+    for a in jf.aliases { if attrs_have_platform(a.attributes) { return true } }
+    for r in jf.recipes { if attrs_have_platform(r.attributes) { return true } }
+    for u in jf.unexport_items { if attrs_have_platform(u.attributes) { return true } }
+    if jf.unexports.len() > 1u64 {
+        let seen: std.Set<str> = std.Set.new<str>()
+        for u in jf.unexports { if !seen.insert(u.clone()) { return true } }
+    }
+    false
+}
+
+pub fn root_only_subcommand(sub: str) -> bool {
+    sub == "list" || sub == "show" || sub == "summary" || sub == "variables" || sub == "groups" || sub == "usage" || sub == "dump"
+}
+
 pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let root = load_root(search.justfile, search.working_directory, cfg.unstable)?
+    let root = load_root_fast(search.justfile, search.working_directory, cfg.unstable)?
     validate_vars(root, Vec.new())?
     let normalized = normalize_overrides(root, cfg.overrides)
     cfg.overrides = normalized
     let env_vars = default_env()
-    let built = build_modules(move root, cfg, search, env_vars, empty_scope(), Vec.new())?
+    if cfg.subcommand == "evaluate" && cfg.positional.len() == 0u64 && cfg.overrides.len() == 0u64 {
+        let pair = build_root_tree_with_scope(move root, cfg, search, env_vars, empty_scope(), Vec.new())?
+        let eroot = pair.0
+        let escope = pair.1
+        write_stdout(evaluate_print_scope(escope, eroot.settings.export, cfg))
+        return
+    }
+    let use_root_only = root_only_subcommand(cfg.subcommand) && cfg.overrides.len() == 0u64
+    let built = if use_root_only {
+        let r = build_root_tree(move root, cfg, search, env_vars, empty_scope(), Vec.new())?
+        BuiltTree { jf: r, modules: Vec.new() }
+    } else {
+        build_modules(move root, cfg, search, env_vars, empty_scope(), Vec.new())?
+    }
     let root = built.jf
     let modules = built.modules
     validate_overrides(modules, cfg)?
@@ -570,12 +609,12 @@ pub fn run_arbitrary_command(
 }
 
 pub fn choosable_recipe_paths(root: Justfile, jf: Justfile, base: Vec<str>, cfg: Config, mut out: Vec<str>) {
-    let disabled = disabled_flags_for_jf(root, base, jf)
+    let disabled = fast_disabled_flags(root, base, jf)
     let rkeys: Vec<NameIdx> = Vec.new()
     for i in 0..jf.recipes.len() {
         if !cfg.include_private && jf.recipes[i].private { continue }
         if min_arguments(jf.recipes[i]) > 0u64 { continue }
-        if disabled[i] { continue }
+        if disabled.len() > 0u64 && disabled[i] { continue }
         if cfg.groups_filter.len() > 0u64 {
             let rgs = recipe_groups(jf.recipes[i])
             let hit = false
