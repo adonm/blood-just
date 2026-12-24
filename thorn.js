@@ -4,14 +4,15 @@
 // own std-store hash. The clang seed mirrors clang-bootstrap but takes the
 // two small runtime libraries it needs directly from Debian packages instead
 // of building xz/ncurses from source.
-const libc = thorn.import("libc")
-const gcc = thorn.import("gcc")
-const coreutils = thorn.import("coreutils")
-const ffi = thorn.import("ffi")
-const zlib = thorn.import("zlib")
-const zstd = thorn.import("zstd")
+const linux = thorn.platform === "linux-amd64"
+const libc = linux ? thorn.import("libc") : null
+const gcc = linux ? thorn.import("gcc") : null
+const coreutils = linux ? thorn.import("coreutils") : null
+const ffi = linux ? thorn.import("ffi") : null
+const zlib = linux ? thorn.import("zlib") : null
+const zstd = linux ? thorn.import("zstd") : null
 
-const clang = thorn.unpack({
+const clang = linux ? thorn.unpack({
   name: "clang-just",
   version: "19.1.7",
   sysroot: true,
@@ -33,9 +34,9 @@ const clang = thorn.unpack({
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/x/xz-utils/liblzma5_5.4.1-1+deb12u1_amd64.deb", sha256: "f96d8876b53ec89d76a992bc199679b818cf518225a768954d9451fb556a4eb7", prefix: "deb" },
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/n/ncurses/libtinfo6_6.4-4_amd64.deb", sha256: "072d908f38f51090ca28ca5afa3b46b2957dc61fe35094c0b851426859a49a51", prefix: "deb" },
   ],
-})
+}) : null
 
-const blood = thorn.build({
+const blood = linux ? thorn.build({
   name: "blood-bin",
   version: "0.0.22",
   source: {
@@ -51,9 +52,9 @@ const blood = thorn.build({
     done
     ln -s ../lib/blood/blood "$out/bin/blood"
   `,
-})
+}) : null
 
-export default thorn.build({
+export default linux ? thorn.build({
   name: "blood-just",
   version: "1.60.0",
   source: ".",
@@ -63,4 +64,9 @@ export default thorn.build({
     blood check --db "$TMPDIR/db" --all-errors
     blood build --db "$TMPDIR/db" --opt s --strip-blame -o "$out/bin/blood-just"
   `,
+}) : thorn.build({
+  name: "blood-just",
+  version: "1.60.0",
+  source: ".",
+  script: `echo "blood-just builds only on Linux x86-64" >&2; exit 1`,
 })
