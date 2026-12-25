@@ -157,9 +157,12 @@ test "diff/basics/host-functions" {
             TestFile { path: "justfile", content: "\na := arch()\no := os()\nf := os_family()\nn := num_cpus()\nv := just_version()\np := if just_pid() != '' { 'pid' } else { 'no-pid' }\ne := if just_executable() != '' { 'exe' } else { 'no-exe' }\ndefault:\n  @echo {{a}} {{o}} {{f}} {{v}} {{p}} {{e}}\n  @echo {{n}}\n", executable: false },
         ]
         let symlinks: Vec<TestSymlink> = []
+        let a = env_arch()
+        let o = env_os()
+        let n = u64_str(cpu_count())
         let invs: Vec<DiffInv> = [
-            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x86_64 linux unix 1.60.0 pid exe\n16\n", want_stderr: "" },
-            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"x86_64\"\ne := \"exe\"\nf := \"unix\"\nn := \"16\"\no := \"linux\"\np := \"pid\"\nv := \"1.60.0\"\n", want_stderr: "" },
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "$a $o unix 1.60.0 pid exe\n$n\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"$a\"\ne := \"exe\"\nf := \"unix\"\nn := \"$n\"\no := \"$o\"\np := \"pid\"\nv := \"1.60.0\"\n", want_stderr: "" },
         ]
         run_diff_case(DiffCase { name: "basics/host-functions", files, symlinks, invs })?
     }

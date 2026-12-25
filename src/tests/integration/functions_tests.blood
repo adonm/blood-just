@@ -3,14 +3,22 @@ namespace just
 
 test "integration/functions/directories" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        int_run("directories::cache_directory#0", "x := cache_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.cache", "")?
-        int_run("directories::config_directory#1", "x := config_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.config", "")?
-        int_run("directories::config_local_directory#2", "x := config_local_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.config", "")?
-        int_run("directories::data_directory#3", "x := data_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.local/share", "")?
-        int_run("directories::data_local_directory#4", "x := data_local_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.local/share", "")?
-        int_run("directories::executable_directory#5", "x := executable_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.local/bin", "")?
-        int_run("directories::home_directory#6", "x := home_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite", "")?
-        int_run("directories::runtime_directory#7", "x := runtime_directory()", ["--evaluate", "x"], 0i32, "/run/user/1000", "")?
+        let dir_env: Vec<(str, str)> = [
+            ("HOME", "<ROOT>/h"),
+            ("XDG_CACHE_HOME", ""),
+            ("XDG_CONFIG_HOME", ""),
+            ("XDG_DATA_HOME", ""),
+            ("XDG_BIN_HOME", ""),
+            ("XDG_RUNTIME_DIR", "<ROOT>/rt"),
+        ]
+        run_int_case(IntCase { name: "directories::cache_directory#0", dirs: [], files: [TestFile { path: "justfile", content: "x := cache_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h/.cache", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::config_directory#1", dirs: [], files: [TestFile { path: "justfile", content: "x := config_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h/.config", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::config_local_directory#2", dirs: [], files: [TestFile { path: "justfile", content: "x := config_local_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h/.config", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::data_directory#3", dirs: [], files: [TestFile { path: "justfile", content: "x := data_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h/.local/share", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::data_local_directory#4", dirs: [], files: [TestFile { path: "justfile", content: "x := data_local_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h/.local/share", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::executable_directory#5", dirs: [], files: [TestFile { path: "justfile", content: "x := executable_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h/.local/bin", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::home_directory#6", dirs: [], files: [TestFile { path: "justfile", content: "x := home_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env.clone(), stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/h", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "directories::runtime_directory#7", dirs: [], files: [TestFile { path: "justfile", content: "x := runtime_directory()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: dir_env, stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/rt", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
     }
 }
 
@@ -78,7 +86,7 @@ test "integration/functions/functions_1" {
         int_run("functions::dry_run_shell_function_output_is_escaped#27", "foo:\n  echo {{ shell('exit 1', '\"') }}\n", ["--dry-run"], 0i32, "", "echo shell(\"exit 1\", \"\\\"\")\n")?
         int_run("functions::encode_uri_component#28", "x := encode_uri_component(\"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!\\\"#$$%&'()*+,-./:;<=>?@[\\\\]^_`{|}~ \\t\\r\\n🌐\")", ["--evaluate", "x"], 0i32, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!%22%23%24%25%26'()*%2B%2C-.%2F%3A%3B%3C%3D%3E%3F%40%5B%5C%5D%5E_%60%7B%7C%7D~%20%09%0D%0A%F0%9F%8C%90", "")?
         int_run("functions::env_var_failure#29", "a:\n  echo {{env_var('ZADDY')}}\n", ["a"], 1i32, "", "error: environment variable `ZADDY` not present\n ——▶ justfile:2:10\n  │\n2 │   echo {{env_var('ZADDY')}}\n  │          ^^^^^^^\n")?
-        int_run("functions::env_var_functions_unix#30", "p := env_var('USER')\nb := env_var_or_default('ZADDY', 'HTAP')\nx := env_var_or_default('XYZ', 'ABC')\n\nfoo:\n  /usr/bin/env echo '{{p}}' '{{b}}' '{{x}}'\n", [], 0i32, "bazzite HTAP ABC\n", "/usr/bin/env echo 'bazzite' 'HTAP' 'ABC'\n")?
+        run_int_case(IntCase { name: "functions::env_var_functions_unix#30", dirs: [], files: [TestFile { path: "justfile", content: "p := env_var('USER')\nb := env_var_or_default('ZADDY', 'HTAP')\nx := env_var_or_default('XYZ', 'ABC')\n\nfoo:\n  /usr/bin/env echo '{{p}}' '{{b}}' '{{x}}'\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("USER", "alice")], stdin: "", want_rc: 0i32, want_stdout: "alice HTAP ABC\n", want_stdout_re: "", want_stderr: "/usr/bin/env echo 'alice' 'HTAP' 'ABC'\n", want_stderr_re: "", expect_files: [] })?
         int_run("functions::error_errors_with_message#31", "x := error ('Thing Not Supported')", ["--evaluate"], 1i32, "", "error: Thing Not Supported\n ——▶ justfile:1:6\n  │\n1 │ x := error ('Thing Not Supported')\n  │      ^^^^^\n")?
         int_run("functions::invalid_replace_regex#32", "foo:\n  echo {{ replace_regex('barbarbar', 'foo\\', 'foo') }}\n", [], 1i32, "", "error: regex parse error:\n    foo\\\n       ^\nerror: incomplete escape sequence, reached end of pattern prematurely\n ——▶ justfile:2:11\n  │\n2 │   echo {{ replace_regex('barbarbar', 'foo\\', 'foo') }}\n  │           ^^^^^^^^^^^^^\n")?
         int_run("functions::invocation_dir_native_abbreviation_is_accepted#33", "abbreviated := invocation_directory_native()\nunabbreviated := invocation_dir_native()\n\n@foo:\n  # {{ assert(abbreviated == unabbreviated, 'fail') }}\n", [], 0i32, "", "")?
@@ -149,7 +157,8 @@ test "integration/functions/functions_2" {
         run_int_case(IntCase { name: "functions::source_file#43", dirs: [], files: [TestFile { path: "foo.just", content: "x := source_file()\nbar:\n @echo '{{x}}'\n", executable: false }, TestFile { path: "justfile", content: "mod foo\n", executable: false }], symlinks: [], args: ["foo", "bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^.*[/\\\\]foo.just\\n$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("functions::test_absolute_path_resolves#44", "path := absolute_path('./test_file')", ["--evaluate", "path"], 0i32, "<ROOT>/test_file", "")?
         int_run("functions::test_absolute_path_resolves_parent#45", "path := absolute_path('../test_file')", ["--evaluate", "path"], 0i32, "<PARENT>/test_file", "")?
-        int_run("functions::test_os_arch_functions_in_default#46", "foo a=arch() o=os() f=os_family() n=num_cpus():\n  echo {{a}} {{o}} {{f}} {{n}}\n", [], 0i32, "x86_64 linux unix 16\n", "echo x86_64 linux unix 16\n")?
+        let host_line = "${env_arch()} ${env_os()} unix ${u64_str(cpu_count())}"
+        int_run("functions::test_os_arch_functions_in_default#46", "foo a=arch() o=os() f=os_family() n=num_cpus():\n  echo {{a}} {{o}} {{f}} {{n}}\n", [], 0i32, "${host_line}\n", "echo ${host_line}\n")?
         int_run("functions::test_os_arch_functions_in_expression#47", "a := arch()\no := os()\nf := os_family()\nn := num_cpus()\n\nfoo:\n  echo {{a}} {{o}} {{f}} {{n}}\n", [], 0i32, "x86_64 linux unix 16\n", "echo x86_64 linux unix 16\n")?
         int_run("functions::test_os_arch_functions_in_interpolation#48", "foo:\n  echo {{arch()}} {{os()}} {{os_family()}} {{num_cpus()}}\n", [], 0i32, "x86_64 linux unix 16\n", "echo x86_64 linux unix 16\n")?
         int_run("functions::test_path_exists_filepath_doesnt_exist#49", "x := path_exists('testfile')", ["--evaluate", "x"], 0i32, "false", "")?
