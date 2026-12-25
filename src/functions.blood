@@ -180,11 +180,15 @@ pub fn call_builtin(
 ) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
     if endswith(name.clone(), "_dir_native") {
         let nn = "${name[0u64..name.len() - 11u64]}_directory_native"
-        return call_builtin(nn, args, line, col, jf, scope, st)?
+        if is_known_directory_function(nn.clone()) {
+            return call_builtin(nn, args, line, col, jf, scope, st)?
+        }
     }
     if endswith(name.clone(), "_dir") {
         let nn = "${name[0u64..name.len() - 4u64]}_directory"
-        return call_builtin(nn, args, line, col, jf, scope, st)?
+        if is_known_directory_function(nn.clone()) {
+            return call_builtin(nn, args, line, col, jf, scope, st)?
+        }
     }
     let n = args.len()
     if name == "arch" {
@@ -776,6 +780,10 @@ pub fn call_builtin(
     }
     let lt = source_line(jf.text.clone(), line + 1u64)
     fail err_compile("call to undefined function `$name`", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+}
+
+pub fn is_known_directory_function(name: str) -> bool {
+    name == "cache_directory" || name == "config_directory" || name == "config_local_directory" || name == "data_directory" || name == "data_local_directory" || name == "executable_directory" || name == "home_directory" || name == "invocation_directory" || name == "invocation_directory_native" || name == "justfile_directory" || name == "module_directory" || name == "runtime_directory" || name == "source_directory"
 }
 
 pub fn env_os() -> str {
