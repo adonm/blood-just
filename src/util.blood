@@ -25,31 +25,6 @@ pub fn bytes_to_str(move b: std.bytes.Bytes) -> str {
     }
 }
 
-pub fn b64_decode(s: str) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.with_capacity((s.len() * 3u64) / 4u64)
-    let i = 0u64
-    while i + 3u64 < s.len() {
-        let b0 = s.byte(i)
-        let b1 = s.byte(i + 1u64)
-        let b2 = s.byte(i + 2u64)
-        let b3 = s.byte(i + 3u64)
-        let v = (b64_value(b0) << 18u64) | (b64_value(b1) << 12u64) | (b64_value(b2) << 6u64) | b64_value(b3)
-        out.push_byte(((v >> 16u64) & 255u64).to_u8())
-        if b2 != 61u8 { out.push_byte(((v >> 8u64) & 255u64).to_u8()) }
-        if b3 != 61u8 { out.push_byte((v & 255u64).to_u8()) }
-        i += 4u64
-    }
-    out
-}
-
-priv fn b64_value(b: u8) -> u64 {
-    if b >= 65u8 && b <= 90u8 { return (b - 65u8).to_u64() }
-    if b >= 97u8 && b <= 122u8 { return (b - 97u8 + 26u8).to_u64() }
-    if b >= 48u8 && b <= 57u8 { return (b - 48u8 + 52u8).to_u64() }
-    if b == 43u8 { return 62u64 }
-    if b == 47u8 { return 63u64 }
-    0u64
-}
 
 pub fn u64_str(n: u64) -> str {
     let s = ""
