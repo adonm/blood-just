@@ -614,8 +614,6 @@ priv fn jrecipe_into(mut out: std.bytes.Bytes, r: Recipe, jf: Justfile) {
     jw_recipe_doc(mut out, r)
     out.push_str(",\"name\":")
     jw_str(mut out, r.name)
-    out.push_str(",\"namepath\":")
-    jw_namepath(mut out, jf.module_path, r.name)
     out.push_str(",\"parameters\":[")
     let pi = 0u64
     for p in r.params {
@@ -629,6 +627,8 @@ priv fn jrecipe_into(mut out: std.bytes.Bytes, r: Recipe, jf: Justfile) {
     jw_bool(mut out, r.private || r.name.byte(0u64) == 95u8)
     out.push_str(",\"quiet\":")
     jw_bool(mut out, r.quiet)
+    out.push_str(",\"namepath\":")
+    jw_namepath(mut out, jf.module_path, r.name)
     out.push_str(",\"shebang\":")
     jw_bool(mut out, r.shebang)
     out.push_byte(125u8)
@@ -934,43 +934,18 @@ priv fn jmodule_into(mut out: std.bytes.Bytes, jf: Justfile, module_doc: Option<
         if alias_seen.lookup_str(a.name) is .Some(_) { alias_dup = true } else { alias_seen.insert_str_view(a.name, i) }
     }
 
-    out.push_str("{\"aliases\":")
-    if !alias_dup {
-        out.push_byte(123u8)
-        for k in 0..selected.len() {
-            if k > 0u64 { out.push_byte(44u8) }
-            let a = jf.aliases[selected[k]]
-            jw_str(mut out, a.name)
-            out.push_byte(58u8)
-            jalias_into(mut out, a)
-        }
-        out.push_byte(125u8)
-    } else {
-        let names: Vec<str> = Vec.new()
-        let vals: Vec<str> = Vec.new()
-        let idx: Map<str, u64> = Map.new()
-        for k in 0..selected.len() {
-            let jv = jalias(jf.aliases[selected[k]], jf, jf.module_path)
-            let a = jf.aliases[selected[k]]
-            if idx.lookup_str(a.name) is .Some(ix) { vals[ix] = jv } else {
-                let ix = names.len()
-                idx.insert_str_view(a.name, ix)
-                names.push(a.name.clone())
-                vals.push(jv)
-            }
-        }
-        jw_jmap_raw(mut out, names, vals)
-    }
-
-    out.push_str(",\"assignments\":")
+    out.push_str("{\"assignments\":")
     if !assign_dup {
+        let ks: Vec<NameIdx> = Vec.new()
+        for i in 0..jf.assignments.len() { ks.push(NameIdx { name: jf.assignments[i].name.clone(), idx: i }) }
+        sort_name_idxs(mut ks)
         out.push_byte(123u8)
         let i = 0u64
-        for a in jf.assignments {
+        for k in ks {
             if i > 0u64 { out.push_byte(44u8) }
-            jw_str(mut out, a.name)
+            jw_str(mut out, k.name)
             out.push_byte(58u8)
-            jassignment_into(mut out, a)
+            jassignment_into(mut out, jf.assignments[k.idx])
             i += 1u64
         }
         out.push_byte(125u8)
@@ -987,13 +962,25 @@ priv fn jmodule_into(mut out: std.bytes.Bytes, jf: Justfile, module_doc: Option<
                 vals.push(jv)
             }
         }
-        jw_jmap_raw(mut out, names, vals)
+        let ks: Vec<NameIdx> = Vec.new()
+        for i in 0..names.len() { ks.push(NameIdx { name: names[i].clone(), idx: i }) }
+        sort_name_idxs(mut ks)
+        out.push_byte(123u8)
+        let si = 0u64
+        for k in ks {
+            if si > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, names[k.idx])
+            out.push_byte(58u8)
+            out.push_str(vals[k.idx])
+            si += 1u64
+        }
+        out.push_byte(125u8)
     }
 
-    out.push_str(",\"doc\":")
-    jw_opt_str(mut out, module_doc)
     out.push_str(",\"first\":")
     jw_default_recipe(mut out, jf)
+    out.push_str(",\"doc\":")
+    jw_opt_str(mut out, module_doc)
     out.push_str(",\"groups\":[")
     let gi = 0u64
     for g in groups {
@@ -1004,24 +991,85 @@ priv fn jmodule_into(mut out: std.bytes.Bytes, jf: Justfile, module_doc: Option<
     out.push_str("],\"module_path\":")
     jw_joined_path(mut out, jf.module_path, "::")
     out.push_str(",\"modules\":{")
+    let mks: Vec<NameIdx> = Vec.new()
+    for i in 0..jf.modules.len() {
+        if jf.modules[i].loaded is .Some(_) { mks.push(NameIdx { name: jf.modules[i].name.clone(), idx: i }) }
+    }
+    sort_name_idxs(mut mks)
     let mi = 0u64
-    for m in jf.modules {
-        if m.loaded is .Some(child) {
-            if mi > 0u64 { out.push_byte(44u8) }
-            jw_str(mut out, m.name)
-            out.push_byte(58u8)
-            let cdoc = jmodule_doc(m, child)
-            let cgroups = jmodule_groups(m)
-            jmodule_into(mut out, child, cdoc, cgroups)
-            mi += 1u64
+    for k in mks {
+        let m = jf.modules[k.idx]
+        match m.loaded.clone() {
+            .Some(child) => {
+                if mi > 0u64 { out.push_byte(44u8) }
+                jw_str(mut out, m.name)
+                out.push_byte(58u8)
+                let cdoc = jmodule_doc(m, child)
+                let cgroups = jmodule_groups(m)
+                jmodule_into(mut out, child, cdoc, cgroups)
+                mi += 1u64
+            },
+            .None => (),
         }
     }
-    out.push_str("},\"recipes\":")
+    out.push_str("},\"aliases\":")
+    if !alias_dup {
+        let ks: Vec<NameIdx> = Vec.new()
+        for k in 0..selected.len() {
+            let a = jf.aliases[selected[k]]
+            ks.push(NameIdx { name: a.name.clone(), idx: selected[k] })
+        }
+        sort_name_idxs(mut ks)
+        out.push_byte(123u8)
+        let k = 0u64
+        for e in ks {
+            if k > 0u64 { out.push_byte(44u8) }
+            let a = jf.aliases[e.idx]
+            jw_str(mut out, a.name)
+            out.push_byte(58u8)
+            jalias_into(mut out, a)
+            k += 1u64
+        }
+        out.push_byte(125u8)
+    } else {
+        let names: Vec<str> = Vec.new()
+        let vals: Vec<str> = Vec.new()
+        let idx: Map<str, u64> = Map.new()
+        for k in 0..selected.len() {
+            let jv = jalias(jf.aliases[selected[k]], jf, jf.module_path)
+            let a = jf.aliases[selected[k]]
+            if idx.lookup_str(a.name) is .Some(ix) { vals[ix] = jv } else {
+                let ix = names.len()
+                idx.insert_str_view(a.name, ix)
+                names.push(a.name.clone())
+                vals.push(jv)
+            }
+        }
+        let ks: Vec<NameIdx> = Vec.new()
+        for i in 0..names.len() { ks.push(NameIdx { name: names[i].clone(), idx: i }) }
+        sort_name_idxs(mut ks)
+        out.push_byte(123u8)
+        let si = 0u64
+        for e in ks {
+            if si > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, names[e.idx])
+            out.push_byte(58u8)
+            out.push_str(vals[e.idx])
+            si += 1u64
+        }
+        out.push_byte(125u8)
+    }
+
+    out.push_str(",\"recipes\":")
     if !recipe_dup {
+        let ks: Vec<NameIdx> = Vec.new()
+        for i in 0..jf.recipes.len() { ks.push(NameIdx { name: jf.recipes[i].name.clone(), idx: i }) }
+        sort_name_idxs(mut ks)
         out.push_byte(123u8)
         let i = 0u64
-        for r in jf.recipes {
+        for k in ks {
             if i > 0u64 { out.push_byte(44u8) }
+            let r = jf.recipes[k.idx]
             jw_str(mut out, r.name)
             out.push_byte(58u8)
             jrecipe_into(mut out, r, jf)
@@ -1041,7 +1089,19 @@ priv fn jmodule_into(mut out: std.bytes.Bytes, jf: Justfile, module_doc: Option<
                 vals.push(jv)
             }
         }
-        jw_jmap_raw(mut out, names, vals)
+        let ks: Vec<NameIdx> = Vec.new()
+        for i in 0..names.len() { ks.push(NameIdx { name: names[i].clone(), idx: i }) }
+        sort_name_idxs(mut ks)
+        out.push_byte(123u8)
+        let si = 0u64
+        for e in ks {
+            if si > 0u64 { out.push_byte(44u8) }
+            jw_str(mut out, names[e.idx])
+            out.push_byte(58u8)
+            out.push_str(vals[e.idx])
+            si += 1u64
+        }
+        out.push_byte(125u8)
     }
     out.push_str(",\"settings\":")
     jsettings_into(mut out, jf)
