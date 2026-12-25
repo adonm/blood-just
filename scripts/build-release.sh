@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 root=$(pwd)
 output="${1:-blood-just}"
 BLOOD_BIN="${BLOOD:-$HOME/.blood/bin/blood}"
-wrapper="$root/scripts/clang-cc-wrapper.py"
+wrapper="$root/scripts/clang-cc-wrapper.sh"
 db="${BLOOD_JUST_DB:-${XDG_CACHE_HOME:-$HOME/.cache}/blood-just/store-main}"
 
 find_clang() {
@@ -143,7 +143,7 @@ fi
 rm -rf "$tmp/db-gen"
 
 # 2. Collect and merge a representative profile.
-if ! python3 "$root/scripts/profile-workload.py" "$tmp/instrumented" 15; then
+if ! "$root/scripts/profile-workload.sh" "$tmp/instrumented" 15; then
     fallback "profile workload failed"
 fi
 if ! "$PROFDATA" merge -o "$tmp/pgo.profdata" "$tmp/prof"/*.profraw; then
