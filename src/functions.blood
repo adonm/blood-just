@@ -726,9 +726,11 @@ pub fn call_builtin(
     }
     if name == "semver_matches" {
         count_arity(name, n, 2u64, 2u64)?
-        let v = arg_str(args, 0u64, name)?
+        let v = arg_str(args.clone(), 0u64, name)?
         let req = arg_str(args, 1u64, name)?
-        return bool_value(jf, semver_matches_simple(v, req))
+        let req_parsed = try { semver_parse_req(req)? } catch { e => fail err_runtime("invalid semver requirement: ${e.message}") }
+        let ver_parsed = try { semver_parse_version(v)? } catch { e => fail err_runtime("invalid semver version: ${e.message}") }
+        return bool_value(jf, semver_req_matches(req_parsed, ver_parsed))
     }
     if name == "style" {
         count_arity(name, n, 1u64, 2u64)?
@@ -1248,60 +1250,525 @@ pub fn uuid_from_seed(seed: u64) -> str {
     out
 }
 
-pub fn parse_semver(s: str) -> Option<Vec<u64>> {
-    let core = if contains_byte(s.clone(), 43u8) { s[0u64..str_index_of(s.clone(), "+") ?? s.len()].clone() } else { s.clone() }
-    let core2 = if contains_byte(core.clone(), 45u8) { core[0u64..str_index_of(core.clone(), "-") ?? core.len()].clone() } else { core }
-    let parts = std.text.split(core2, ".")
-    if parts.len() < 1u64 || parts.len() > 3u64 { return .None }
-    let out: Vec<u64> = Vec.new()
-    for p in parts {
-        let parsed: Option<u64> = try { .Some(std.text.parse_u64(p.clone())?) } catch { e => .None }
-        match parsed {
-            .Some(v) => out.push(v),
-            .None => return .None,
-        }
-    }
-    while out.len() < 3u64 { out.push(0u64) }
-    .Some(out)
+priv struct SemverError {
+    message: str,
 }
 
-pub fn semver_matches_simple(version: str, req: str) -> bool {
-    let v = match parse_semver(version) { .Some(x) => x, .None => return false }
-    let parts = std.text.split(trim(req.clone()), ",")
-    for part in parts {
-        let r = trim(part.clone())
-        if r.len() == 0u64 { continue }
-        if r == "*" { continue }
-        if startswith(r.clone(), "^") {
-            let base = match parse_semver(trim(r[1u64..r.len()].clone())) { .Some(x) => x, .None => return false }
-            if v[0] != base[0] { return false }
-            if v[1] < base[1] { return false }
-            if v[1] == base[1] && v[2] < base[2] { return false }
-            continue
+priv struct SemverVersion {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: str,
+}
+
+priv struct SemverComparator {
+    op: u8,
+    major: u64,
+    minor: Option<u64>,
+    patch: Option<u64>,
+    pre: str,
+}
+
+priv struct SemverWildcard {
+    ch: u8,
+    next: u64,
+}
+
+priv fn semver_pos(pos: u8) -> str {
+    if pos == 0u8 { return "major version number".clone() }
+    if pos == 1u8 { return "minor version number".clone() }
+    if pos == 2u8 { return "patch version number".clone() }
+    if pos == 3u8 { return "pre-release identifier".clone() }
+    "build metadata".clone()
+}
+
+priv fn semver_hex_lower(n: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    let started = false
+    let shift = 28i64
+    while shift >= 0i64 {
+        let d = ((n >> shift.to_u32()) & 15u32).to_u64()
+        if d != 0u64 || started || shift == 0i64 {
+            out.push(digits[d..d + 1u64].clone())
+            started = true
         }
-        let op = if startswith(r.clone(), ">=") { ">=" }
-            else if startswith(r.clone(), "<=") { "<=" }
-            else if startswith(r.clone(), ">") { ">" }
-            else if startswith(r.clone(), "<") { "<" }
-            else if startswith(r.clone(), "~") { "~" }
-            else { "=" }
-        let num = if op == "=" { r.clone() }
-            else if op == "~" { trim(r[1u64..r.len()].clone()) }
-            else { trim(r[op.len()..r.len()].clone()) }
-        let b = match parse_semver(num) { .Some(x) => x, .None => return false }
-        let cmp = if v[0] != b[0] { if v[0] < b[0] { -1i64 } else { 1i64 } }
-            else if v[1] != b[1] { if v[1] < b[1] { -1i64 } else { 1i64 } }
-            else if v[2] != b[2] { if v[2] < b[2] { -1i64 } else { 1i64 } }
-            else { 0i64 }
-        if op == "=" && !(op == "~" || cmp == 0i64) { return false }
-        if op == "=" && cmp != 0i64 { return false }
-        if op == "~" && !(cmp == 0i64 || (v[0] == b[0] && v[1] == b[1] && cmp > 0i64)) { return false }
-        if op == ">=" && cmp < 0i64 { return false }
-        if op == "<=" && cmp > 0i64 { return false }
-        if op == ">" && cmp <= 0i64 { return false }
-        if op == "<" && cmp >= 0i64 { return false }
+        shift -= 4i64
+    }
+    out
+}
+
+priv fn semver_quoted_char(s: str, at: u64) -> str {
+    let cp = utf8_codepoint(s, at).0
+    if cp == 0u32 { return "'\\0'".clone() }
+    if cp == 9u32 { return "'\\t'".clone() }
+    if cp == 10u32 { return "'\\n'".clone() }
+    if cp == 13u32 { return "'\\r'".clone() }
+    if cp == 39u32 { return "'\\''".clone() }
+    if cp == 92u32 { return "'\\\\'".clone() }
+    if cp >= 32u32 && cp < 127u32 {
+        let out = "'"
+        out.push_char(std.text.Char(cp))
+        out.push("'")
+        return out
+    }
+    if cp < 32u32 || cp == 127u32 || (cp >= 128u32 && cp <= 159u32) {
+        let out = "'\\u{"
+        out.push(semver_hex_lower(cp))
+        out.push("}'")
+        return out
+    }
+    let out = "'"
+    out.push_char(std.text.Char(cp))
+    out.push("'")
+    out
+}
+
+priv fn semver_parse_fail(kind: u8, pos: u8, text: str, at: u64) -> SemverError {
+    if kind == 0u8 { return SemverError { message: "empty string, expected a semver version".clone() } }
+    if kind == 1u8 { return SemverError { message: "unexpected end of input while parsing ${semver_pos(pos)}" } }
+    if kind == 2u8 { return SemverError { message: "unexpected character ${semver_quoted_char(text, at)} while parsing ${semver_pos(pos)}" } }
+    if kind == 3u8 { return SemverError { message: "unexpected character ${semver_quoted_char(text, at)} after ${semver_pos(pos)}" } }
+    if kind == 4u8 { return SemverError { message: "expected comma after ${semver_pos(pos)}, found ${semver_quoted_char(text, at)}" } }
+    if kind == 5u8 { return SemverError { message: "invalid leading zero in ${semver_pos(pos)}" } }
+    if kind == 6u8 { return SemverError { message: "value of ${semver_pos(pos)} exceeds u64::MAX" } }
+    if kind == 7u8 { return SemverError { message: "empty identifier segment in ${semver_pos(pos)}" } }
+    if kind == 8u8 { return SemverError { message: "unexpected character in ${semver_pos(pos)}" } }
+    if kind == 9u8 { return SemverError { message: "wildcard req (${text}) must be the only comparator in the version req" } }
+    if kind == 10u8 { return SemverError { message: "unexpected character after wildcard in version req".clone() } }
+    SemverError { message: "excessive number of version comparators".clone() }
+}
+
+priv fn semver_trim_spaces_from(text: str, at0: u64) -> u64 {
+    let at = at0
+    while at < text.len() && text.byte(at) == 32u8 { at += 1u64 }
+    at
+}
+
+priv fn semver_wildcard(text: str, at: u64) -> Option<SemverWildcard> {
+    if at < text.len() {
+        let b = text.byte(at)
+        if b == 42u8 || b == 120u8 || b == 88u8 {
+            return .Some(SemverWildcard { ch: b, next: at + 1u64 })
+        }
+    }
+    .None
+}
+
+priv fn semver_wildcard_char(c: u8) -> str {
+    if c == 42u8 { return "*".clone() }
+    if c == 120u8 { return "x".clone() }
+    "X".clone()
+}
+
+priv fn semver_numeric(text: str, at: u64, pos: u8) -> (u64, u64) fails { SemverError } {
+    let len = 0u64
+    let value = 0u64
+    while at + len < text.len() {
+        let b = text.byte(at + len)
+        if b < 48u8 || b > 57u8 { break }
+        if value == 0u64 && len > 0u64 {
+            fail semver_parse_fail(5u8, pos, text, at + len)
+        }
+        let d = (b - 48u8).to_u64()
+        if value > (std.u64.MAX - d) / 10u64 {
+            fail semver_parse_fail(6u8, pos, text, at + len)
+        }
+        value = value * 10u64 + d
+        len += 1u64
+    }
+    if len > 0u64 {
+        return (value, at + len)
+    }
+    if at < text.len() {
+        fail semver_parse_fail(2u8, pos, text, at)
+    }
+    fail semver_parse_fail(1u8, pos, text, at)
+}
+
+priv fn semver_dot(text: str, at: u64, pos: u8) -> u64 fails { SemverError } {
+    if at < text.len() {
+        if text.byte(at) == 46u8 { return at + 1u64 }
+        fail semver_parse_fail(3u8, pos, text, at)
+    }
+    fail semver_parse_fail(1u8, pos, text, at)
+}
+
+priv fn semver_identifier(text: str, at: u64, pos: u8) -> (str, u64) fails { SemverError } {
+    let accumulated = 0u64
+    let segment_len = 0u64
+    let segment_nondigit = false
+    loop {
+        let idx = at + accumulated + segment_len
+        let has_byte = idx < text.len()
+        let b = if has_byte { text.byte(idx) } else { 0u8 }
+        let is_alpha_or_dash = has_byte && ((b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8)
+        let is_digit = has_byte && b >= 48u8 && b <= 57u8
+        if is_alpha_or_dash {
+            segment_len += 1u64
+            segment_nondigit = true
+        } else if is_digit {
+            segment_len += 1u64
+        } else {
+            if segment_len == 0u64 {
+                if accumulated == 0u64 && !(has_byte && b == 46u8) {
+                    return ("".clone(), at)
+                }
+                fail semver_parse_fail(7u8, pos, text, idx)
+            }
+            if pos == 3u8 && segment_len > 1u64 && !segment_nondigit && text.byte(at + accumulated) == 48u8 {
+                fail semver_parse_fail(5u8, pos, text, at + accumulated)
+            }
+            accumulated += segment_len
+            if has_byte && b == 46u8 {
+                accumulated += 1u64
+                segment_len = 0u64
+                segment_nondigit = false
+            } else {
+                return (text[at..at + accumulated].clone(), at + accumulated)
+            }
+        }
+    }
+    ("".clone(), at)
+}
+
+priv fn semver_parse_version(text: str) -> SemverVersion fails { SemverError } {
+    if text.len() == 0u64 {
+        fail semver_parse_fail(0u8, 0u8, text, 0u64)
+    }
+    let (major, at) = semver_numeric(text, 0u64, 0u8)?
+    at = semver_dot(text, at, 0u8)?
+    let (minor, at2) = semver_numeric(text, at, 1u8)?
+    at = semver_dot(text, at2, 1u8)?
+    let (patch, at3) = semver_numeric(text, at, 2u8)?
+    at = at3
+    let pre = ""
+    let pos = 2u8
+    if at < text.len() && text.byte(at) == 45u8 {
+        pos = 3u8
+        let r = semver_identifier(text, at + 1u64, 3u8)?
+        if r.0.len() == 0u64 {
+            fail semver_parse_fail(7u8, 3u8, text, at)
+        }
+        pre = r.0
+        at = r.1
+    }
+    if at < text.len() && text.byte(at) == 43u8 {
+        pos = 4u8
+        let r = semver_identifier(text, at + 1u64, 4u8)?
+        if r.0.len() == 0u64 {
+            fail semver_parse_fail(7u8, 4u8, text, at)
+        }
+        at = r.1
+    }
+    if at < text.len() {
+        fail semver_parse_fail(3u8, pos, text, at)
+    }
+    SemverVersion { major, minor, patch, pre }
+}
+
+priv fn semver_op(text: str, at0: u64) -> (u8, u64) {
+    let at = at0
+    if at < text.len() {
+        let b = text.byte(at)
+        if b == 61u8 { return (0u8, at + 1u64) }
+        if b == 62u8 {
+            if at + 1u64 < text.len() && text.byte(at + 1u64) == 61u8 { return (2u8, at + 2u64) }
+            return (1u8, at + 1u64)
+        }
+        if b == 60u8 {
+            if at + 1u64 < text.len() && text.byte(at + 1u64) == 61u8 { return (4u8, at + 2u64) }
+            return (3u8, at + 1u64)
+        }
+        if b == 126u8 { return (5u8, at + 1u64) }
+        if b == 94u8 { return (6u8, at + 1u64) }
+    }
+    (6u8, at)
+}
+
+priv fn semver_comparator(text: str, start: u64) -> (SemverComparator, u8, u64) fails { SemverError } {
+    let at = start
+    let op_res = semver_op(text, at)
+    let op = op_res.0
+    at = op_res.1
+    let default_op = at == start
+    at = semver_trim_spaces_from(text, at)
+    let pos = 0u8
+    let (major, at2) = semver_numeric(text, at, 0u8)?
+    at = at2
+    let has_wildcard = false
+    let minor: Option<u64> = .None
+    if at < text.len() && text.byte(at) == 46u8 {
+        at += 1u64
+        pos = 1u8
+        match semver_wildcard(text, at) {
+            .Some(wc) => {
+                has_wildcard = true
+                if default_op { op = 7u8 }
+                at = wc.next
+            },
+            .None => {
+                let (v, next) = semver_numeric(text, at, 1u8)?
+                minor = .Some(v)
+                at = next
+            },
+        }
+    }
+    let patch: Option<u64> = .None
+    if at < text.len() && text.byte(at) == 46u8 {
+        at += 1u64
+        pos = 2u8
+        match semver_wildcard(text, at) {
+            .Some(wc) => {
+                if default_op { op = 7u8 }
+                at = wc.next
+            },
+            .None => {
+                if has_wildcard {
+                    fail semver_parse_fail(10u8, pos, text, at)
+                }
+                let (v, next) = semver_numeric(text, at, 2u8)?
+                patch = .Some(v)
+                at = next
+            },
+        }
+    }
+    let pre = ""
+    if patch is .Some(_) && at < text.len() && text.byte(at) == 45u8 {
+        pos = 3u8
+        at += 1u64
+        let r = semver_identifier(text, at, 3u8)?
+        if r.0.len() == 0u64 {
+            fail semver_parse_fail(7u8, 3u8, text, at)
+        }
+        pre = r.0
+        at = r.1
+    }
+    if patch is .Some(_) && at < text.len() && text.byte(at) == 43u8 {
+        pos = 4u8
+        at += 1u64
+        let r = semver_identifier(text, at, 4u8)?
+        if r.0.len() == 0u64 {
+            fail semver_parse_fail(7u8, 4u8, text, at)
+        }
+        at = r.1
+    }
+    at = semver_trim_spaces_from(text, at)
+    (SemverComparator { op, major, minor, patch, pre }, pos, at)
+}
+
+priv fn semver_parse_req(text: str) -> Vec<SemverComparator> fails { SemverError } {
+    let at = semver_trim_spaces_from(text, 0u64)
+    let top_wild = semver_wildcard(text, at)
+    if top_wild is .Some(wc) {
+        let rest_at = semver_trim_spaces_from(text, wc.next)
+        if rest_at >= text.len() {
+            return Vec.new()
+        }
+        if text.byte(rest_at) == 44u8 {
+            fail semver_parse_fail(9u8, 0u8, semver_wildcard_char(wc.ch), 0u64)
+        }
+        fail semver_parse_fail(10u8, 0u8, text, 0u64)
+    }
+    let out: Vec<SemverComparator> = Vec.new()
+    let cur = at
+    loop {
+        let res: Result<(SemverComparator, u8, u64), SemverError> = try {
+            .Ok(semver_comparator(text, cur)?)
+        } catch {
+            e => .Err(e)
+        }
+        let parsed = match res {
+            .Ok(p) => p,
+            .Err(e) => {
+                match semver_wildcard(text, cur) {
+                    .Some(wc) => {
+                        let rest_at = semver_trim_spaces_from(text, wc.next)
+                        if rest_at >= text.len() || text.byte(rest_at) == 44u8 {
+                            fail semver_parse_fail(9u8, 0u8, semver_wildcard_char(wc.ch), 0u64)
+                        }
+                    },
+                    .None => (),
+                }
+                fail e
+            },
+        }
+        let comp = parsed.0
+        let pos = parsed.1
+        let next = parsed.2
+        out.push(comp)
+        if next >= text.len() {
+            return out
+        }
+        if text.byte(next) != 44u8 {
+            fail semver_parse_fail(4u8, pos, text, next)
+        }
+        if out.len() >= 32u64 {
+            fail semver_parse_fail(11u8, 0u8, text, next)
+        }
+        cur = semver_trim_spaces_from(text, next + 1u64)
+    }
+    out
+}
+
+priv fn semver_all_digits(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
     }
     true
+}
+
+priv fn semver_str_cmp(a: str, b: str) -> i64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i = 0u64
+    while i < n {
+        let ab = a.byte(i)
+        let bb = b.byte(i)
+        if ab != bb { return if ab < bb { -1i64 } else { 1i64 } }
+        i += 1u64
+    }
+    if a.len() < b.len() { -1i64 } else if a.len() > b.len() { 1i64 } else { 0i64 }
+}
+
+priv fn semver_pre_cmp(a: str, b: str) -> i64 {
+    if a == b { return 0i64 }
+    if a.len() == 0u64 { return 1i64 }
+    if b.len() == 0u64 { return -1i64 }
+    let ap = std.text.split(a.clone(), ".")
+    let bp = std.text.split(b.clone(), ".")
+    let bi = 0u64
+    for aseg in ap {
+        if bi >= bp.len() { return 1i64 }
+        let bseg = bp[bi].clone()
+        let anum = semver_all_digits(aseg.clone())
+        let bnum = semver_all_digits(bseg.clone())
+        if anum && bnum {
+            if aseg.len() != bseg.len() {
+                return if aseg.len() < bseg.len() { -1i64 } else { 1i64 }
+            }
+            let c = semver_str_cmp(aseg, bseg)
+            if c != 0i64 { return c }
+        } else if anum {
+            return -1i64
+        } else if bnum {
+            return 1i64
+        } else {
+            let c = semver_str_cmp(aseg, bseg)
+            if c != 0i64 { return c }
+        }
+        bi += 1u64
+    }
+    if bi == bp.len() { 0i64 } else { -1i64 }
+}
+
+priv fn semver_exact(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if ver.major != cmp.major { return false }
+    match cmp.minor {
+        .Some(minor) => if ver.minor != minor { return false },
+        .None => (),
+    }
+    match cmp.patch {
+        .Some(patch) => if ver.patch != patch { return false },
+        .None => (),
+    }
+    ver.pre == cmp.pre
+}
+
+priv fn semver_greater(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if ver.major != cmp.major { return ver.major > cmp.major }
+    match cmp.minor {
+        .None => return false,
+        .Some(minor) => if ver.minor != minor { return ver.minor > minor },
+    }
+    match cmp.patch {
+        .None => return false,
+        .Some(patch) => if ver.patch != patch { return ver.patch > patch },
+    }
+    semver_pre_cmp(ver.pre, cmp.pre) > 0i64
+}
+
+priv fn semver_less(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if ver.major != cmp.major { return ver.major < cmp.major }
+    match cmp.minor {
+        .None => return false,
+        .Some(minor) => if ver.minor != minor { return ver.minor < minor },
+    }
+    match cmp.patch {
+        .None => return false,
+        .Some(patch) => if ver.patch != patch { return ver.patch < patch },
+    }
+    semver_pre_cmp(ver.pre, cmp.pre) < 0i64
+}
+
+priv fn semver_tilde(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if ver.major != cmp.major { return false }
+    match cmp.minor {
+        .Some(minor) => if ver.minor != minor { return false },
+        .None => (),
+    }
+    match cmp.patch {
+        .Some(patch) => if ver.patch != patch { return ver.patch > patch },
+        .None => (),
+    }
+    semver_pre_cmp(ver.pre, cmp.pre) >= 0i64
+}
+
+priv fn semver_caret(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if ver.major != cmp.major { return false }
+    let minor_opt = cmp.minor
+    if minor_opt is .None { return true }
+    let minor = minor_opt ?? 0u64
+    let patch_opt = cmp.patch
+    if patch_opt is .None {
+        if cmp.major > 0u64 { return ver.minor >= minor }
+        return ver.minor == minor
+    }
+    let patch = patch_opt ?? 0u64
+    if cmp.major > 0u64 {
+        if ver.minor != minor { return ver.minor > minor }
+        if ver.patch != patch { return ver.patch > patch }
+    } else if minor > 0u64 {
+        if ver.minor != minor { return false }
+        if ver.patch != patch { return ver.patch > patch }
+    } else if ver.minor != minor || ver.patch != patch {
+        return false
+    }
+    semver_pre_cmp(ver.pre, cmp.pre) >= 0i64
+}
+
+priv fn semver_matches_impl(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if cmp.op == 0u8 || cmp.op == 7u8 { return semver_exact(cmp, ver) }
+    if cmp.op == 1u8 { return semver_greater(cmp, ver) }
+    if cmp.op == 2u8 { return semver_exact(cmp.clone(), ver) || semver_greater(cmp, ver) }
+    if cmp.op == 3u8 { return semver_less(cmp, ver) }
+    if cmp.op == 4u8 { return semver_exact(cmp.clone(), ver) || semver_less(cmp, ver) }
+    if cmp.op == 5u8 { return semver_tilde(cmp, ver) }
+    semver_caret(cmp, ver)
+}
+
+priv fn semver_pre_compatible(cmp: SemverComparator, ver: SemverVersion) -> bool {
+    if cmp.major != ver.major { return false }
+    match cmp.minor {
+        .Some(minor) => if minor != ver.minor { return false },
+        .None => return false,
+    }
+    match cmp.patch {
+        .Some(patch) => if patch != ver.patch { return false },
+        .None => return false,
+    }
+    cmp.pre.len() > 0u64
+}
+
+pub fn semver_req_matches(req: Vec<SemverComparator>, ver: SemverVersion) -> bool {
+    for cmp in req.clone() {
+        if !semver_matches_impl(cmp, ver) { return false }
+    }
+    if ver.pre.len() == 0u64 { return true }
+    for cmp in req {
+        if semver_pre_compatible(cmp, ver) { return true }
+    }
+    false
 }
 
 
