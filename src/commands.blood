@@ -534,6 +534,7 @@ pub struct ListAliasData {
     direct: Vec<AliasPair>,
     cross_names: Vec<str>,
     cross_docs: Vec<Option<str>>,
+    cross_recipes: Vec<Recipe>,
 }
 
 pub fn sort_alias_pairs(mut ps: Vec<AliasPair>) {
@@ -555,7 +556,7 @@ pub fn cross_alias_doc(root: Justfile, target: Vec<str>) -> Option<str> {
 
 pub fn build_list_alias_data(root: Justfile, module_path: Vec<str>, jf: Justfile, cfg: Config) -> ListAliasData {
     if cfg.no_aliases {
-        return ListAliasData { direct: Vec.new(), cross_names: Vec.new(), cross_docs: Vec.new() }
+        return ListAliasData { direct: Vec.new(), cross_names: Vec.new(), cross_docs: Vec.new(), cross_recipes: Vec.new() }
     }
     if jf.aliases.len() > 0u64 {
         let recipe_map: Map<str, u64> = Map.new()
@@ -582,7 +583,7 @@ pub fn build_list_alias_data(root: Justfile, module_path: Vec<str>, jf: Justfile
             }
             if fast_ok {
                 sort_alias_pairs(mut direct)
-                return ListAliasData { direct, cross_names: Vec.new(), cross_docs: Vec.new() }
+                return ListAliasData { direct, cross_names: Vec.new(), cross_docs: Vec.new(), cross_recipes: Vec.new() }
             }
         }
     }
@@ -593,6 +594,7 @@ priv fn build_list_alias_data_slow(root: Justfile, module_path: Vec<str>, jf: Ju
     let direct: Vec<AliasPair> = Vec.new()
     let cross_names: Vec<str> = Vec.new()
     let cross_docs: Vec<Option<str>> = Vec.new()
+    let cross_recipes: Vec<Recipe> = Vec.new()
     if !cfg.no_aliases {
         for ai in 0..jf.aliases.len() {
             if !cfg.include_private && (jf.aliases[ai].private || jf.aliases[ai].name.byte(0u64) == 95u8) { continue }
@@ -604,6 +606,10 @@ priv fn build_list_alias_data_slow(root: Justfile, module_path: Vec<str>, jf: Ju
                     } else {
                         cross_names.push(jf.aliases[ai].name.clone())
                         cross_docs.push(cross_alias_doc(root, jf.aliases[ai].target))
+                        match recipe_at_path(root, t.module_path.clone(), 0u64, t.recipe_index) {
+                            .Some(rc) => cross_recipes.push(rc),
+                            .None => cross_recipes.push(dummy_recipe()),
+                        }
                     }
                 },
                 .None => {
@@ -616,6 +622,10 @@ priv fn build_list_alias_data_slow(root: Justfile, module_path: Vec<str>, jf: Ju
                                 d.push(tp)
                                 d.push("`")
                                 cross_docs.push(.Some(d))
+                                match recipe_at_path(root, t.module_path.clone(), 0u64, t.recipe_index) {
+                                    .Some(rc) => cross_recipes.push(rc),
+                                    .None => cross_recipes.push(dummy_recipe()),
+                                }
                             }
                         },
                         .None => (),
@@ -625,7 +635,7 @@ priv fn build_list_alias_data_slow(root: Justfile, module_path: Vec<str>, jf: Ju
         }
     }
     sort_alias_pairs(mut direct)
-    ListAliasData { direct, cross_names, cross_docs }
+    ListAliasData { direct, cross_names, cross_docs, cross_recipes }
 }
 
 pub fn direct_aliases_for(data: ListAliasData, recipe_name: str) -> Vec<str> {
@@ -754,12 +764,11 @@ priv fn append_list_comment_b(
         if cfg.alias_style == "left" && inline_aliases {
             out.push_byte(32u8)
             append_alias_suffix_b(mut out, aliases)
-            out.push_byte(32u8)
         }
         match doc {
             .Some(d) => {
                 if d == "__TARGET__" { out.push_str(" alias for target") } else {
-                    if !(cfg.alias_style == "left" && inline_aliases) { out.push_byte(32u8) }
+                    out.push_byte(32u8)
                     if cfg.color == "always" { append_doc_colored_b(mut out, d) } else { out.push_str(d) }
                 }
             },
@@ -820,12 +829,11 @@ priv fn append_list_comment_range_b(
         if cfg.alias_style == "left" && inline_aliases {
             out.push_byte(32u8)
             append_alias_suffix_range_b(mut out, data, lo, hi)
-            out.push_byte(32u8)
         }
         match doc {
             .Some(d) => {
                 if d == "__TARGET__" { out.push_str(" alias for target") } else {
-                    if !(cfg.alias_style == "left" && inline_aliases) { out.push_byte(32u8) }
+                    out.push_byte(32u8)
                     if cfg.color == "always" { append_doc_colored_b(mut out, d) } else { out.push_str(d) }
                 }
             },
@@ -876,6 +884,55 @@ priv fn group_max_width_idx(
         for ci in 0..data.cross_names.len() {
             let n = data.cross_names[ci].len()
             if n <= 50u64 && n > w { w = n }
+        }
+    }
+    w
+}
+
+pub fn str_display_width(s: str) -> u64 {
+    let w = 0u64
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 128u8 {
+            w += 1u64
+            i += 1u64
+        } else {
+            let res = utf8_codepoint(s.clone(), i)
+            w += codepoint_width(res.0)
+            i += res.1
+        }
+    }
+    w
+}
+
+priv fn module_max_signature_width(
+    jf: Justfile,
+    cfg: Config,
+    data: ListAliasData,
+    recipe_idxs: Vec<u64>,
+    module_idxs: Vec<u64>,
+) -> u64 {
+    let w = 0u64
+    for gi in 0..recipe_idxs.len() {
+        let rec = jf.recipes[recipe_idxs[gi]]
+        let sw = str_display_width(recipe_signature(rec.name, rec))
+        if sw <= 50u64 && sw > w { w = sw }
+        let bounds = direct_alias_bounds(data, rec.name)
+        for k in bounds.0..bounds.1 {
+            let aw = str_display_width(recipe_signature(data.direct[k].alias, rec))
+            if aw <= 50u64 && aw > w { w = aw }
+        }
+    }
+    for ci in 0..data.cross_names.len() {
+        let cw = str_display_width(recipe_signature(data.cross_names[ci], data.cross_recipes[ci]))
+        if cw <= 50u64 && cw > w { w = cw }
+    }
+    if !cfg.list_submodules {
+        for si in 0..module_idxs.len() {
+            let mname = jf.modules[module_idxs[si]].name
+            let mw = str_display_width("${mname} ...")
+            if mw <= 50u64 && mw > w { w = mw }
         }
     }
     w
@@ -934,6 +991,7 @@ priv fn append_list_entries(
         for g in groups { ordered.push(.Some(g.clone())) }
     }
 
+    let global_maxw = module_max_signature_width(jf, cfg, alias_data, recipe_idxs, module_idxs)
     let first_group = true
     for maybe_group in ordered {
         if !first_group && groups.len() > 0u64 { out.push_byte(10u8) }
@@ -957,7 +1015,7 @@ priv fn append_list_entries(
         }
         let group_has_cross = is_none && cross_has
         if gr.len() == 0u64 && gs.len() == 0u64 && !group_has_cross { continue }
-        let maxw = group_max_width_idx(alias_data, jf, recipe_idxs, module_idxs, gr, gs, group_has_cross)
+        let maxw = global_maxw
         if maybe_group is .Some(_) {
             out.push_str(prefix)
             out.push_byte(91u8)
@@ -969,8 +1027,9 @@ priv fn append_list_entries(
             let rec = jf.recipes[ri]
             let rname = rec.name
             let sig = recipe_signature(rname, rec)
+            let sw = str_display_width(sig.clone())
             let doc = recipe_doc(rec)
-            let too_wide = sig.len() > 50u64
+            let too_wide = sw > 50u64
             let multiline = match doc { .Some(d) => count_lines(d) > 1u64, .None => false }
             let inline_doc: Option<str> = if too_wide || multiline {
                 match doc {
@@ -989,27 +1048,42 @@ priv fn append_list_entries(
             }
             let ab = direct_alias_bounds(alias_data, rname)
             if cfg.alias_style == "separate" {
-                append_list_comment_range_b(mut out, sig.len(), inline_doc, alias_data, ab.0, ab.0, cfg, maxw)
+                append_list_comment_range_b(mut out, sw, inline_doc, alias_data, ab.0, ab.0, cfg, maxw)
                 let k = ab.0
                 while k < ab.1 {
                     let adoc = "alias for `"
                     adoc.push(rname)
                     adoc.push("`")
+                    let aname = alias_data.direct[k].alias
+                    let asig = recipe_signature(aname, rec)
+                    let aw = str_display_width(asig.clone())
                     out.push_str(prefix)
-                    out.push_str(alias_data.direct[k].alias)
-                    append_list_comment_range_b(mut out, alias_data.direct[k].alias.len(), .Some(adoc), alias_data, 0u64, 0u64, cfg, maxw)
+                    if cfg.color == "always" {
+                        out.push_str(recipe_signature_colored(aname, rec, cfg))
+                    } else {
+                        out.push_str(asig)
+                    }
+                    append_list_comment_range_b(mut out, aw, .Some(adoc), alias_data, 0u64, 0u64, cfg, maxw)
                     k += 1u64
                 }
             } else {
-                append_list_comment_range_b(mut out, sig.len(), inline_doc, alias_data, ab.0, ab.1, cfg, maxw)
+                append_list_comment_range_b(mut out, sw, inline_doc, alias_data, ab.0, ab.1, cfg, maxw)
             }
             first_group = false
         }
         if group_has_cross {
             for ci in 0..alias_data.cross_names.len() {
+                let cname = alias_data.cross_names[ci]
+                let crecipe = alias_data.cross_recipes[ci]
+                let csig = recipe_signature(cname, crecipe)
+                let cw = str_display_width(csig.clone())
                 out.push_str(prefix)
-                out.push_str(alias_data.cross_names[ci])
-                append_list_comment_b(mut out, alias_data.cross_names[ci].len(), alias_data.cross_docs[ci], Vec.new(), cfg, maxw)
+                if cfg.color == "always" {
+                    out.push_str(recipe_signature_colored(cname, crecipe, cfg))
+                } else {
+                    out.push_str(csig)
+                }
+                append_list_comment_b(mut out, cw, alias_data.cross_docs[ci], Vec.new(), cfg, maxw)
                 first_group = false
             }
         }
@@ -1031,7 +1105,7 @@ priv fn append_list_entries(
                 let sig = "${mname} ..."
                 out.push_str(prefix)
                 out.push_str(sig)
-                append_list_comment_b(mut out, sig.len(), jf.modules[mi].doc, Vec.new(), cfg, maxw)
+                append_list_comment_b(mut out, str_display_width(sig.clone()), jf.modules[mi].doc, Vec.new(), cfg, maxw)
             }
         }
         first_group = false
