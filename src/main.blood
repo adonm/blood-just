@@ -820,6 +820,190 @@ pub fn diff_push_line(mut out: str, symbol: str, content: str, has_nl: bool, col
     ()
 }
 
+priv fn diff_abs_i64(v: i64) -> i64 {
+    if v < 0i64 { -v } else { v }
+}
+
+// Exact Myers middle-snake split matching similar's non-heuristic path.
+priv fn myers_split(old_lines: Vec<str>, new_lines: Vec<str>, oa: u64, oe: u64, na: u64, ne: u64) -> Option<(u64, u64)> {
+    let n = (oe - oa).to_i64()
+    let m = (ne - na).to_i64()
+    let delta = n - m
+    let odd = (delta % 2i64) != 0i64
+    let max_d = (n + m + 1i64) / 2i64 + 1i64
+    let off = max_d
+    let vlen = (2i64 * max_d).to_u64()
+    let vf: Vec<i64> = Vec.with_capacity(vlen)
+    let vb: Vec<i64> = Vec.with_capacity(vlen)
+    let z = 0u64
+    while z < vlen {
+        vf.push(0i64)
+        vb.push(0i64)
+        z += 1u64
+    }
+    vf[(off + 1i64).to_u64()] = 0i64
+    vb[(off + 1i64).to_u64()] = 0i64
+    let d = 0i64
+    while d < max_d {
+        let k = d
+        while k >= -d {
+            let x = if k == -d || (k != d && vf[(off + k - 1i64).to_u64()] < vf[(off + k + 1i64).to_u64()]) {
+                vf[(off + k + 1i64).to_u64()]
+            } else {
+                vf[(off + k - 1i64).to_u64()] + 1i64
+            }
+            let y = x - k
+            let x0 = x
+            let y0 = y
+            let sx = x
+            let sy = y
+            while sx < n && sy >= 0i64 && sy < m && old_lines[(oa.to_i64() + sx).to_u64()] == new_lines[(na.to_i64() + sy).to_u64()] {
+                sx += 1i64
+                sy += 1i64
+            }
+            vf[(off + k).to_u64()] = sx
+            if odd && diff_abs_i64(k - delta) <= d - 1i64 {
+                let mirror = -(k - delta)
+                if mirror + off >= 0i64 && mirror + off < (2i64 * max_d) {
+                    if vf[(off + k).to_u64()] + vb[(off + mirror).to_u64()] >= n && x0 >= 0i64 && y0 >= 0i64 {
+                        return .Some(((oa.to_i64() + x0).to_u64(), (na.to_i64() + y0).to_u64()))
+                    }
+                }
+            }
+            k -= 2i64
+        }
+        k = d
+        while k >= -d {
+            let x = if k == -d || (k != d && vb[(off + k - 1i64).to_u64()] < vb[(off + k + 1i64).to_u64()]) {
+                vb[(off + k + 1i64).to_u64()]
+            } else {
+                vb[(off + k - 1i64).to_u64()] + 1i64
+            }
+            let y = x - k
+            let sx = x
+            let sy = y
+            while sx < n && sy >= 0i64 && sy < m && old_lines[(oa.to_i64() + n - 1i64 - sx).to_u64()] == new_lines[(na.to_i64() + m - 1i64 - sy).to_u64()] {
+                sx += 1i64
+                sy += 1i64
+            }
+            vb[(off + k).to_u64()] = sx
+            if !odd && diff_abs_i64(k - delta) <= d {
+                let mirror = -(k - delta)
+                if mirror + off >= 0i64 && mirror + off < (2i64 * max_d) {
+                    if vb[(off + k).to_u64()] + vf[(off + mirror).to_u64()] >= n && sy >= 0i64 {
+                        return .Some(((oa.to_i64() + n - sx).to_u64(), (na.to_i64() + m - sy).to_u64()))
+                    }
+                }
+            }
+            k -= 2i64
+        }
+        d += 1i64
+    }
+    .None
+}
+
+priv fn myers_emit_gap(mut ev: Vec<(u8, u64)>, old_lines: Vec<str>, new_lines: Vec<str>, o0: u64, o1: u64, n0: u64, n1: u64) {
+    let oa = o0
+    let na = n0
+    let prefix = 0u64
+    while oa + prefix < o1 && na + prefix < n1 && old_lines[oa + prefix] == new_lines[na + prefix] {
+        prefix += 1u64
+    }
+    let oa2 = oa + prefix
+    let na2 = na + prefix
+    let suffix = 0u64
+    while o1 - suffix > oa2 && n1 - suffix > na2 && old_lines[o1 - suffix - 1u64] == new_lines[n1 - suffix - 1u64] {
+        suffix += 1u64
+    }
+    let o1b = o1 - suffix
+    let n1b = n1 - suffix
+    let t = 0u64
+    while t < prefix {
+        ev.push((2u8, oa + t))
+        t += 1u64
+    }
+    if oa2 == o1b && na2 == n1b {
+        ()
+    } else if na2 == n1b {
+        let x = oa2
+        while x < o1b {
+            ev.push((0u8, x))
+            x += 1u64
+        }
+    } else if oa2 == o1b {
+        let y = na2
+        while y < n1b {
+            ev.push((1u8, y))
+            y += 1u64
+        }
+    } else {
+        match myers_split(old_lines.clone(), new_lines.clone(), oa2, o1b, na2, n1b) {
+            .Some(pair) => {
+                myers_emit_gap(mut ev, old_lines.clone(), new_lines.clone(), oa2, pair.0, na2, pair.1)
+                myers_emit_gap(mut ev, old_lines.clone(), new_lines.clone(), pair.0, o1b, pair.1, n1b)
+            },
+            .None => {
+                let x = oa2
+                while x < o1b {
+                    ev.push((0u8, x))
+                    x += 1u64
+                }
+                let y = na2
+                while y < n1b {
+                    ev.push((1u8, y))
+                    y += 1u64
+                }
+            },
+        }
+    }
+    let s = 0u64
+    while s < suffix {
+        ev.push((2u8, o1b + s))
+        s += 1u64
+    }
+}
+
+priv struct DiffAnchors {
+    old: Vec<u64>,
+    new: Vec<u64>,
+}
+
+priv fn myers_collect(mut buf: DiffAnchors, old_vals: Vec<str>, new_vals: Vec<str>, old_map: Vec<u64>, new_map: Vec<u64>, o0: u64, o1: u64, n0: u64, n1: u64) {
+    let prefix = 0u64
+    while o0 + prefix < o1 && n0 + prefix < n1 && old_vals[o0 + prefix] == new_vals[n0 + prefix] {
+        prefix += 1u64
+    }
+    let oa2 = o0 + prefix
+    let na2 = n0 + prefix
+    let suffix = 0u64
+    while o1 - suffix > oa2 && n1 - suffix > na2 && old_vals[o1 - suffix - 1u64] == new_vals[n1 - suffix - 1u64] {
+        suffix += 1u64
+    }
+    let o1b = o1 - suffix
+    let n1b = n1 - suffix
+    let t = 0u64
+    while t < prefix {
+        buf.old.push(old_map[o0 + t])
+        buf.new.push(new_map[n0 + t])
+        t += 1u64
+    }
+    if oa2 < o1b && na2 < n1b {
+        match myers_split(old_vals.clone(), new_vals.clone(), oa2, o1b, na2, n1b) {
+            .Some(pair) => {
+                myers_collect(mut buf, old_vals.clone(), new_vals.clone(), old_map.clone(), new_map.clone(), oa2, pair.0, na2, pair.1)
+                myers_collect(mut buf, old_vals.clone(), new_vals.clone(), old_map.clone(), new_map.clone(), pair.0, o1b, pair.1, n1b)
+            },
+            .None => (),
+        }
+    }
+    let s = 0u64
+    while s < suffix {
+        buf.old.push(old_map[o1b + s])
+        buf.new.push(new_map[n1b + s])
+        s += 1u64
+    }
+}
+
 pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs { std.sys.Stdio } {
     let old_lines = old_text.split("\n")
     let new_lines = new_text.split("\n")
@@ -827,59 +1011,115 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
     let new_ends_nl = new_text.len() > 0u64 && new_text.byte(new_text.len() - 1u64) == 10u8
     let old_n = if old_ends_nl { old_lines.len() - 1u64 } else { old_lines.len() }
     let new_n = if new_ends_nl { new_lines.len() - 1u64 } else { new_lines.len() }
-    let rows = old_n + 1u64
-    let cols = new_n + 1u64
-    let total = rows * cols
-    let dp: Vec<u64> = Vec.with_capacity(total)
-    let k = 0u64
-    while k < total {
-        dp.push(0u64)
-        k += 1u64
+
+    // Patience anchors: diff the lines unique to each side with Myers, then
+    // run the same Myers pass on the gaps between anchors.
+    let old_seen: std.Set<str> = std.Set.new<str>()
+    let old_dup: std.Set<str> = std.Set.new<str>()
+    let i = 0u64
+    while i < old_n {
+        let line = old_lines[i].clone()
+        if !old_seen.insert(line.clone()) { let _ = old_dup.insert(line) }
+        i += 1u64
     }
-    let i = old_n
-    while i > 0u64 {
-        i -= 1u64
-        let j = new_n
-        while j > 0u64 {
-            j -= 1u64
-            let idx = i * cols + j
-            if old_lines[i] == new_lines[j] {
-                dp[idx] = dp[(i + 1u64) * cols + j + 1u64] + 1u64
-            } else {
-                let del = dp[(i + 1u64) * cols + j]
-                let ins = dp[i * cols + j + 1u64]
-                dp[idx] = if del >= ins { del } else { ins }
-            }
+    let new_seen: std.Set<str> = std.Set.new<str>()
+    let new_dup: std.Set<str> = std.Set.new<str>()
+    let j = 0u64
+    while j < new_n {
+        let line = new_lines[j].clone()
+        if !new_seen.insert(line.clone()) { let _ = new_dup.insert(line) }
+        j += 1u64
+    }
+    let old_u_vals: Vec<str> = Vec.new()
+    let old_u_map: Vec<u64> = Vec.new()
+    i = 0u64
+    while i < old_n {
+        let line = old_lines[i].clone()
+        if !old_dup.contains_str(line.clone()) {
+            old_u_vals.push(line)
+            old_u_map.push(i)
         }
+        i += 1u64
     }
+    let new_u_vals: Vec<str> = Vec.new()
+    let new_u_map: Vec<u64> = Vec.new()
+    j = 0u64
+    while j < new_n {
+        let line = new_lines[j].clone()
+        if !new_dup.contains_str(line.clone()) {
+            new_u_vals.push(line)
+            new_u_map.push(j)
+        }
+        j += 1u64
+    }
+    let buf = DiffAnchors { old: Vec.new(), new: Vec.new() }
+    if old_u_vals.len() > 0u64 && new_u_vals.len() > 0u64 {
+        myers_collect(mut buf, old_u_vals, new_u_vals, old_u_map, new_u_map, 0u64, old_u_map.len(), 0u64, new_u_map.len())
+    }
+
+    let events: Vec<(u8, u64)> = Vec.new()
+    let old_cur = 0u64
+    let new_cur = 0u64
+    let ai = 0u64
+    while ai < buf.old.len() {
+        let ao = buf.old[ai]
+        let an = buf.new[ai]
+        myers_emit_gap(mut events, old_lines.clone(), new_lines.clone(), old_cur, ao, new_cur, an)
+        events.push((2u8, ao))
+        old_cur = ao + 1u64
+        new_cur = an + 1u64
+        ai += 1u64
+    }
+    myers_emit_gap(mut events, old_lines.clone(), new_lines.clone(), old_cur, old_n, new_cur, new_n)
+
+    // Resolve adjacent deletes/inserts as replacements, matching similar's
+    // Replace hook ordering (all deletes before inserts).
     let out = ""
-    let oi = 0u64
-    let nj = 0u64
-    while oi < old_n && nj < new_n {
-        if old_lines[oi] == new_lines[nj] {
-            let nl = oi + 1u64 < old_n || old_ends_nl
-            diff_push_line(mut out, " ".clone(), old_lines[oi].clone(), nl, false, "".clone())
-            oi += 1u64
-            nj += 1u64
-        } else if dp[(oi + 1u64) * cols + nj] >= dp[oi * cols + nj + 1u64] {
-            let nl = oi + 1u64 < old_n || old_ends_nl
-            diff_push_line(mut out, "-".clone(), old_lines[oi].clone(), nl, color, "\x1b[31m".clone())
-            oi += 1u64
+    let del: Vec<u64> = Vec.new()
+    let ins: Vec<u64> = Vec.new()
+    let ei = 0u64
+    while ei < events.len() {
+        let kind = events[ei].0
+        let idx = events[ei].1
+        if kind == 0u8 {
+            del.push(idx)
+        } else if kind == 1u8 {
+            ins.push(idx)
         } else {
-            let nl = nj + 1u64 < new_n || new_ends_nl
-            diff_push_line(mut out, "+".clone(), new_lines[nj].clone(), nl, color, "\x1b[32m".clone())
-            nj += 1u64
+            let di = 0u64
+            while di < del.len() {
+                let oi = del[di]
+                let nl = oi + 1u64 < old_n || old_ends_nl
+                diff_push_line(mut out, "-".clone(), old_lines[oi].clone(), nl, color, "\x1b[31m".clone())
+                di += 1u64
+            }
+            del.clear()
+            let ii = 0u64
+            while ii < ins.len() {
+                let nj = ins[ii]
+                let nl = nj + 1u64 < new_n || new_ends_nl
+                diff_push_line(mut out, "+".clone(), new_lines[nj].clone(), nl, color, "\x1b[32m".clone())
+                ii += 1u64
+            }
+            ins.clear()
+            let nl = idx + 1u64 < old_n || old_ends_nl
+            diff_push_line(mut out, " ".clone(), old_lines[idx].clone(), nl, false, "".clone())
         }
+        ei += 1u64
     }
-    while oi < old_n {
+    let di = 0u64
+    while di < del.len() {
+        let oi = del[di]
         let nl = oi + 1u64 < old_n || old_ends_nl
         diff_push_line(mut out, "-".clone(), old_lines[oi].clone(), nl, color, "\x1b[31m".clone())
-        oi += 1u64
+        di += 1u64
     }
-    while nj < new_n {
+    let ii = 0u64
+    while ii < ins.len() {
+        let nj = ins[ii]
         let nl = nj + 1u64 < new_n || new_ends_nl
         diff_push_line(mut out, "+".clone(), new_lines[nj].clone(), nl, color, "\x1b[32m".clone())
-        nj += 1u64
+        ii += 1u64
     }
     write_stdout(out)
 }
