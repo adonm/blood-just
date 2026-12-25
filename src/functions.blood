@@ -278,15 +278,15 @@ pub fn call_builtin(
             .None => fail err_runtime("home directory not found"),
         }
     }
-    if name == "cache_directory" || name == "config_directory" || name == "data_directory" || name == "state_directory" {
+    if name == "cache_directory" || name == "config_directory" || name == "data_directory" {
         count_arity(name, n, 0u64, 0u64)?
-        let key = if name == "cache_directory" { "XDG_CACHE_HOME" } else if name == "config_directory" { "XDG_CONFIG_HOME" } else if name == "data_directory" { "XDG_DATA_HOME" } else { "XDG_STATE_HOME" }
+        let key = if name == "cache_directory" { "XDG_CACHE_HOME" } else if name == "config_directory" { "XDG_CONFIG_HOME" } else { "XDG_DATA_HOME" }
         match abs_env(key) {
             .Some(v) => return Value.one(v),
             .None => {
                 match env_nonempty("HOME") {
                     .Some(h) => {
-                        let sub = if name == "cache_directory" { ".cache".clone() } else if name == "config_directory" { ".config".clone() } else if name == "data_directory" { ".local/share".clone() } else { ".local/state".clone() }
+                        let sub = if name == "cache_directory" { ".cache".clone() } else if name == "config_directory" { ".config".clone() } else { ".local/share".clone() }
                         return Value.one(path_join(h, sub))
                     },
                     .None => fail err_runtime("${name.replace("_directory", "")} directory not found"),
@@ -769,7 +769,8 @@ pub fn call_builtin(
         }
         return Value.one(prefix)
     }
-    fail err_runtime("function `$name` not defined")
+    let lt = source_line(jf.text.clone(), line + 1u64)
+    fail err_compile("call to undefined function `$name`", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
 }
 
 pub fn env_os() -> str {
