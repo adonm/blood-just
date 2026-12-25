@@ -41,15 +41,20 @@ pub fn path_join(base: str, child: str) -> str {
     if child.len() > 0u64 && child.byte(0u64) == 47u8 {
         return child.clone()
     }
-    if base.len() == 0u64 || base == "." {
+    if base.len() == 0u64 {
         return child.clone()
     }
+    let need_sep = base.byte(base.len() - 1u64) != 47u8
     if child.len() == 0u64 {
+        if need_sep {
+            let out = base.clone()
+            out.push("/")
+            return out
+        }
         return base.clone()
     }
     let out = base.clone()
-    let last = out.byte(out.len() - 1u64)
-    if last != 47u8 { out.push("/") }
+    if need_sep { out.push("/") }
     out.push(child)
     out
 }
