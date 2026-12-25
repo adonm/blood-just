@@ -2,7 +2,8 @@
 
 A pure-[Blood](https://github.com/anomalyco/blood) implementation of
 [`just`](https://github.com/casey/just) 1.60.0: a command runner with
-justfile recipes, dependencies, expressions, modules, dotenv support,
+justfile recipes, `[parallel]` dependencies and `--jobs`, POSIX signal
+handling and `[continue]`, expressions, modules, dotenv support,
 formatting, JSON dumping, completion, and recipe caching.
 
 This repository contains zero `unsafe` code, zero custom FFI, and zero
@@ -11,17 +12,23 @@ are written in Blood.
 
 ## Status
 
-- Pure-Blood test suite (`blood test`): **318 test targets passing**
-  (2,800+ invocations covering unit tests, 183 targeted differential cases /
-  749 invocations, seeded randomized justfile fuzzers, and 2,041 migrated
-  upstream integration test invocations). Runs standalone in-process by
+- Pure-Blood test suite (`blood test`): **329 test targets passing**
+  (2,900+ invocations covering unit tests, 183 targeted differential cases /
+  749 invocations, seeded randomized justfile fuzzers, 2,041 migrated
+  upstream integration test invocations, all 36 multi-step cache tests,
+  all 5 `[parallel]`/`--jobs` concurrency tests, and all 13 Linux POSIX
+  signal/`[continue]`/forwarding tests). Runs standalone in-process by
   default, or against a compiled binary via `JUST_BIN`.
 - Live differential mode: setting `UPSTREAM_JUST=/path/to/just` runs the
   differential suite and seeded fuzzer side-by-side against upstream `just`
   1.60 and asserts byte-for-byte parity on exit status, stdout, and stderr.
 - Upstream integration suite (external checkout): **1960 passed, 1 failed,
-  18 ignored** in ~0.46s (the single failure is `test_just_executable_function`
-  comparing `just_executable()` against Cargo's `CARGO_BIN_EXE_just`).
+  18 ignored** in ~0.62s (the single failure is `test_just_executable_function`
+  comparing `just_executable()` against Cargo's `CARGO_BIN_EXE_just`), plus
+  **17/17** non-hanging `--ignored` tests passing (`parallel::*` 5/5 and
+  `signals::*` 12/12; `signals::forwarding` hangs identically on upstream
+  `just` on Fedora where `/bin/sh` is `bash` and passes byte-for-byte in
+  `signals_tests.blood` with `exec`).
 
 ## Repository layout
 
@@ -32,7 +39,7 @@ are written in Blood.
 | `src/parse/` | Lexer, parser, module/import/glob loader, attributes |
 | `src/analyze/` | Settings evaluation, static validation, assignment DAG, `.env` parser |
 | `src/eval/` | Expression evaluator, stdlib-backed builtins, Unicode string helpers, SemVer |
-| `src/exec/` | Process execution, recipe runner, recipe caching |
+| `src/exec/` | Process execution, `[parallel]`/`--jobs` recipe runner, POSIX signal supervisor (`SignalBus`), recipe caching |
 | `src/output/` | Listing, `--show`/`--usage`/`--evaluate`, formatter, Patience/Myers diff, JSON, Markdown, compressed `--changelog`/`--man` |
 | `src/tests/` | Pure-Blood unit, differential (`diff/`), seeded fuzzer (`fuzz_tests.blood`), migrated upstream integration (`integration/`), and microbenchmark (`bench_tests.blood`) suites |
 | `vendor/regex/` | Vendored pure-Blood regex engine |
@@ -81,14 +88,15 @@ Measured on Linux x86-64 with Blood 0.0.22:
 
 | Binary | Size | Exact bytes |
 |---|---:|---:|
-| `blood-just` release (full LTO + PGO + LLD, stripped) | 2.03 MB | 2,032,632 |
-| `blood-just` reproducible Thorn build (Clang 19 + LTO/PGO) | 2.25 MB | 2,253,816 |
+| `blood-just` release (full LTO + PGO + LLD, stripped) | 2.34 MB | 2,343,672 |
+| `blood-just` reproducible Thorn build (Clang 19 + LTO/PGO) | 2.65 MB | 2,651,256 |
 | upstream `just` 1.60 release (stripped) | 6.23 MB | 6,233,184 |
 | upstream `just` 1.60 release | 6.88 MB | 6,882,592 |
 
-The host release binary is **67% smaller** than a stripped upstream release
-(**70% smaller** than unstripped) while including completions, man page,
-changelog, and stdlib SIMD-accelerated SHA-256 and BLAKE3.
+The host release binary is **62% smaller** than a stripped upstream release
+(**66% smaller** than unstripped) while including `[parallel]` task
+scheduling, POSIX signal handling, completions, man page, changelog, and
+stdlib SIMD-accelerated SHA-256 and BLAKE3.
 
 ## Testing & Benchmarks
 
@@ -123,17 +131,17 @@ Measured against upstream `just` 1.60 on the same host via
 
 | Workload | `blood-just` | upstream `just` | Ratio |
 |---|---:|---:|---:|
-| `--version` | 0.47 ms | 0.86 ms | 0.55x |
-| `--list` small justfile | 0.66 ms | 1.46 ms | 0.45x |
-| `--evaluate` small | 0.68 ms | 1.32 ms | 0.52x |
-| `--dry-run` small | 0.75 ms | 1.34 ms | 0.56x |
-| `--list` 300 recipes | 1.39 ms | 4.10 ms | 0.34x |
-| `--variables` 300 recipes | 1.32 ms | 3.30 ms | 0.40x |
-| `--dump` 300 recipes | 2.03 ms | 4.14 ms | 0.49x |
-| `--dump --dump-format json` 300 recipes | 1.41 ms | 3.45 ms | 0.41x |
-| `--list` 200 recipes + 200 aliases | 0.94 ms | 2.46 ms | 0.38x |
-| `--list` 400-recipe dependency chain | 1.23 ms | 3.15 ms | 0.39x |
-| `--fmt --check` 6400 lines | 1.52 ms | 5.76 ms | 0.26x |
+| `--version` | 0.47 ms | 0.87 ms | 0.54x |
+| `--list` small justfile | 0.64 ms | 1.46 ms | 0.43x |
+| `--evaluate` small | 0.65 ms | 1.34 ms | 0.48x |
+| `--dry-run` small | 0.81 ms | 1.31 ms | 0.62x |
+| `--list` 300 recipes | 1.45 ms | 4.04 ms | 0.36x |
+| `--variables` 300 recipes | 1.39 ms | 3.26 ms | 0.43x |
+| `--dump` 300 recipes | 2.02 ms | 4.08 ms | 0.50x |
+| `--dump --dump-format json` 300 recipes | 1.54 ms | 3.45 ms | 0.45x |
+| `--list` 200 recipes + 200 aliases | 1.04 ms | 2.43 ms | 0.43x |
+| `--list` 400-recipe dependency chain | 1.27 ms | 3.22 ms | 0.39x |
+| `--fmt --check` 6400 lines | 1.58 ms | 5.47 ms | 0.29x |
 
 In-process microbenchmarks (`blood bench`, 300-recipe justfile):
 
