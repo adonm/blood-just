@@ -1,0 +1,128 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.60.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  BLOOD_VERSION: "0.0.22"
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-22.04
+            asset: blood-0.0.22-linux-x86_64.tar.gz
+            sha256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            asset: blood-0.0.22-linux-arm64.tar.gz
+            sha256: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468
+          - target: macos-arm64
+            os: macos-15
+            asset: blood-0.0.22-macos-arm64.tar.gz
+            sha256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          EXPECTED_SHA: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/${ASSET}"
+          mkdir -p "${RUNNER_TEMP}/blood"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/${ASSET}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            echo "${EXPECTED_SHA}  ${RUNNER_TEMP}/${ASSET}" | sha256sum -c -
+          else
+            echo "${EXPECTED_SHA}  ${RUNNER_TEMP}/${ASSET}" | shasum -a 256 -c -
+          fi
+          tar -xzf "${RUNNER_TEMP}/${ASSET}" -C "${RUNNER_TEMP}/blood"
+          echo "${RUNNER_TEMP}/blood" >> "$GITHUB_PATH"
+
+      - name: Build and verify binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            BLOOD=blood BLOOD_JUST_DB="${RUNNER_TEMP}/blood-store" \
+              scripts/build-release.sh "${RUNNER_TEMP}/just"
+          else
+            blood --db "${RUNNER_TEMP}/blood-store" build --strip-blame --opt s -o "${RUNNER_TEMP}/just"
+          fi
+          "${RUNNER_TEMP}/just" --version
+          "${RUNNER_TEMP}/just" --fmt --check
+
+      - name: Package drop-in release archive
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          stage="${RUNNER_TEMP}/stage"
+          mkdir -p dist "${stage}/completions"
+          cp "${RUNNER_TEMP}/just" "${stage}/just"
+          chmod 755 "${stage}/just"
+          cp LICENSE README.md "${stage}/"
+          "${stage}/just" --man > "${stage}/just.1"
+          for sh in bash zsh fish elvish nushell powershell; do
+            "${stage}/just" --completions "$sh" > "${stage}/completions/just.${sh}"
+          done
+          archive="dist/blood-just-${TAG}-${TARGET}.tar.gz"
+          tar -C "${stage}" -czf "${archive}" .
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-just-${{ matrix.target }}
+          path: dist/*.tar.gz
+
+  publish:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums and publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum blood-just-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" blood-just-*.tar.gz SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" blood-just-*.tar.gz SHA256SUMS.txt \
+              --title "blood-just ${TAG}" \
+              --generate-notes
+          fi

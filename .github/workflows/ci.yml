@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: "0.0.22"
+
+jobs:
+  test:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            asset: blood-0.0.22-linux-x86_64.tar.gz
+            sha256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+            full_suite: true
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            asset: blood-0.0.22-linux-arm64.tar.gz
+            sha256: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468
+            full_suite: false
+          - target: macos-arm64
+            os: macos-15
+            asset: blood-0.0.22-macos-arm64.tar.gz
+            sha256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+            full_suite: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          EXPECTED_SHA: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/${ASSET}"
+          mkdir -p "${RUNNER_TEMP}/blood"
+          curl -fsSL "$url" -o "${RUNNER_TEMP}/${ASSET}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            echo "${EXPECTED_SHA}  ${RUNNER_TEMP}/${ASSET}" | sha256sum -c -
+          else
+            echo "${EXPECTED_SHA}  ${RUNNER_TEMP}/${ASSET}" | shasum -a 256 -c -
+          fi
+          tar -xzf "${RUNNER_TEMP}/${ASSET}" -C "${RUNNER_TEMP}/blood"
+          echo "${RUNNER_TEMP}/blood" >> "$GITHUB_PATH"
+
+      - name: Type-check
+        shell: bash
+        run: blood --db "${RUNNER_TEMP}/blood-store" check --all-errors
+
+      - name: Run full Blood test suite (in-process)
+        if: matrix.full_suite
+        shell: bash
+        run: blood --db "${RUNNER_TEMP}/blood-store" test src/tests/
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            BLOOD=blood BLOOD_JUST_DB="${RUNNER_TEMP}/blood-store" \
+              scripts/build-release.sh "${RUNNER_TEMP}/just"
+          else
+            blood --db "${RUNNER_TEMP}/blood-store" build --strip-blame --opt s -o "${RUNNER_TEMP}/just"
+          fi
+          ls -lh "${RUNNER_TEMP}/just"
+          "${RUNNER_TEMP}/just" --version
+
+      - name: Run full Blood test suite (compiled binary + live parallel & OS signals)
+        if: matrix.full_suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          BLOOD_NO_VERDICT_CACHE=1 JUST_BIN="${RUNNER_TEMP}/just" \
+            blood --db "${RUNNER_TEMP}/blood-store" test src/tests/
+          "${RUNNER_TEMP}/just" --fmt --check
+
+      - name: Run portable smoke & concurrency/signal tests
+        if: ${{ !matrix.full_suite }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/just" --fmt --check
+          "${RUNNER_TEMP}/just" --list
+          BLOOD_NO_VERDICT_CACHE=1 JUST_BIN="${RUNNER_TEMP}/just" \
+            blood --db "${RUNNER_TEMP}/blood-store" test \
+              src/tests/unit_tests.blood \
+              src/tests/integration/parallel_tests.blood \
+              src/tests/integration/signals_tests.blood
