@@ -937,10 +937,10 @@ priv fn myers_emit_gap(mut ev: Vec<(u8, u64)>, old_lines: Vec<str>, new_lines: V
             y += 1u64
         }
     } else {
-        match myers_split(old_lines.clone(), new_lines.clone(), oa2, o1b, na2, n1b) {
+        match myers_split(old_lines, new_lines, oa2, o1b, na2, n1b) {
             .Some(pair) => {
-                myers_emit_gap(mut ev, old_lines.clone(), new_lines.clone(), oa2, pair.0, na2, pair.1)
-                myers_emit_gap(mut ev, old_lines.clone(), new_lines.clone(), pair.0, o1b, pair.1, n1b)
+                myers_emit_gap(mut ev, old_lines, new_lines, oa2, pair.0, na2, pair.1)
+                myers_emit_gap(mut ev, old_lines, new_lines, pair.0, o1b, pair.1, n1b)
             },
             .None => {
                 let x = oa2
@@ -988,10 +988,10 @@ priv fn myers_collect(mut buf: DiffAnchors, old_vals: Vec<str>, new_vals: Vec<st
         t += 1u64
     }
     if oa2 < o1b && na2 < n1b {
-        match myers_split(old_vals.clone(), new_vals.clone(), oa2, o1b, na2, n1b) {
+        match myers_split(old_vals, new_vals, oa2, o1b, na2, n1b) {
             .Some(pair) => {
-                myers_collect(mut buf, old_vals.clone(), new_vals.clone(), old_map.clone(), new_map.clone(), oa2, pair.0, na2, pair.1)
-                myers_collect(mut buf, old_vals.clone(), new_vals.clone(), old_map.clone(), new_map.clone(), pair.0, o1b, pair.1, n1b)
+                myers_collect(mut buf, old_vals, new_vals, old_map, new_map, oa2, pair.0, na2, pair.1)
+                myers_collect(mut buf, old_vals, new_vals, old_map, new_map, pair.0, o1b, pair.1, n1b)
             },
             .None => (),
         }
@@ -1064,13 +1064,13 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
     while ai < buf.old.len() {
         let ao = buf.old[ai]
         let an = buf.new[ai]
-        myers_emit_gap(mut events, old_lines.clone(), new_lines.clone(), old_cur, ao, new_cur, an)
+        myers_emit_gap(mut events, old_lines, new_lines, old_cur, ao, new_cur, an)
         events.push((2u8, ao))
         old_cur = ao + 1u64
         new_cur = an + 1u64
         ai += 1u64
     }
-    myers_emit_gap(mut events, old_lines.clone(), new_lines.clone(), old_cur, old_n, new_cur, new_n)
+    myers_emit_gap(mut events, old_lines, new_lines, old_cur, old_n, new_cur, new_n)
 
     // Resolve adjacent deletes/inserts as replacements, matching similar's
     // Replace hook ordering (all deletes before inserts).
