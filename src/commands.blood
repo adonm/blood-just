@@ -1722,6 +1722,13 @@ priv fn append_usage_entries(
         append_usage_header_from_display(mut out, header_comps, jf.recipes[ri], " ")
         out.push_byte(10u8)
         for p in jf.recipes[ri].params {
+            if p.long is .Some(_) || p.short is .Some(_) { continue }
+            out.push_str("      ")
+            append_usage_param(mut out, p, true)
+            out.push_byte(10u8)
+        }
+        for p in jf.recipes[ri].params {
+            if p.long is .None && p.short is .None { continue }
             out.push_str("      ")
             append_usage_param(mut out, p, true)
             out.push_byte(10u8)
@@ -1783,7 +1790,11 @@ pub fn usage_text(root: Justfile, cfg: Config) -> str needs { std.sys.Stdio } fa
     if comps.len() == 0u64 {
         let out = std.bytes.Bytes.with_capacity(64u64 + root.recipes.len() * 64u64)
         out.push_str("Usage:\n")
-        let _ = append_usage_entries(mut out, root, Vec.new(), Vec.new(), root, cfg)
+        let count = append_usage_entries(mut out, root, Vec.new(), Vec.new(), root, cfg)
+        if count == 0u64 {
+            if !cfg.quiet { write_stderr("module contains no recipes\n") }
+            return "".clone()
+        }
         return bytes_to_str(move out)
     }
     // Try module path (including aliases) first.
@@ -1824,11 +1835,105 @@ pub fn usage_text(root: Justfile, cfg: Config) -> str needs { std.sys.Stdio } fa
             return bytes_to_str(move out)
         },
         .None => {
-            // Unknown module/recipe message: if module resolution partially unknown, report module; else recipe.
-            let original = join_path_components(comps, " ".clone())
-            fail err_runtime("justfile does not contain recipe `$original`")
+            usage_unknown_error(root, comps, cfg)?
+            return "".clone()
         },
     }
+}
+
+pub fn usage_display_path(comps: Vec<str>, cfg: Config) -> str {
+    let spaced = cfg.positional.len() > 1u64 || (cfg.positional.len() == 1u64 && contains_byte(cfg.positional[0], 32u8))
+    if spaced { return join_path_components(comps, " ".clone()) }
+    join_path_components(comps, "::".clone())
+}
+
+pub fn usage_unknown_error(root: Justfile, comps: Vec<str>, cfg: Config) -> () fails { JustError } {
+    if comps.len() == 0u64 { return () }
+    let last = comps[comps.len() - 1u64]
+    let cur = root.clone()
+    let cur_path: Vec<str> = Vec.new()
+    for i in 0..comps.len() - 1u64 {
+        let comp = comps[i]
+        let mi = find_module_decl_index(cur, comp)
+        if mi >= 0i64 {
+            match cur.modules[mi.to_u64()].loaded.clone() {
+                .Some(child) => {
+                    cur_path.push(comp.clone())
+                    cur = child
+                    continue
+                },
+                .None => (),
+            }
+            let full = join_path_components(append_path(cur_path, comp.clone()), "::".clone())
+            fail err_runtime("optional module `$full` is absent")
+        }
+        let display = usage_display_path(comps.clone(), cfg.clone())
+        let cands: Vec<str> = Vec.new()
+        for mi in 0..cur.modules.len() {
+            if cur.modules[mi].loaded is .Some(_) { cands.push(cur.modules[mi].name.clone()) }
+        }
+        let sug = find_suggestion(comp.clone(), cands)
+        let msg = "justfile does not contain submodule `$display`"
+        match sug {
+            .Some(s) => {
+                msg.push("\nDid you mean `")
+                msg.push(s)
+                msg.push("`?")
+            },
+            .None => (),
+        }
+        fail err_runtime(msg)
+    }
+    let cands: Vec<str> = Vec.new()
+    let cand_alias: Vec<bool> = Vec.new()
+    for ri in 0..cur.recipes.len() {
+        if cur.recipes[ri].private { continue }
+        cands.push(cur.recipes[ri].name.clone())
+        cand_alias.push(false)
+    }
+    for ai in 0..cur.aliases.len() {
+        if cur.aliases[ai].private || cur.aliases[ai].name.byte(0u64) == 95u8 { continue }
+        cands.push(cur.aliases[ai].name.clone())
+        cand_alias.push(true)
+    }
+    let best: Option<u64> = .None
+    let best_name = ""
+    let best_is_alias = false
+    for i in 0..cands.len() {
+        let d = edit_distance(last.clone(), cands[i], 3u64)
+        if d < 3u64 {
+            match best {
+                .None => { best = .Some(d); best_name = cands[i].clone(); best_is_alias = cand_alias[i] },
+                .Some(bd) => if d < bd { best = .Some(d); best_name = cands[i].clone(); best_is_alias = cand_alias[i] },
+            }
+        }
+    }
+    let msg = "justfile does not contain recipe `$last`"
+    match best {
+        .Some(_) => {
+            msg.push("\nDid you mean `")
+            msg.push(best_name.clone())
+            msg.push("`")
+            if best_is_alias {
+                match find_alias_named(cur, best_name.clone()) {
+                    .Some(a) => {
+                        match resolve_recipe_target(root, Vec.new(), a.target, 0u64) {
+                            .Some((_mp, r2)) => {
+                                msg.push(", an alias for `")
+                                msg.push(r2.name)
+                                msg.push("`")
+                            },
+                            .None => (),
+                        }
+                    },
+                    .None => (),
+                }
+            }
+            msg.push("?")
+        },
+        .None => (),
+    }
+    fail err_runtime(msg)
 }
 
 pub fn usage_recipe_detailed(root: Justfile, display_comps: Vec<str>, r: Recipe, cfg: Config, sep: str) -> str {
