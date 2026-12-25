@@ -84,7 +84,7 @@ pub fn is_builtin_function(name: str) -> bool {
     if name == "just_executable" || name == "justfile" || name == "justfile_directory" || name == "invocation_directory" || name == "invocation_directory_native" { return true }
     if name == "module_directory" || name == "source_directory" || name == "module_file" || name == "source_file" || name == "module_path" || name == "recipe_name" { return true }
     if name == "is_dependency" || name == "num_jobs" || name == "home_directory" { return true }
-    if name == "cache_directory" || name == "config_directory" || name == "data_directory" || name == "state_directory" { return true }
+    if name == "cache_directory" || name == "config_directory" || name == "data_directory" { return true }
     if name == "config_local_directory" || name == "data_local_directory" || name == "executable_directory" || name == "runtime_directory" { return true }
     if name == "bool" || name == "len" || name == "show" || name == "join_list" || name == "split" || name == "join" { return true }
     if name == "absolute_path" || name == "clean" || name == "parent_directory" || name == "file_name" || name == "file_stem" { return true }
@@ -992,8 +992,11 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
                 .Some(j) => {
                     let a = jf.recipes[j]
                     let b = jf.recipes[i]
-                    let msg = "recipe `${b.name}` first defined on line ${a.line + 1u64} is redefined on line ${b.line + 1u64}"
-                    fail recipe_compile_error(jf, b, msg)
+                    let first = a
+                    let second = b
+                    if b.line < a.line { first = b; second = a }
+                    let msg = "recipe `${second.name}` first defined on line ${first.line + 1u64} is redefined on line ${second.line + 1u64}"
+                    fail recipe_compile_error(jf, second, msg)
                 },
                 .None => seen.insert_str_view(nm, i),
             }
@@ -1026,7 +1029,7 @@ pub fn validate_jf(jf: Justfile, cfg: Config) -> () needs { std.sys.Fs } fails {
         }
     }
     for a in jf.assignments {
-        if (a.export || jf.settings.export) && unexport_seen.lookup_str(a.name) is .Some(_) {
+        if unexport_seen.lookup_str(a.name) is .Some(_) {
             let lt = line_text_for(a.source_path, a.line, jf)
             fail err_compile("variable ${a.name} is both exported and unexported", a.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
         }
@@ -2153,6 +2156,31 @@ pub fn build_root_tree(
     pair.0
 }
 
+pub fn compile_root_tree(
+    move jf: Justfile,
+    cfg: Config,
+    search: SearchInfo,
+    env_vars: Vec<str>,
+) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars.clone())?
+    let jf = eval_settings(move jf, cfg, search, env_vars.clone(), cscope)?
+    if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
+    validate_jf(jf, cfg)?
+    let jf = resolve_recipe_args(jf, cfg, search, env_vars.clone(), cscope)?
+    let jf = resolve_docs(jf, cscope, cfg, search, env_vars.clone())?
+    for i in 0..jf.modules.len() {
+        let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
+        match child {
+            .Some(c) => {
+                let sub = compile_root_tree(move c, cfg, search, env_vars.clone())?
+                jf.modules[i].loaded = .Some(move sub)
+            },
+            .None => (),
+        }
+    }
+    jf
+}
+
 pub fn build_root_tree_with_scope(
     move jf: Justfile,
     cfg: Config,
@@ -2161,27 +2189,62 @@ pub fn build_root_tree_with_scope(
     parent_scope: Scope,
     parent_dotenv: Vec<(str, str)>,
 ) -> (Justfile, Scope) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars)?
-    let jf = eval_settings(move jf, cfg, search, env_vars, cscope)?
-    if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
-    validate_jf(jf, cfg)?
-    let jf = resolve_recipe_args(jf, cfg, search, env_vars, cscope)?
-    let jf = resolve_docs(jf, cscope, cfg, search, env_vars)?
-    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars, parent_dotenv)? }
-    let scope = eval_assignments_cached(jf, cfg, search, env_vars, dotenv, parent_scope, mut cscope)?
+    let compiled = compile_root_tree(move jf, cfg, search, env_vars.clone())?
+    evaluate_root_tree_with_scope(compiled, cfg, search, env_vars, parent_scope, parent_dotenv)?
+}
+
+pub fn evaluate_root_tree_with_scope(
+    move jf: Justfile,
+    cfg: Config,
+    search: SearchInfo,
+    env_vars: Vec<str>,
+    parent_scope: Scope,
+    parent_dotenv: Vec<(str, str)>,
+) -> (Justfile, Scope) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars.clone())?
+    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars.clone(), parent_dotenv)? }
+    let scope = eval_assignments_cached(jf, cfg, search, env_vars.clone(), dotenv.clone(), parent_scope, mut cscope)?
     if jf.modules.len() == 0u64 { return (jf, scope) }
     let child_env = merge_dotenv(dotenv, exported_env_pairs(scope))
     for i in 0..jf.modules.len() {
         let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
         match child {
             .Some(c) => {
-                let sub = build_root_tree(move c, cfg, search, env_vars, empty_scope(), child_env.clone())?
-                jf.modules[i].loaded = .Some(move sub)
+                let pair = evaluate_root_tree_with_scope(move c, cfg, search, env_vars.clone(), empty_scope(), child_env.clone())?
+                jf.modules[i].loaded = .Some(pair.0)
             },
             .None => (),
         }
     }
     (jf, scope)
+}
+
+pub fn evaluate_modules(
+    move jf: Justfile,
+    cfg: Config,
+    search: SearchInfo,
+    env_vars: Vec<str>,
+    parent_scope: Scope,
+    parent_dotenv: Vec<(str, str)>,
+) -> BuiltTree needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars.clone())?
+    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars.clone(), parent_dotenv)? }
+    let scope = eval_assignments_cached(jf, cfg, search, env_vars.clone(), dotenv.clone(), parent_scope, mut cscope)?
+    let out: Vec<ModuleData> = Vec.new()
+    out.push(ModuleData { path: jf.module_path.clone(), jf: jf.clone(), scope: scope.clone(), dotenv: dotenv.clone() })
+    let child_env = if jf.modules.len() > 0u64 { merge_dotenv(dotenv, exported_env_pairs(scope)) } else { Vec.new() }
+    for i in 0..jf.modules.len() {
+        let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
+        match child {
+            .Some(c) => {
+                let sub = evaluate_modules(move c, cfg, search, env_vars.clone(), empty_scope(), child_env)?
+                jf.modules[i].loaded = .Some(move sub.jf)
+                for md in move sub.modules { out.push(md) }
+            },
+            .None => (),
+        }
+    }
+    BuiltTree { jf: jf, modules: out }
 }
 
 pub fn build_modules(
@@ -2192,29 +2255,8 @@ pub fn build_modules(
     parent_scope: Scope,
     parent_dotenv: Vec<(str, str)>,
 ) -> BuiltTree needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
-    let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars)?
-    let jf = eval_settings(move jf, cfg, search, env_vars, cscope)?
-    if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
-    validate_jf(jf, cfg)?
-    let jf = resolve_recipe_args(jf, cfg, search, env_vars, cscope)?
-    let jf = resolve_docs(jf, cscope, cfg, search, env_vars)?
-    let dotenv = if cfg.subcommand == "dump" || cfg.subcommand == "fmt" || cfg.subcommand == "fmt-files" { Vec.new() } else { load_dotenv(jf, cfg, search, env_vars, parent_dotenv)? }
-    let scope = eval_assignments_cached(jf, cfg, search, env_vars, dotenv, parent_scope, mut cscope)?
-    let out: Vec<ModuleData> = Vec.new()
-    out.push(ModuleData { path: jf.module_path.clone(), jf: jf.clone(), scope: scope.clone(), dotenv: dotenv.clone() })
-    let child_env = if jf.modules.len() > 0u64 { merge_dotenv(dotenv, exported_env_pairs(scope)) } else { Vec.new() }
-    for i in 0..jf.modules.len() {
-        let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
-        match child {
-            .Some(c) => {
-                let sub = build_modules(move c, cfg, search, env_vars, empty_scope(), child_env)?
-                jf.modules[i].loaded = .Some(move sub.jf)
-                for md in move sub.modules { out.push(md) }
-            },
-            .None => (),
-        }
-    }
-    BuiltTree { jf: jf, modules: out }
+    let compiled = compile_root_tree(move jf, cfg, search, env_vars.clone())?
+    evaluate_modules(compiled, cfg, search, env_vars, parent_scope, parent_dotenv)?
 }
 
 pub fn normalize_overrides(root: Justfile, overrides: Vec<(str, str)>) -> Vec<(str, str)> {
@@ -2235,6 +2277,40 @@ pub fn normalize_overrides(root: Justfile, overrides: Vec<(str, str)>) -> Vec<(s
         }
     }
     out
+}
+
+pub fn collect_variable_names(jf: Justfile, mut out: Vec<str>) {
+    let mp = join_path_components(jf.module_path, "::".clone())
+    for a in jf.assignments {
+        let full = if jf.module_path.len() == 0u64 { a.name.clone() } else { "${mp}::${a.name}" }
+        out.push(full)
+    }
+    for m in jf.modules {
+        match m.loaded {
+            .Some(child) => collect_variable_names(child, mut out),
+            .None => (),
+        }
+    }
+    ()
+}
+
+pub fn validate_overrides_tree(root: Justfile, cfg: Config) -> () fails { JustError } {
+    let names: Vec<str> = Vec.new()
+    collect_variable_names(root, mut names)
+    let unknown: Vec<str> = Vec.new()
+    for pair in cfg.overrides {
+        let found = false
+        for n in names.clone() {
+            if n == pair.0 { found = true }
+        }
+        if !found { unknown.push(pair.0.clone()) }
+    }
+    if unknown.len() > 0u64 {
+        unknown.sort()
+        let word = if unknown.len() == 1u64 { "variable" } else { "variables" }
+        fail err_runtime("$word ${and_ticked(unknown)} overridden on the command line but not present in justfile")
+    }
+    ()
 }
 
 pub fn validate_overrides(modules: Vec<ModuleData>, cfg: Config) -> () fails { JustError } {
@@ -2296,9 +2372,18 @@ pub fn validate_expr_vars_set(e: Expr, names: std.Set<str>, path: str, jf: Justf
             fail err_compile("variable `$name` not defined", path, line + 1u64, col + 1u64, name.len(), lt)
         },
         .Call { name, args, line, col } => {
-            for a in args { validate_expr_vars_set(a, names, path, jf)? }
-            let known = is_builtin_function(name)
-            for f in jf.functions { if f.name == name { known = true } }
+            for a in args { validate_expr_vars_set(a, names.clone(), path.clone(), jf.clone())? }
+            let known = is_builtin_function(name.clone())
+            for f in jf.functions.clone() {
+                if f.name == name {
+                    known = true
+                    if args.len() != f.params.len() {
+                        let lt = line_text_for(path.clone(), line, jf)
+                        let msg = "function `$name` called with ${count_args(args.len())} but takes ${f.params.len()}"
+                        fail err_compile(msg, path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+                    }
+                }
+            }
             if !known {
                 let lt = line_text_for(path, line, jf)
                 fail err_compile("call to undefined function `$name`", path, line + 1u64, col + 1u64, name.len(), lt)

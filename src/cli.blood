@@ -757,5 +757,6 @@ pub fn set_subcommand(mut cfg: Config, name: str) -> () fails { JustError } {
     if cfg.subcommand == name { return }
     let first = subcommand_display(cfg.subcommand.clone())
     let second = subcommand_display(name.clone())
-    fail err_runtime("the argument '$first' cannot be used with '$second'\n\nUsage: just $first [ARGUMENTS]...\n\nFor more information, try '--help'.")
+    let extra = if first == "--choose" && cfg.chooser is .Some(_) { " --chooser <CHOOSER>" } else { "" }
+    fail err_runtime("the argument '$first' cannot be used with '$second'\n\nUsage: just $first$extra [ARGUMENTS]...\n\nFor more information, try '--help'.")
 }

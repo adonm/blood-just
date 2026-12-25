@@ -314,8 +314,24 @@ pub fn finish_loading(move jf: Justfile, stack: Vec<str>, unstable_ok: bool) -> 
     for i in 0..jf.modules.len() {
         let m = jf.modules[i].clone()
         if m.inline_jf is .Some(child) {
+            let child_fixed = child.clone()
+            // Parser features are recorded on the root parser; inline modules
+            // containing nested inline modules must carry their own feature.
+            let has_inline_child = false
+            for cm in child_fixed.modules.clone() {
+                if cm.inline_jf is .Some(_) { has_inline_child = true }
+            }
+            if has_inline_child {
+                let has_feature = false
+                for cf in child_fixed.features.clone() {
+                    if cf.kind == "unstable_inline" { has_feature = true }
+                }
+                if !has_feature {
+                    child_fixed.features.push(FeatureItem { kind: "unstable_inline".clone(), line: 0u64, col: 0u64, length: 1u64, path: jf.path.clone() })
+                }
+            }
             let child_stack: Vec<str> = stack.clone()
-            let finished = finish_loading(move child.clone(), child_stack, unstable_u)?
+            let finished = finish_loading(move child_fixed.clone(), child_stack, unstable_u)?
             finished.module_path = append_path(jf.module_path.clone(), m.name.clone())
             let nm = m
             nm.loaded = .Some(finished)
