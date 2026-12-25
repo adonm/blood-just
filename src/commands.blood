@@ -230,29 +230,7 @@ pub fn append_doc_colored(mut out: str, doc: str) {
 }
 
 pub fn attr_source(a: Attr) -> str {
-    let s = "["
-    s.push(a.name.clone())
-    if a.positional.len() > 0u64 || a.keywords.len() > 0u64 {
-        s.push("(")
-        let i = 0u64
-        for e in a.positional.clone() {
-            if i > 0u64 { s.push(", ") }
-            s.push(expr_source(e))
-            i += 1u64
-        }
-        for kw in a.keywords.clone() {
-            if i > 0u64 { s.push(", ") }
-            s.push(kw.name.clone())
-            match kw.value {
-                .Some(v) => { s.push("="); s.push(expr_source(v)) },
-                .None => (),
-            }
-            i += 1u64
-        }
-        s.push(")")
-    }
-    s.push("]")
-    s
+    fmt_attr(a)
 }
 
 pub fn recipe_doc(r: Recipe) -> Option<str> {

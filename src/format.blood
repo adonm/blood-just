@@ -404,6 +404,54 @@ pub fn fmt_dep(d: Dependency) -> str {
 pub fn fmt_attr(a: Attr) -> str {
     let s = "["
     s.push(a.name)
+    if a.name == "arg" {
+        s.push("(")
+        if a.positional.len() > 0u64 { s.push(fmt_expr(a.positional[0])) }
+        for key in ["long", "short"] {
+            match attr_kw(a, key) {
+                .Some(kw) => {
+                    s.push(", ")
+                    s.push(key)
+                    match kw.value {
+                        .Some(v) => { s.push("="); s.push(fmt_expr(v)) },
+                        .None => (),
+                    }
+                },
+                .None => (),
+            }
+        }
+        match attr_kw(a, "pattern") {
+            .Some(kw) => match kw.value { .Some(v) => { s.push(", pattern="); s.push(fmt_expr(v)) }, .None => () },
+            .None => (),
+        }
+        match attr_kw(a, "value") {
+            .Some(kw) => match kw.value { .Some(v) => { s.push(", value="); s.push(fmt_expr(v)) }, .None => () },
+            .None => (),
+        }
+        if kw_present(a, "flag") { s.push(", flag") }
+        if kw_present(a, "multiple") { s.push(", multiple") }
+        for key in ["min", "max"] {
+            match attr_kw(a, key) {
+                .Some(kw) => match kw.value {
+                    .Some(v) => {
+                        match v {
+                            .Str { value, .. } => { s.push(", "); s.push(key); s.push("='"); s.push(value); s.push("'") },
+                            _ => { s.push(", "); s.push(key); s.push("="); s.push(fmt_expr(v)) },
+                        }
+                    },
+                    .None => (),
+                },
+                .None => (),
+            }
+        }
+        match attr_kw(a, "help") {
+            .Some(kw) => match kw.value { .Some(v) => { s.push(", help="); s.push(fmt_expr(v)) }, .None => () },
+            .None => (),
+        }
+        s.push(")")
+        s.push("]")
+        return s
+    }
     if a.positional.len() > 0u64 || a.keywords.len() > 0u64 {
         s.push("(")
         let i = 0u64
