@@ -912,7 +912,7 @@ pub fn attr_pos_expr(a: Attr, i: u64) -> Option<Expr> {
     .None
 }
 
-pub fn eval_attr_string(a: Attr, i: u64, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn eval_attr_string(a: Attr, i: u64, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if a.positional.len() > i {
         let e = a.positional[i].clone()
         let v = eval_expr(e, jf, scope, st)?
@@ -980,7 +980,7 @@ pub fn stderr_write(s: str) needs { std.sys.Stdio } {
     let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { e => false }
 }
 
-pub fn eval_recipe_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn eval_recipe_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     eval_line(line, jf, scope, st, continued)?
 }
 
@@ -1098,7 +1098,7 @@ pub fn run_invocations(
     cfg: Config,
     search: SearchInfo,
     invocations: Vec<Invocation>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     let ran = ran_new()
     defer { ran_release(move ran) }
     let permits = match cfg.jobs { .Some(n) => n, .None => 1000000000u64 }
@@ -1142,7 +1142,7 @@ pub fn run_recipe(
     stack: Vec<str>,
     ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
     jobs: view std.sync.Shared<std.sync.Semaphore>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     let md = modules[module_idx.to_u64()]
     let jf = md.jf
     let mpstr = join_path_components(md.path, "::")
@@ -1207,7 +1207,7 @@ priv fn run_recipe_claimed(
     key: str,
     ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
     jobs: view std.sync.Shared<std.sync.Semaphore>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     let md = modules[module_idx.to_u64()]
     let jf = md.jf
     let next_stack = stack.clone()
@@ -1449,7 +1449,7 @@ priv fn run_pending_parallel(
     pending: Vec<PendingDep>,
     ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
     jobs: view std.sync.Shared<std.sync.Semaphore>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     let first_err: Option<JustError> = scope {
         let tasks: Vec<std.tasks.Task<(), JustError>> = std.Vec.new_linear()
         let pi = 0u64
@@ -1485,7 +1485,7 @@ pub fn run_dependencies(
     stack: Vec<str>,
     ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
     jobs: view std.sync.Shared<std.sync.Semaphore>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     if cfg.no_dependencies { return }
     let pending: Vec<PendingDep> = Vec.new()
     let di = from
@@ -1588,7 +1588,7 @@ pub fn run_dependencies(
     ()
 }
 
-pub fn recipe_working_directory(recipe: Recipe, jf: Justfile, scope: Scope, st: EvalState, cfg: Config) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn recipe_working_directory(recipe: Recipe, jf: Justfile, scope: Scope, st: EvalState, cfg: Config) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let change = if has_attr(recipe.attributes, "working-directory") { true }
         else if has_attr(recipe.attributes, "no-cd") { false }
         else { !jf.settings.no_cd }
@@ -1618,7 +1618,7 @@ pub fn run_recipe_body(
     positional: Vec<str>,
     st: EvalState,
     stack: Vec<str>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let is_script = recipe.shebang || jf.settings.default_script || has_attr(recipe.attributes, "script")
     if is_script && !has_attr(recipe.attributes, "shell") {
         return run_script_body(jf, md, cfg, search, recipe, scope, positional, st, stack)?
@@ -1704,16 +1704,23 @@ pub fn run_recipe_body(
             fail err_runtime("recipe `${recipe.name}` could not be run because just could not find the shell `${shell.program}`: ${res.spawn_error}")
         }
         if res.signal != 0i32 {
-            if infallible { continue }
-            fail recipe_signal_error(recipe.name, line_number, res.signal, print_exit_message(recipe, settings))
-        }
-        if !res.ok {
+            if !infallible {
+                fail recipe_signal_error(recipe.name, line_number, res.signal, print_exit_message(recipe, settings))
+            }
+        } else if !res.ok {
             if guard_sigil {
                 if res.code == 1i32 { return () }
                 fail err_runtime("guard line in recipe `${recipe.name}` on line $line_number returned reserved exit code ${res.code}")
             }
             if !infallible {
                 fail recipe_code_error(recipe.name, line_number, res.code, print_exit_message(recipe, settings))
+            }
+        }
+        if res.caught_signal != 0i32 {
+            if recipe_continue_on(recipe, res.caught_signal) || infallible {
+                SignalBus.clear_caught()
+            } else {
+                fail err_interrupted(res.caught_signal)
             }
         }
     }
@@ -1762,7 +1769,7 @@ pub fn code_to_u8(code: i32) -> u8 {
     (c & 255i64).to_u8()
 }
 
-pub fn timestamp_for(recipe: Recipe, cfg: Config, jf: Justfile, scope: Scope, st: EvalState) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn timestamp_for(recipe: Recipe, cfg: Config, jf: Justfile, scope: Scope, st: EvalState) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     match attr_find(recipe.attributes, "timestamp") {
         .Some(a) => {
             if a.positional.len() > 0u64 {
@@ -1881,7 +1888,7 @@ pub fn run_script_body(
     positional: Vec<str>,
     st: EvalState,
     stack: Vec<str>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let settings = jf.settings.clone()
     let evaluated_lines: Vec<str> = Vec.new()
     for line in recipe.body {
@@ -1996,6 +2003,13 @@ pub fn run_script_body(
     }
     if !res.ok {
         fail recipe_code_error(recipe.name, 0u64, res.code, print_exit_message(recipe, settings))
+    }
+    if res.caught_signal != 0i32 {
+        if recipe_continue_on(recipe, res.caught_signal) {
+            SignalBus.clear_caught()
+        } else {
+            fail err_interrupted(res.caught_signal)
+        }
     }
     cache_finalize(cache_state, recipe)?
     ()

@@ -315,7 +315,7 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
     write_stdout(out)
 }
 
-pub fn format_single_cmd(cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn format_single_cmd(cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let text = fs_read_text(search.justfile)?
     let is_stdin = search.stdin_temp.len() > 0u64
     let display_path = if is_stdin { "justfile" } else { search.justfile.clone() }
@@ -343,7 +343,7 @@ pub fn format_single_cmd(cfg: Config, search: SearchInfo) -> () needs { std.sys.
     ()
 }
 
-pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if cfg.overrides.len() > 0u64 {
         let list = ""
         let i = 0u64
@@ -378,7 +378,7 @@ pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.
     ()
 }
 
-pub fn format_one_file(file: str, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn format_one_file(file: str, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let resolved = if cfg.invocation_directory.len() > 0u64 && (file.len() == 0u64 || file.byte(0u64) != 47u8) {
         path_join(cfg.invocation_directory, file)
     } else {

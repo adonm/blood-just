@@ -167,7 +167,7 @@ priv fn fuzz_gen_project(mut rng: std.rand.Rng) -> Vec<TestFile> {
     ]
 }
 
-priv fn fuzz_check_project(name: str, files: Vec<TestFile>, inv_args: Vec<Vec<str>>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+priv fn fuzz_check_project(name: str, files: Vec<TestFile>, inv_args: Vec<Vec<str>>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     let td = std.r#test.TempDir.with_prefix("bjust-fuzz")?
     defer { std.r#test.TempDir.close_quiet(move td) }
     let root = std.r#test.TempDir.path(td)

@@ -10,6 +10,7 @@ pub struct ExitResult {
     ok: bool,
     code: i32,
     signal: i32,
+    caught_signal: i32 = 0i32,
     unknown: bool,
     spawn_error: str,
     io_error: bool,
@@ -19,6 +20,7 @@ pub struct CaptureResult {
     ok: bool,
     code: i32,
     signal: i32,
+    caught_signal: i32 = 0i32,
     stdout: str,
     stderr: str,
     spawn_error: str,
@@ -137,7 +139,7 @@ pub fn run_capture_io(
     env: Vec<str>,
     quiet: bool,
     capture_io: bool,
-) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
     let prog = if capture_io { resolve_program_in_env(program, env) } else { program.clone() }
     let cmd = build_command(prog, args, cwd, env)
     if capture_io {
@@ -195,18 +197,22 @@ pub fn run_capture_io(
             return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
+    let pid = child.pid().to_u64()
+    SignalBus.register_child(pid)
     let output = try {
         child.close()?
     } catch {
         std.sys.IoError { kind, path } => {
-            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
+            let caught = SignalBus.unregister_child(pid)
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
+    let caught = SignalBus.unregister_child(pid)
     let exit = output.status
     match exit {
-        .Code { code } => CaptureResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
-        .Signal { number } => CaptureResult { ok: false, code: 0i32, signal: number.to_i32(), stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
-        .Unknown => CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Code { code } => CaptureResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, caught_signal: caught, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Signal { number } => CaptureResult { ok: false, code: 0i32, signal: number.to_i32(), caught_signal: caught, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Unknown => CaptureResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
     }
 }
 
@@ -217,7 +223,33 @@ pub fn run_capture(
     env: Vec<str>,
     quiet: bool,
 ) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    run_capture_io(program, args, cwd, env, quiet, false)
+    let cmd = build_command(program, args, cwd, env)
+    let opts = std.sys.SpawnOptions {
+        stdin: .Inherit,
+        stdout: .Capture,
+        stderr: if quiet { .Null } else { .Inherit },
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, opts)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
+        },
+    }
+    let output = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
+        },
+    }
+    match output.status {
+        .Code { code } => CaptureResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Signal { number } => CaptureResult { ok: false, code: 0i32, signal: number.to_i32(), stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+        .Unknown => CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
+    }
 }
 
 /// Run a child with inherited standard streams (or captured and forwarded to Stdio in-process).
@@ -229,7 +261,7 @@ pub fn run_inherit_io(
     quiet: bool,
     capture_io: bool,
     skip_stdin: bool,
-) -> ExitResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+) -> ExitResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
     let prog = if capture_io { resolve_program_in_env(program, env) } else { program.clone() }
     let cmd = build_command(prog, args, cwd, env)
     if !capture_io {
@@ -247,17 +279,21 @@ pub fn run_inherit_io(
                 return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
             },
         }
+        let pid = child.pid().to_u64()
+        SignalBus.register_child(pid)
         let exit = try {
             child.close_exit()?
         } catch {
             std.sys.IoError { kind, path } => {
-                return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+                let caught = SignalBus.unregister_child(pid)
+                return ExitResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
             },
         }
+        let caught = SignalBus.unregister_child(pid)
         return match exit {
-            .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, unknown: false, spawn_error: "", io_error: false },
-            .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), unknown: false, spawn_error: "", io_error: false },
-            .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: true, spawn_error: "", io_error: false },
+            .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, caught_signal: caught, unknown: false, spawn_error: "", io_error: false },
+            .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), caught_signal: caught, unknown: false, spawn_error: "", io_error: false },
+            .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, unknown: true, spawn_error: "", io_error: false },
         }
     }
     let stdin_buf = std.bytes.Bytes.new()
@@ -309,7 +345,7 @@ pub fn run_inherit(
     cwd: str,
     env: Vec<str>,
     quiet: bool,
-) -> ExitResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+) -> ExitResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
     run_inherit_io(program, args, cwd, env, quiet, false, false)
 }
 
@@ -320,7 +356,7 @@ pub fn run_capture_shell_io(
     env: Vec<str>,
     quiet: bool,
     capture_io: bool,
-) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
     let args: Vec<str> = Vec.new()
     for a in shell.args { args.push(a.clone()) }
     args.push(command.clone())
@@ -333,7 +369,7 @@ pub fn run_capture_shell(
     cwd: str,
     env: Vec<str>,
     quiet: bool,
-) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
     run_capture_shell_io(shell, command, cwd, env, quiet, false)
 }
 

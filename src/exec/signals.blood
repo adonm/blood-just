@@ -1,0 +1,123 @@
+/// POSIX signal supervision, `[continue]` attribute matching, and child-PID tracking.
+namespace just
+
+pub struct SignalHubState {
+    caught: i32,
+    children: Vec<u64>,
+    verbosity: u64,
+}
+
+pub shareable service SignalBus default SignalBus.Noop {
+    fn register_child(pid: u64);
+    fn unregister_child(pid: u64) -> i32;
+    fn clear_caught();
+    fn caught() -> i32;
+}
+
+pub shareable service SignalBusControl {
+    fn set_verbosity(v: u64);
+    fn deliver(sig: i32) -> bool;
+}
+
+pub layer SignalBus.Noop: SignalBus {
+    fn register_child(pid: u64) { let _ = pid }
+    fn unregister_child(pid: u64) -> i32 { let _ = pid; 0i32 }
+    fn clear_caught() {}
+    fn caught() -> i32 { 0i32 }
+}
+
+pub layer SignalBus.Live: SignalBus, SignalBusControl needs { std.sys.Process, std.sys.Stdio } {
+    let state: std.sync.Shared<std.sync.Mutex<SignalHubState>> =
+        std.sync.Shared.new_mutex(SignalHubState { caught: 0i32, children: Vec.new(), verbosity: 0u64 })
+    fn register_child(pid: u64) {
+        std.sync.Shared.with_mutex(state, |mut st| {
+            st.children.push(pid)
+        })
+    }
+    fn unregister_child(pid: u64) -> i32 {
+        std.sync.Shared.with_mutex(state, |mut st| {
+            let i = 0u64
+            while i < st.children.len() {
+                if st.children[i] == pid {
+                    let _ = st.children.remove(i) ?? 0u64
+                    break
+                }
+                i += 1u64
+            }
+            st.caught
+        })
+    }
+    fn clear_caught() {
+        std.sync.Shared.with_mutex(state, |mut st| {
+            st.caught = 0i32
+        })
+    }
+    fn caught() -> i32 {
+        std.sync.Shared.with_mutex(state, |mut st| { st.caught })
+    }
+    fn set_verbosity(v: u64) {
+        std.sync.Shared.with_mutex(state, |mut st| { st.verbosity = v })
+    }
+    fn deliver(sig: i32) -> bool {
+        let pids: Vec<u64> = Vec.new()
+        let loq = false
+        let no_children = std.sync.Shared.with_mutex(state, |mut st| {
+            if st.children.len() == 0u64 {
+                return true
+            }
+            if st.caught == 0i32 {
+                st.caught = sig
+            }
+            if sig == 15i32 {
+                loq = st.verbosity >= 3u64
+                for p in st.children { pids.push(p) }
+            }
+            false
+        })
+        if no_children { return true }
+        if sig == 15i32 {
+            for p in pids {
+                if loq {
+                    stderr_write("just: sending SIGTERM to child process $p\n")
+                }
+                let _ = try { std.sys.Process.kill(p, 15i32)?; true } catch { std.os.Errno { .. } => false }
+            }
+        }
+        false
+    }
+}
+
+pub fn sys_signal_name(sig: std.sys.Signal) -> str {
+    match sig {
+        .Hup => "SIGHUP",
+        .Int => "SIGINT",
+        .Quit => "SIGQUIT",
+        .Term => "SIGTERM",
+        .Usr1 => "SIGUSR1",
+        .Usr2 => "SIGUSR2",
+    }
+}
+
+pub fn err_interrupted(sig: i32) -> JustError {
+    let e = err_runtime("interrupted by ${signal_name(sig)}")
+    e.exit_code = (128i32 + sig).to_u8()
+    e
+}
+
+pub fn recipe_continue_on(recipe: Recipe, sig: i32) -> bool {
+    let want = signal_name(sig)
+    for a in recipe.attributes {
+        if a.name != "continue" { continue }
+        if a.positional.len() == 0u64 {
+            if sig == 2i32 { return true }
+        } else {
+            for e in a.positional {
+                match e {
+                    .Str { value, .. } => if value == want { return true },
+                    _ => (),
+                }
+            }
+        }
+    }
+    false
+}

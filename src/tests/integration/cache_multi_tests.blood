@@ -10,7 +10,7 @@ priv fn cache_step(
     want_stdout: str,
     want_stderr: str,
     label: str,
-) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     let full_env: Vec<(str, str)> = [("JUST_UNSTABLE", "1")]
     for e in env { full_env.push((e.0.clone(), e.1.clone())) }
     let full_args: Vec<str> = ["--shell", "bash"]

@@ -404,7 +404,7 @@ pub fn load_dotenv(
     search: SearchInfo,
     env_vars: Vec<str>,
     parent: Vec<(str, str)>,
-) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if cfg.no_dotenv { return parent.clone() }
     let s = jf.settings
     let workdir = module_workdir(jf)

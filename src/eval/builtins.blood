@@ -479,7 +479,7 @@ priv fn builtin_strings(
     col: u64,
     jf: Justfile,
     st: EvalState,
-) -> Option<Value> needs { std.sys.Clock, std.sys.Process, std.sys.Random } fails { JustError } {
+) -> Option<Value> needs { std.sys.Clock, std.sys.Process, std.sys.Random, SignalBus } fails { JustError } {
     // Boolean/list helpers.
     if name == "bool" {
         count_arity(name, n, 1u64, 1u64)?
@@ -667,7 +667,7 @@ priv fn builtin_misc(
     jf: Justfile,
     scope: Scope,
     st: EvalState,
-) -> Option<Value> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> Option<Value> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if name == "sha256" {
         count_arity(name, n, 1u64, 1u64)?
         let s = arg_str(args, 0u64, name)?
@@ -812,7 +812,7 @@ pub fn call_builtin(
     jf: Justfile,
     scope: Scope,
     st: EvalState,
-) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if endswith(name, "_dir_native") {
         let nn = "${name[0u64..name.len() - 11u64]}_directory_native"
         if is_known_directory_function(nn) {
@@ -904,7 +904,7 @@ pub fn extension_of(base: str) -> Option<str> {
     .None
 }
 
-pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str needs { std.sys.Clock, std.sys.Process, std.sys.Random } fails { JustError } {
+pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str needs { std.sys.Clock, std.sys.Process, std.sys.Random, SignalBus } fails { JustError } {
     if alphabet.len() == 0u64 { fail err_runtime("empty alphabet") }
     // Validate unique characters.
     let chars: Vec<str> = Vec.new()

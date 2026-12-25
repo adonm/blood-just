@@ -10,14 +10,116 @@ pub fn main() -> u8 {
     }
 }
 
-pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+priv fn subcommand_uses_signals(sub: str) -> bool {
+    sub == "run" || sub == "command" || sub == "edit" || sub == "choose" || sub == "evaluate"
+}
+
+priv fn execute_with_signals(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } fails { JustError } {
+    let opened: Result<std.sys.SignalWatcher, std.sys.IoError> = try {
+        .Ok(std.sys.Signals.open([.Int, .Quit, .Hup, .Term])?)
+    } catch {
+        e => .Err(e),
+    }
+    let watcher = match opened {
+        .Ok(w) => move w,
+        .Err(_) => {
+            provide { SignalBus.Noop } {
+                execute(move cfg)?
+            }
+            return ()
+        },
+    }
+    defer {
+        let _ = try { watcher.close()?; true } catch { std.sys.IoError { .. } => false }
+    }
+    provide { SignalBus.Live } {
+        SignalBusControl.set_verbosity(cfg.verbosity)
+        let slot = std.sync.IoSlot.new()
+        defer {
+            let _ = try { slot.close()?; true } catch { std.sys.IoError { .. } => false }
+        }
+        let sig_src_opt: Option<std.sync.WaitSource> = match std.sys.Signals.poll_fd(watcher) {
+            .Some(fd) => try {
+                .Some(std.sync.IoSlot.io(mut slot, fd, std.sys.Interest.of(.Readable))?)
+            } catch {
+                std.sys.IoError { .. } => .None,
+            },
+            .None => .None,
+        }
+        let sig_src = match sig_src_opt {
+            .Some(s) => s,
+            .None => {
+                execute(move cfg)?
+                return ()
+            },
+        }
+        defer {
+            let _ = try { std.sync.IoSlot.remove(mut slot, sig_src)?; true } catch { std.sys.IoError { .. } => false }
+        }
+        let done_src = std.sync.IoSlot.inbox(mut slot)
+        let done_sig_opt = std.sync.IoSlot.inbox_signal(slot, done_src)
+        let done_sig = match done_sig_opt {
+            .Some(ds) => move ds,
+            .None => {
+                execute(move cfg)?
+                return ()
+            },
+        }
+        defer { std.sync.InboxSignal.release(move done_sig) }
+        let done_flag = std.sync.Atomic.new(false)
+        let res: Result<(), JustError> = scope {
+            let worker = fork {
+                defer {
+                    done_flag.store(true, .Release)
+                    let _ = done_sig.signal()
+                }
+                execute(cfg.clone())?
+            }
+            while !done_flag.load(.Acquire) {
+                let ready: Option<u32> = try {
+                    std.sync.wait_any(mut slot, [sig_src, done_src], .None)?
+                } catch {
+                    std.sys.IoError { .. } => .None,
+                    std.tasks.Cancelled => break,
+                }
+                loop {
+                    let opt_sig: Option<std.sys.Signal> = try {
+                        std.sys.Signals.try_recv(watcher)?
+                    } catch {
+                        std.sys.IoError { .. } => .None,
+                    }
+                    match opt_sig {
+                        .Some(s) => {
+                            let num = std.sys.Signal.number(s)
+                            if SignalBusControl.deliver(num) {
+                                std.sys.Process.exit((128i32 + num).to_u8())
+                            }
+                        },
+                        .None => break,
+                    }
+                }
+                if ready is .Some(1u32) && done_flag.load(.Acquire) { break }
+            }
+            std.tasks.Task.join(move worker)
+        }
+        match res {
+            .Ok(_) => (),
+            .Err(e) => fail e,
+        }
+    }
+    ()
+}
+
+pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } {
     run_cli_in_dir(args, "", false)
 }
 
-pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } {
     match std.sys.Env.var("JUST_COMPLETE") {
         .Some(shell) => {
-            return complete_run_in_dir(shell, args, cwd_dir)
+            provide { SignalBus.Noop } {
+                return complete_run_in_dir(shell, args, cwd_dir)
+            }
         },
         .None => (),
     }
@@ -39,7 +141,13 @@ pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 need
     cfg.capture_child_io = capture_io
     let code = try {
         let c2 = cfg.clone()
-        execute(move c2)?
+        if !capture_io && subcommand_uses_signals(cfg.subcommand) {
+            execute_with_signals(move c2)?
+        } else {
+            provide { SignalBus.Noop } {
+                execute(move c2)?
+            }
+        }
         0u8
     } catch {
         e => {
@@ -57,7 +165,7 @@ pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 need
     code
 }
 
-pub fn execute(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+pub fn execute(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals, std.tasks.Tasks, SignalBus } fails { JustError } {
     if cfg.subcommand == "version" {
         write_stdout("just 1.60.0\n")
         return
@@ -237,7 +345,7 @@ pub fn root_only_subcommand(sub: str) -> bool {
     sub == "list" || sub == "show" || sub == "summary" || sub == "variables" || sub == "groups" || sub == "usage" || sub == "dump"
 }
 
-pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals, SignalBus, std.tasks.Tasks } fails { JustError } {
     let loaded_root = load_root_fast(search.justfile, search.working_directory, cfg.unstable)?
     validate_vars(loaded_root, Vec.new())?
     let normalized = normalize_overrides(loaded_root, cfg.overrides)
@@ -542,7 +650,7 @@ pub fn process_positional(move cfg: Config) -> Config fails { JustError } {
     cfg
 }
 
-pub fn edit_justfile(search: SearchInfo, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {
+pub fn edit_justfile(search: SearchInfo, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, SignalBus } fails { JustError } {
     let editor = match env_var("VISUAL") {
         .Some(v) => v,
         .None => match env_var("EDITOR") {
@@ -578,7 +686,7 @@ pub fn run_arbitrary_command(
     modules: Vec<ModuleData>,
     search: SearchInfo,
     cfg: Config,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if cfg.command.len() == 0u64 {
         fail err_runtime("a value is required for '--command <COMMAND>...' but none was supplied\n\nFor more information, try '--help'.")
     }
@@ -616,6 +724,9 @@ pub fn run_arbitrary_command(
         msg.push(" failed: exit status: ${res.code}")
         e.message = msg
         fail e
+    }
+    if res.caught_signal != 0i32 {
+        fail err_interrupted(res.caught_signal)
     }
     let _ = root
     ()
@@ -683,7 +794,7 @@ pub fn choose_and_run(
     modules: Vec<ModuleData>,
     search: SearchInfo,
     cfg: Config,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     let names: Vec<str> = Vec.new()
     choosable_recipe_paths(root, root, Vec.new(), cfg, mut names)
     if names.len() == 0u64 {
@@ -774,8 +885,28 @@ pub fn json_escape(s: str) -> str {
     bytes_to_str(move out)
 }
 
-pub fn handle_request(cfg: Config) -> () needs { std.sys.Env, std.sys.Stdio } fails { JustError } {
-    let json = cfg.request_json.clone()
+pub fn handle_request(cfg: Config) -> () needs { std.sys.Env, std.sys.Stdio, std.sys.Signals } fails { JustError } {
+    let json = trim(cfg.request_json.clone())
+    if json == "\"signal\"" {
+        let watcher = try {
+            std.sys.Signals.open([.Int, .Quit, .Hup, .Term])?
+        } catch {
+            std.sys.IoError { kind, path } => fail err_runtime("failed to install signal handler: ${io_kind_os_error(kind)}"),
+        }
+        defer {
+            let _ = try { watcher.close()?; true } catch { std.sys.IoError { .. } => false }
+        }
+        let sig = try {
+            std.sys.Signals.wait(watcher, .None)?
+        } catch {
+            std.sys.IoError { kind, path } => fail err_runtime("failed to wait for signal: ${io_kind_os_error(kind)}"),
+        }
+        match sig {
+            .Some(s) => write_stdout("{\"signal\":\"${sys_signal_name(s)}\"}"),
+            .None => (),
+        }
+        return ()
+    }
     let key_pos = str_index_of(json, "\"environment-variable\"")
     match key_pos {
         .None => fail err_runtime("failed to parse request: missing environment-variable"),

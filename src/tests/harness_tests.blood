@@ -161,7 +161,7 @@ pub fn test_run_in_process(
     cwd_dir: str,
     env_pairs: Vec<(str, str)>,
     stdin_text: str,
-) -> RunOutcome needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+) -> RunOutcome needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } {
     provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
         for p in env_pairs {
             std.sys.Env.Test.set(p.0, p.1)
@@ -182,7 +182,7 @@ pub fn test_run_just(
     rel_cwd: str,
     extra_env: Vec<(str, str)>,
     stdin_text: str,
-) -> RunOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { std.sys.IoError } {
+) -> RunOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
     let host_path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
     let just_bin = std.sys.Env.var("JUST_BIN")
     let home = path_join(root, "home")
@@ -253,7 +253,7 @@ pub fn test_normalize(text: str, root: str, bin_path: str, norm_uuid: bool, norm
     s
 }
 
-pub fn run_diff_case(c: DiffCase) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+pub fn run_diff_case(c: DiffCase) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     let td = std.r#test.TempDir.with_prefix("bjust-diff")?
     defer { std.r#test.TempDir.close_quiet(move td) }
     let root = std.r#test.TempDir.path(td)
@@ -352,7 +352,7 @@ priv fn int_regex_matches(pattern: str, text: str) -> bool {
     }
 }
 
-pub fn run_int_case(c: IntCase) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+pub fn run_int_case(c: IntCase) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     let td = std.r#test.TempDir.with_prefix("just-test-tempdir")?
     defer { std.r#test.TempDir.close_quiet(move td) }
     let root = std.r#test.TempDir.path(td)
@@ -415,7 +415,7 @@ pub fn int_run(
     want_rc: i32,
     want_stdout: str,
     want_stderr: str,
-) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
+) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     run_int_case(IntCase {
         name: name.clone(),
         dirs: [],
