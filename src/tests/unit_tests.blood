@@ -202,5 +202,26 @@ test "migrated misc: invalid utf8 dotenv, constants not exported, just_executabl
             assert r.rc == 0i32
             assert r.stdout == "hello\n"
         }
+
+        // Cross-platform arch() and Windows shell resolution
+        {
+            let a = env_arch()
+            assert a == "x86_64" || a == "aarch64"
+            let parsed: Result<Justfile, JustError> = try { .Ok(parse_justfile("", "justfile", ".", [])?) } catch { e => .Err(e) }
+            match parsed {
+                .Ok(jf) => {
+                    jf.settings.windows_powershell = true
+                    let s_win_ps = resolve_shell_for_os(jf, Config {}, 2u8)
+                    assert s_win_ps.program == "powershell.exe"
+                    assert join_path_components(s_win_ps.args, " ") == "-NoLogo -Command"
+                    let s_unix = resolve_shell_for_os(jf, Config {}, 0u8)
+                    assert s_unix.program == "sh"
+                    jf.settings.windows_shell_evaluated = .Some(["pwsh.exe", "-c"])
+                    let s_win_sh = resolve_shell_for_os(jf, Config {}, 2u8)
+                    assert s_win_sh.program == "pwsh.exe"
+                },
+                .Err(_) => assert false,
+            }
+        }
     }
 }

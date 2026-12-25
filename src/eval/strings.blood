@@ -5,6 +5,13 @@ pub fn is_known_directory_function(name: str) -> bool {
     name == "cache_directory" || name == "config_directory" || name == "config_local_directory" || name == "data_directory" || name == "data_local_directory" || name == "executable_directory" || name == "home_directory" || name == "invocation_directory" || name == "invocation_directory_native" || name == "justfile_directory" || name == "module_directory" || name == "runtime_directory" || name == "source_directory"
 }
 
+pub fn env_arch() -> str {
+    match std.os.host_cpu() {
+        .X86_64 => "x86_64",
+        .Aarch64 => "aarch64",
+    }
+}
+
 pub fn env_os() -> str {
     let t = std.os.target_os()
     if t == 2u8 { return "windows" }

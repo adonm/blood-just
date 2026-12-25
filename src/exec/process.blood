@@ -27,7 +27,7 @@ pub struct CaptureResult {
     io_error: bool,
 }
 
-pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
+pub fn resolve_shell_for_os(jf: Justfile, cfg: Config, target_os: u8) -> Shell {
     if cfg.shell is .Some(s) {
         let args: Vec<str> = Vec.new()
         if cfg.clear_shell_args {
@@ -44,6 +44,20 @@ pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
         for a in sa { args.push(a.clone()) }
         return Shell { program: "sh", args }
     }
+    if target_os == 2u8 {
+        if jf.settings.windows_shell_evaluated is .Some(vec) && vec.len() > 0u64 {
+            let args: Vec<str> = Vec.new()
+            let i = 0u64
+            for a in vec {
+                if i > 0u64 { args.push(a.clone()) }
+                i += 1u64
+            }
+            return Shell { program: vec[0].clone(), args }
+        }
+        if jf.settings.windows_powershell {
+            return Shell { program: "powershell.exe", args: ["-NoLogo", "-Command"] }
+        }
+    }
     if jf.settings.shell_evaluated is .Some(vec) && vec.len() > 0u64 {
         let args: Vec<str> = Vec.new()
         let i = 0u64
@@ -56,6 +70,10 @@ pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
     let args: Vec<str> = Vec.new()
     args.push("-cu")
     Shell { program: "sh", args }
+}
+
+pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
+    resolve_shell_for_os(jf, cfg, std.os.target_os())
 }
 
 pub fn default_env() -> Vec<str> needs { std.sys.Env } {
@@ -112,12 +130,14 @@ pub fn build_command(program: str, args: Vec<str>, cwd: str, env: Vec<str>) -> s
 }
 
 pub fn resolve_program_in_env(program: str, env: Vec<str>) -> str needs { std.sys.Fs } {
-    if program.len() == 0u64 || contains_byte(program, 47u8) { return program.clone() }
+    if program.len() == 0u64 || contains_byte(program, 47u8) || (std.os.target_os() == 2u8 && contains_byte(program, 92u8)) { return program.clone() }
+    let sep = if std.os.target_os() == 2u8 { ";" } else { ":" }
     match env_value(env, "PATH") {
         .Some(path_val) => {
-            for dir in std.text.split(path_val, ":") {
+            for dir in std.text.split(path_val, sep) {
                 let cand = if dir.len() == 0u64 { program.clone() } else { path_join(dir, program) }
                 if fs_is_file(cand) {
+                    if std.os.target_os() == 2u8 { return cand }
                     let ok = try {
                         let st = std.sys.Fs.stat(cand)?
                         (st.mode & 73u16) != 0u16

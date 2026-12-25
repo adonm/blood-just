@@ -177,7 +177,7 @@ priv fn builtin_info(
 ) -> Option<Value> needs { std.sys.Fs, std.sys.Process } fails { JustError } {
     if name == "arch" {
         count_arity(name, n, 0u64, 0u64)?
-        return .Some(Value.one("x86_64"))
+        return .Some(Value.one(env_arch()))
     }
     if name == "os" {
         count_arity(name, n, 0u64, 0u64)?
@@ -265,16 +265,41 @@ priv fn builtin_dirs(
     name: str,
     n: u64,
 ) -> Option<Value> needs { std.sys.Env } fails { JustError } {
-    // Directory functions.
+    let os = std.os.target_os()
+    // Directory functions (matching upstream `dirs` crate per OS).
     if name == "home_directory" {
         count_arity(name, n, 0u64, 0u64)?
-        match env_nonempty("HOME") {
+        let home: Option<str> = if os == 2u8 {
+            match env_nonempty("USERPROFILE") {
+                .Some(v) => .Some(v),
+                .None => env_nonempty("HOME"),
+            }
+        } else {
+            env_nonempty("HOME")
+        }
+        match home {
             .Some(v) => return .Some(Value.one(v),)
             .None => fail err_runtime("home directory not found"),
         }
     }
     if name == "cache_directory" || name == "config_directory" || name == "data_directory" {
         count_arity(name, n, 0u64, 0u64)?
+        if os == 1u8 {
+            match env_nonempty("HOME") {
+                .Some(h) => {
+                    let sub = if name == "cache_directory" { "Library/Caches" } else { "Library/Application Support" }
+                    return .Some(Value.one(path_join(h, sub)))
+                },
+                .None => fail err_runtime("${name.replace("_directory", "")} directory not found"),
+            }
+        }
+        if os == 2u8 {
+            let key = if name == "cache_directory" { "LOCALAPPDATA" } else { "APPDATA" }
+            match env_nonempty(key) {
+                .Some(v) => return .Some(Value.one(v),)
+                .None => fail err_runtime("${name.replace("_directory", "")} directory not found"),
+            }
+        }
         let key = if name == "cache_directory" { "XDG_CACHE_HOME" } else if name == "config_directory" { "XDG_CONFIG_HOME" } else { "XDG_DATA_HOME" }
         match abs_env(key) {
             .Some(v) => return .Some(Value.one(v),)
@@ -291,6 +316,18 @@ priv fn builtin_dirs(
     }
     if name == "config_local_directory" {
         count_arity(name, n, 0u64, 0u64)?
+        if os == 1u8 {
+            match env_nonempty("HOME") {
+                .Some(h) => return .Some(Value.one(path_join(h, "Library/Application Support")),)
+                .None => fail err_runtime("local config directory not found"),
+            }
+        }
+        if os == 2u8 {
+            match env_nonempty("LOCALAPPDATA") {
+                .Some(v) => return .Some(Value.one(v),)
+                .None => fail err_runtime("local config directory not found"),
+            }
+        }
         match abs_env("XDG_CONFIG_HOME") {
             .Some(v) => return .Some(Value.one(v),)
             .None => match env_nonempty("HOME") {
@@ -301,6 +338,18 @@ priv fn builtin_dirs(
     }
     if name == "data_local_directory" {
         count_arity(name, n, 0u64, 0u64)?
+        if os == 1u8 {
+            match env_nonempty("HOME") {
+                .Some(h) => return .Some(Value.one(path_join(h, "Library/Application Support")),)
+                .None => fail err_runtime("local data directory not found"),
+            }
+        }
+        if os == 2u8 {
+            match env_nonempty("LOCALAPPDATA") {
+                .Some(v) => return .Some(Value.one(v),)
+                .None => fail err_runtime("local data directory not found"),
+            }
+        }
         match abs_env("XDG_DATA_HOME") {
             .Some(v) => return .Some(Value.one(v),)
             .None => match env_nonempty("HOME") {
@@ -311,6 +360,9 @@ priv fn builtin_dirs(
     }
     if name == "executable_directory" {
         count_arity(name, n, 0u64, 0u64)?
+        if os == 1u8 || os == 2u8 {
+            fail err_runtime("executable directory not found")
+        }
         match abs_env("XDG_BIN_HOME") {
             .Some(v) => return .Some(Value.one(v),)
             .None => match env_nonempty("HOME") {
@@ -321,6 +373,9 @@ priv fn builtin_dirs(
     }
     if name == "runtime_directory" {
         count_arity(name, n, 0u64, 0u64)?
+        if os == 1u8 || os == 2u8 {
+            fail err_runtime("runtime directory not found")
+        }
         match abs_env("XDG_RUNTIME_DIR") {
             .Some(v) => return .Some(Value.one(v),)
             .None => fail err_runtime("runtime directory not found"),

@@ -122,14 +122,31 @@ pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env,
 }
 
 pub fn find_global_justfile() -> str needs { std.sys.Fs, std.sys.Env } fails { JustError } {
+    let os = std.os.target_os()
     let dirs: Vec<(str, str)> = Vec.new()
-    let home = env_nonempty("HOME")
-    match abs_env("XDG_CONFIG_HOME") {
-        .Some(cd) => dirs.push((path_join(cd, "just"), "justfile")),
-        .None => match home.clone() {
-            .Some(h) => dirs.push((path_join(path_join(h, ".config"), "just"), "justfile")),
+    let home: Option<str> = if os == 2u8 {
+        match env_nonempty("USERPROFILE") { .Some(v) => .Some(v), .None => env_nonempty("HOME") }
+    } else {
+        env_nonempty("HOME")
+    }
+    if os == 1u8 {
+        match home.clone() {
+            .Some(h) => dirs.push((path_join(path_join(h, "Library/Application Support"), "just"), "justfile")),
             .None => (),
-        },
+        }
+    } else if os == 2u8 {
+        match env_nonempty("APPDATA") {
+            .Some(ad) => dirs.push((path_join(ad, "just"), "justfile")),
+            .None => (),
+        }
+    } else {
+        match abs_env("XDG_CONFIG_HOME") {
+            .Some(cd) => dirs.push((path_join(cd, "just"), "justfile")),
+            .None => match home.clone() {
+                .Some(h) => dirs.push((path_join(path_join(h, ".config"), "just"), "justfile")),
+                .None => (),
+            },
+        }
     }
     match home.clone() {
         .Some(h) => {
