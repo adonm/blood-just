@@ -1426,8 +1426,17 @@ pub fn regex_compile(pattern: str, jf: Justfile, line: u64, col: u64, underline_
 pub fn regex_error_message(pattern: str, r: regex.Refused) -> str {
     let pos = r.from
     let why = r.why.clone()
-    if startswith(why.clone(), "a repetition bound") {
+    if startswith(why.clone(), "a repetition bound") || why == "a repetition has nothing before it to repeat" {
         why = "repetition operator missing expression".clone()
+    }
+    if why == "a group needs `)`" {
+        why = "unclosed group".clone()
+    }
+    if why == "an unmatched `)`" {
+        why = "unopened group".clone()
+    }
+    if why == "a capture group name needs `>`" {
+        why = "unclosed capture group name".clone()
     }
     if endswith(pattern.clone(), "\\") {
         pos = pattern.len() - 1u64
@@ -1442,16 +1451,21 @@ pub fn regex_error_message(pattern: str, r: regex.Refused) -> str {
 
 pub fn regex_replace_all(pattern: str, s: str, repl: str, jf: Justfile, line: u64, col: u64) -> str fails { JustError } {
     let m = regex_compile(pattern, jf, line, col, 13u64)?
-    let spans = regex.find_all(m, s.clone()).view_of()
-    let out = ""
+    let caps = m.captures_all(s.clone())
+    let out = std.bytes.Bytes.with_capacity(s.len())
     let pos = 0u64
-    for sp in spans {
-        if sp.lo > pos { out.push(s[pos..sp.lo].clone()) }
-        out.push(repl.clone())
-        pos = sp.hi
+    for cap in caps {
+        let sp = cap.group(0u64)
+        if sp is .Some(span) {
+            let lo = span.0
+            let hi = span.1
+            if lo > pos { out.push_str(s[pos..lo].clone()) }
+            regex.expand_template_into(repl.clone(), s, cap, mut out)
+            pos = hi
+        }
     }
-    if pos < s.len() { out.push(s[pos..s.len()].clone()) }
-    out
+    if pos < s.len() { out.push_str(s[pos..s.len()].clone()) }
+    bytes_to_str(move out)
 }
 
 
