@@ -159,8 +159,8 @@ test "integration/functions/functions_2" {
         int_run("functions::test_absolute_path_resolves_parent#45", "path := absolute_path('../test_file')", ["--evaluate", "path"], 0i32, "<PARENT>/test_file", "")?
         let host_line = "${env_arch()} ${env_os()} unix ${u64_str(cpu_count())}"
         int_run("functions::test_os_arch_functions_in_default#46", "foo a=arch() o=os() f=os_family() n=num_cpus():\n  echo {{a}} {{o}} {{f}} {{n}}\n", [], 0i32, "${host_line}\n", "echo ${host_line}\n")?
-        int_run("functions::test_os_arch_functions_in_expression#47", "a := arch()\no := os()\nf := os_family()\nn := num_cpus()\n\nfoo:\n  echo {{a}} {{o}} {{f}} {{n}}\n", [], 0i32, "x86_64 linux unix 16\n", "echo x86_64 linux unix 16\n")?
-        int_run("functions::test_os_arch_functions_in_interpolation#48", "foo:\n  echo {{arch()}} {{os()}} {{os_family()}} {{num_cpus()}}\n", [], 0i32, "x86_64 linux unix 16\n", "echo x86_64 linux unix 16\n")?
+        int_run("functions::test_os_arch_functions_in_expression#47", "a := arch()\no := os()\nf := os_family()\nn := num_cpus()\n\nfoo:\n  echo {{a}} {{o}} {{f}} {{n}}\n", [], 0i32, "${host_line}\n", "echo ${host_line}\n")?
+        int_run("functions::test_os_arch_functions_in_interpolation#48", "foo:\n  echo {{arch()}} {{os()}} {{os_family()}} {{num_cpus()}}\n", [], 0i32, "${host_line}\n", "echo ${host_line}\n")?
         int_run("functions::test_path_exists_filepath_doesnt_exist#49", "x := path_exists('testfile')", ["--evaluate", "x"], 0i32, "false", "")?
     }
 }
