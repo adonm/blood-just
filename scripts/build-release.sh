@@ -101,7 +101,7 @@ find_profdata() {
 
 fallback() {
     echo "build-release: $*; falling back to plain optimized build" >&2
-    unset BLOOD_CC BLOOD_WRAP_CLANG BLOOD_WRAP_LLD BLOOD_WRAP_SYSROOT BLOOD_WRAP_NOPIE BLOOD_WRAP_OUTLINER
+    unset BLOOD_CC BLOOD_WRAP_CLANG BLOOD_WRAP_LLD BLOOD_WRAP_SYSROOT BLOOD_WRAP_NOPIE BLOOD_WRAP_OUTLINER BLOOD_WRAP_GLOBAL_MERGE
     "$BLOOD_BIN" --db "$db" build --strip-blame --opt z -o "$output"
     exit 0
 }
@@ -127,6 +127,16 @@ exec "$LLD" --sysroot="$SYSROOT" --icf=all "\$@"
 EOF
 chmod +x "$tmp/bin/ld.lld"
 
+lld_major=$("$LLD" --version 2>/dev/null | sed -n 's/.*LLD \([0-9][0-9]*\).*/\1/p' | head -1)
+if [ -n "$lld_major" ] && [ "$lld_major" -ge 22 ]; then
+    export BLOOD_WRAP_GLOBAL_MERGE=1
+    outliner=optimistic-pgo
+else
+    # Older LLD/LLVM releases lack these newer LTO codegen flags; keep PGO
+    # but skip the flags so the link still succeeds.
+    export BLOOD_WRAP_GLOBAL_MERGE=0
+    outliner=
+fi
 export BLOOD_WRAP_CLANG="$CLANG"
 export BLOOD_WRAP_LLD="$LLD"
 export BLOOD_WRAP_SYSROOT="$SYSROOT"
@@ -152,7 +162,7 @@ fi
 rm -rf "$tmp/instrumented" "$tmp/prof"
 
 # 3. Final LTO + PGO build.
-if ! PATH="$tmp/bin:$PATH" BLOOD_WRAP_NOPIE=1 BLOOD_WRAP_OUTLINER=optimistic-pgo \
+if ! PATH="$tmp/bin:$PATH" BLOOD_WRAP_NOPIE=1 BLOOD_WRAP_OUTLINER="$outliner" \
     "$BLOOD_BIN" --db "$tmp/db-use" build --strip-blame --opt z \
     --lto=full --pgo=use="$tmp/pgo.profdata" -o "$output"; then
     rm -rf "$tmp/db-use"

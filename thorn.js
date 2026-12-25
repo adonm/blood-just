@@ -17,7 +17,7 @@ const clang = linux ? thorn.unpack({
   version: "19.1.7",
   sysroot: true,
   requires: [libc, gcc, coreutils, ffi, zlib, zstd],
-  links: { "bin/clang": "clang-19", "bin/ld.lld": "ld.lld-19" },
+  links: { "bin/clang": "clang-19", "bin/ld.lld": "ld.lld-19", "bin/llvm-profdata": "llvm-profdata-19" },
   archives: [
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/l/llvm-toolchain-19/clang-19_19.1.7-3~deb12u1_amd64.deb", sha256: "89ab931a9bbfd567a76df3141af5d5ec67b01d800150e614f2c9bf4671da9b08", prefix: "deb" },
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/l/llvm-toolchain-19/libclang-common-19-dev_19.1.7-3~deb12u1_amd64.deb", sha256: "811c2d398ad772204ec05ffde485cbbc4c210abc5dcf0068ff9ca3e647591ce7", prefix: "deb" },
@@ -33,6 +33,8 @@ const clang = linux ? thorn.unpack({
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/l/llvm-toolchain-19/libclang1-19_19.1.7-3~deb12u1_amd64.deb", sha256: "0e5cf7d98563ef2c74339d608b219a2b113e7c91c2834dabaeee423ce3bf2f96", prefix: "deb" },
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/x/xz-utils/liblzma5_5.4.1-1+deb12u1_amd64.deb", sha256: "f96d8876b53ec89d76a992bc199679b818cf518225a768954d9451fb556a4eb7", prefix: "deb" },
     { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/n/ncurses/libtinfo6_6.4-4_amd64.deb", sha256: "072d908f38f51090ca28ca5afa3b46b2957dc61fe35094c0b851426859a49a51", prefix: "deb" },
+    { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/l/llvm-toolchain-19/llvm-19_19.1.7-3~deb12u1_amd64.deb", sha256: "f91492c5b361ff12f540b9f6145cf638b5e0fb3f145fceabd6c4b9540eab4bf9", prefix: "deb" },
+    { url: "https://snapshot.debian.org/archive/debian/20261218T024810Z/pool/main/l/llvm-toolchain-19/libclang-rt-19-dev_19.1.7-3~deb12u1_amd64.deb", sha256: "872464dcd1aa3538e417e177f74a4c549b19313acaa1fe9465d32b936e9ef8eb", prefix: "deb" },
   ],
 }) : null
 
@@ -61,8 +63,8 @@ export default linux ? thorn.build({
   tools: [blood, clang],
   script: `
     mkdir -p "$TMPDIR/db" "$out/bin"
-    blood check --db "$TMPDIR/db" --all-errors
-    blood build --db "$TMPDIR/db" --opt s --strip-blame -o "$out/bin/blood-just"
+    BLOOD=blood BLOOD_JUST_DB="$TMPDIR/db" BLOOD_RELEASE_SYSROOT=/ \
+      "$PWD/scripts/build-release.sh" "$out/bin/blood-just"
   `,
 }) : thorn.build({
   name: "blood-just",

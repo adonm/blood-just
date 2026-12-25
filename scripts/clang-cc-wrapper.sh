@@ -24,10 +24,12 @@ set -- "$@" \
     "-Wl,--icf=all" \
     "-Wl,-mllvm,-inline-threshold=0" \
     "-Wl,-mllvm,-enable-merge-functions" \
-    "-Wl,-mllvm,-enable-global-merge-func" \
     "-Wl,--no-rosegment" \
     "-Wl,-z,noseparate-code" \
     "-Wl,--no-eh-frame-hdr"
+if [ "${BLOOD_WRAP_GLOBAL_MERGE:-1}" = "1" ]; then
+    set -- "$@" "-Wl,-mllvm,-enable-global-merge-func"
+fi
 if [ "${BLOOD_WRAP_OUTLINER:-}" = "optimistic-pgo" ]; then
     set -- "$@" "-Wl,-mllvm,-enable-machine-outliner=optimistic-pgo"
 fi
