@@ -56,92 +56,92 @@
     <text x="688" y="410">6 ms</text>
   </g>
 
-  <!-- Row 1: version (0.46 vs 0.87 ms, 1.9x) -->
+  <!-- Row 1: version (0.45 vs 0.88 ms, 2.0x) -->
   <text x="206" y="99" class="mono label" text-anchor="end">--version</text>
-  <rect x="220" y="82" width="35.9" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="263" y="92" class="mono val-blood">0.46 ms</text>
-  <rect x="220" y="97" width="67.9" height="11" rx="3" fill="#484f58"/>
-  <text x="295" y="106" class="mono val-up">0.87 ms</text>
+  <rect x="220" y="82" width="35.1" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="263" y="92" class="mono val-blood">0.45 ms</text>
+  <rect x="220" y="97" width="68.6" height="11" rx="3" fill="#484f58"/>
+  <text x="296" y="106" class="mono val-up">0.88 ms</text>
   <rect x="768" y="84" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="99" class="mono badge-text" text-anchor="middle">1.9× faster</text>
+  <text x="810" y="99" class="mono badge-text" text-anchor="middle">2.0× faster</text>
 
-  <!-- Row 2: list small (0.63 vs 1.49 ms, 2.4x) -->
+  <!-- Row 2: list small (0.58 vs 1.52 ms, 2.6x) -->
   <text x="206" y="139" class="mono label" text-anchor="end">--list (small)</text>
-  <rect x="220" y="122" width="49.1" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="277" y="132" class="mono val-blood">0.63 ms</text>
-  <rect x="220" y="137" width="116.2" height="11" rx="3" fill="#484f58"/>
-  <text x="344" y="146" class="mono val-up">1.49 ms</text>
+  <rect x="220" y="122" width="45.2" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="273" y="132" class="mono val-blood">0.58 ms</text>
+  <rect x="220" y="137" width="118.6" height="11" rx="3" fill="#484f58"/>
+  <text x="346" y="146" class="mono val-up">1.52 ms</text>
   <rect x="768" y="124" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="139" class="mono badge-text" text-anchor="middle">2.4× faster</text>
+  <text x="810" y="139" class="mono badge-text" text-anchor="middle">2.6× faster</text>
 
-  <!-- Row 3: evaluate small (0.63 vs 1.32 ms, 2.1x) -->
+  <!-- Row 3: evaluate small (0.62 vs 1.39 ms, 2.2x) -->
   <text x="206" y="179" class="mono label" text-anchor="end">--evaluate (small)</text>
-  <rect x="220" y="162" width="49.1" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="277" y="172" class="mono val-blood">0.63 ms</text>
-  <rect x="220" y="177" width="103.0" height="11" rx="3" fill="#484f58"/>
-  <text x="331" y="186" class="mono val-up">1.32 ms</text>
+  <rect x="220" y="162" width="48.4" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="276" y="172" class="mono val-blood">0.62 ms</text>
+  <rect x="220" y="177" width="108.4" height="11" rx="3" fill="#484f58"/>
+  <text x="336" y="186" class="mono val-up">1.39 ms</text>
   <rect x="768" y="164" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="179" class="mono badge-text" text-anchor="middle">2.1× faster</text>
+  <text x="810" y="179" class="mono badge-text" text-anchor="middle">2.2× faster</text>
 
-  <!-- Row 4: dry-run small (0.71 vs 1.35 ms, 1.9x) -->
+  <!-- Row 4: dry-run small (0.67 vs 1.39 ms, 2.1x) -->
   <text x="206" y="219" class="mono label" text-anchor="end">--dry-run (small)</text>
-  <rect x="220" y="202" width="55.4" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="283" y="212" class="mono val-blood">0.71 ms</text>
-  <rect x="220" y="217" width="105.3" height="11" rx="3" fill="#484f58"/>
-  <text x="333" y="226" class="mono val-up">1.35 ms</text>
+  <rect x="220" y="202" width="52.3" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="280" y="212" class="mono val-blood">0.67 ms</text>
+  <rect x="220" y="217" width="108.4" height="11" rx="3" fill="#484f58"/>
+  <text x="336" y="226" class="mono val-up">1.39 ms</text>
   <rect x="768" y="204" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="219" class="mono badge-text" text-anchor="middle">1.9× faster</text>
+  <text x="810" y="219" class="mono badge-text" text-anchor="middle">2.1× faster</text>
 
-  <!-- Row 5: list large 300 (1.36 vs 4.08 ms, 3.0x) -->
+  <!-- Row 5: list large 300 (1.46 vs 4.00 ms, 2.7x) -->
   <text x="206" y="259" class="mono label" text-anchor="end">--list (300 recipes)</text>
-  <rect x="220" y="242" width="106.1" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="334" y="252" class="mono val-blood">1.36 ms</text>
-  <rect x="220" y="257" width="318.2" height="11" rx="3" fill="#484f58"/>
-  <text x="546" y="266" class="mono val-up">4.08 ms</text>
+  <rect x="220" y="242" width="113.9" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="342" y="252" class="mono val-blood">1.46 ms</text>
+  <rect x="220" y="257" width="312.0" height="11" rx="3" fill="#484f58"/>
+  <text x="540" y="266" class="mono val-up">4.00 ms</text>
   <rect x="768" y="244" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="259" class="mono badge-text" text-anchor="middle">3.0× faster</text>
+  <text x="810" y="259" class="mono badge-text" text-anchor="middle">2.7× faster</text>
 
-  <!-- Row 6: dump large 300 (1.95 vs 4.08 ms, 2.1x) -->
+  <!-- Row 6: dump large 300 (2.18 vs 4.19 ms, 1.9x) -->
   <text x="206" y="299" class="mono label" text-anchor="end">--dump (300 recipes)</text>
-  <rect x="220" y="282" width="152.1" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="380" y="292" class="mono val-blood">1.95 ms</text>
-  <rect x="220" y="297" width="318.2" height="11" rx="3" fill="#484f58"/>
-  <text x="546" y="306" class="mono val-up">4.08 ms</text>
+  <rect x="220" y="282" width="170.0" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="398" y="292" class="mono val-blood">2.18 ms</text>
+  <rect x="220" y="297" width="326.8" height="11" rx="3" fill="#484f58"/>
+  <text x="555" y="306" class="mono val-up">4.19 ms</text>
   <rect x="768" y="284" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="299" class="mono badge-text" text-anchor="middle">2.1× faster</text>
+  <text x="810" y="299" class="mono badge-text" text-anchor="middle">1.9× faster</text>
 
-  <!-- Row 7: json large 300 (1.38 vs 3.56 ms, 2.6x) -->
+  <!-- Row 7: json large 300 (1.62 vs 3.54 ms, 2.2x) -->
   <text x="206" y="339" class="mono label" text-anchor="end">--json (300 recipes)</text>
-  <rect x="220" y="322" width="107.6" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="336" y="332" class="mono val-blood">1.38 ms</text>
-  <rect x="220" y="337" width="277.7" height="11" rx="3" fill="#484f58"/>
-  <text x="506" y="346" class="mono val-up">3.56 ms</text>
+  <rect x="220" y="322" width="126.4" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="354" y="332" class="mono val-blood">1.62 ms</text>
+  <rect x="220" y="337" width="276.1" height="11" rx="3" fill="#484f58"/>
+  <text x="504" y="346" class="mono val-up">3.54 ms</text>
   <rect x="768" y="324" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="339" class="mono badge-text" text-anchor="middle">2.6× faster</text>
+  <text x="810" y="339" class="mono badge-text" text-anchor="middle">2.2× faster</text>
 
-  <!-- Row 8: fmt check 6400 lines (1.48 vs 5.83 ms, 3.9x) -->
+  <!-- Row 8: fmt check 6400 lines (2.49 vs 5.74 ms, 2.3x) -->
   <text x="206" y="379" class="mono label" text-anchor="end">--fmt --check (6400 L)</text>
-  <rect x="220" y="362" width="115.4" height="12" rx="3" fill="url(#bloodBar)"/>
-  <text x="343" y="372" class="mono val-blood">1.48 ms</text>
-  <rect x="220" y="377" width="454.7" height="11" rx="3" fill="#484f58"/>
-  <text x="683" y="386" class="mono val-up">5.83 ms</text>
+  <rect x="220" y="362" width="194.2" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="422" y="372" class="mono val-blood">2.49 ms</text>
+  <rect x="220" y="377" width="447.7" height="11" rx="3" fill="#484f58"/>
+  <text x="676" y="386" class="mono val-up">5.74 ms</text>
   <rect x="768" y="364" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="810" y="379" class="mono badge-text" text-anchor="middle">3.9× faster</text>
+  <text x="810" y="379" class="mono badge-text" text-anchor="middle">2.3× faster</text>
 
   <!-- Divider -->
   <line x1="28" y1="430" x2="852" y2="430" stroke="#21262d" stroke-width="1"/>
 
   <!-- Binary Size Strip (scale 54px/MB, x=220..598 for 0..7 MB) -->
-  <text x="28" y="454" class="font section">Binary Size (Linux x86-64 · includes completions, man page &amp; changelog)</text>
+  <text x="28" y="454" class="font section">Binary Size (Linux x86-64 · Blood 0.0.23 · includes completions, man page &amp; changelog)</text>
 
   <text x="206" y="482" class="font label" text-anchor="end">blood-just (LTO + PGO)</text>
-  <rect x="220" y="470" width="126.4" height="14" rx="3" fill="url(#bloodBar)"/>
-  <text x="354" y="481" class="mono val-blood">2.34 MB</text>
+  <rect x="220" y="470" width="103.1" height="14" rx="3" fill="url(#bloodBar)"/>
+  <text x="331" y="481" class="mono val-blood">1.91 MB</text>
 
   <text x="206" y="507" class="font label" text-anchor="end">upstream just (stripped)</text>
   <rect x="220" y="495" width="336.4" height="14" rx="3" fill="#484f58"/>
   <text x="564" y="506" class="mono val-up">6.23 MB (6.88 MB raw)</text>
 
   <rect x="752" y="479" width="100" height="24" rx="12" fill="#132a1d" stroke="#238636" stroke-width="1"/>
-  <text x="802" y="495" class="mono badge-text" text-anchor="middle">62% smaller</text>
+  <text x="802" y="495" class="mono badge-text" text-anchor="middle">69% smaller</text>
 </svg>

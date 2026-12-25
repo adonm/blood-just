@@ -364,9 +364,9 @@ test "diff/recipes/parallel-attribute" {
         ]
         let symlinks: Vec<TestSymlink> = []
         let invs: Vec<DiffInv> = [
-            DiffInv { args: ["p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "p\n", want_stderr: "sleep 0.02\nsleep 0.01\necho p\n" },
+            DiffInv { args: ["--jobs", "1", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "p\n", want_stderr: "sleep 0.02\nsleep 0.01\necho p\n" },
             DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n[parallel]\n@p: a b\n    @echo p\n@a:\n    @sleep 0.02\n@b:\n    @sleep 0.01\n", want_stderr: "" },
-            DiffInv { args: ["--dry-run", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "sleep 0.02\nsleep 0.01\necho p\n" },
+            DiffInv { args: ["--jobs", "1", "--dry-run", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "sleep 0.02\nsleep 0.01\necho p\n" },
             DiffInv { args: ["--show", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[parallel]\n@p: a b\n    @echo p\n", want_stderr: "" },
         ]
         run_diff_case(DiffCase { name: "recipes/parallel-attribute", files, symlinks, invs })?

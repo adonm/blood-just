@@ -25,7 +25,7 @@ mise use -g github:adonm/blood-just
 
 Or extract a release archive directly onto your `PATH`.
 
-### From source (requires Blood 0.0.22+)
+### From source (requires Blood 0.0.23+)
 
 ```sh
 scripts/build-release.sh /tmp/blood-just
@@ -38,7 +38,7 @@ and completions for `bash`, `zsh`, `fish`, and `elvish`. Remove with
 
 ### Reproducible offline build (Thorn)
 
-On Linux x86-64, [`thorn.js`](thorn.js) pins Blood 0.0.22 and Clang 19/LLD
+On Linux x86-64, [`thorn.js`](thorn.js) pins Blood 0.0.23 and Clang 19/LLD
 with verified hashes in [`thorn.lock`](thorn.lock):
 
 ```sh
@@ -82,27 +82,27 @@ Measured on Linux x86-64 (warm cache, median subprocess wall time via
 
 | Workload | `blood-just` | upstream `just` 1.60 | Speedup |
 |---|---:|---:|---:|
-| `--version` | 0.46 ms | 0.87 ms | 1.9× |
-| `--list` (small) | 0.63 ms | 1.49 ms | 2.4× |
-| `--evaluate` (small) | 0.63 ms | 1.32 ms | 2.1× |
-| `--dry-run` (small) | 0.71 ms | 1.35 ms | 1.9× |
-| `--list` (300 recipes) | 1.36 ms | 4.08 ms | 3.0× |
-| `--variables` (300 recipes) | 1.29 ms | 3.33 ms | 2.6× |
-| `--dump` (300 recipes) | 1.95 ms | 4.08 ms | 2.1× |
-| `--dump --dump-format json` (300 recipes) | 1.38 ms | 3.56 ms | 2.6× |
-| `--list` (200 recipes + 200 aliases) | 0.91 ms | 2.45 ms | 2.7× |
-| `--list` (400-recipe dep chain) | 1.18 ms | 3.17 ms | 2.7× |
-| `--fmt --check` (6,400 lines) | 1.48 ms | 5.83 ms | 3.9× |
+| `--version` | 0.45 ms | 0.88 ms | 2.0× |
+| `--list` (small) | 0.58 ms | 1.52 ms | 2.6× |
+| `--evaluate` (small) | 0.62 ms | 1.39 ms | 2.2× |
+| `--dry-run` (small) | 0.67 ms | 1.39 ms | 2.1× |
+| `--list` (300 recipes) | 1.46 ms | 4.00 ms | 2.7× |
+| `--variables` (300 recipes) | 1.40 ms | 3.47 ms | 2.5× |
+| `--dump` (300 recipes) | 2.18 ms | 4.19 ms | 1.9× |
+| `--dump --dump-format json` (300 recipes) | 1.62 ms | 3.54 ms | 2.2× |
+| `--list` (200 recipes + 200 aliases) | 1.30 ms | 2.47 ms | 1.9× |
+| `--list` (400-recipe dep chain) | 1.34 ms | 3.09 ms | 2.3× |
+| `--fmt --check` (6,400 lines) | 2.49 ms | 5.74 ms | 2.3× |
 
 In-process microbenchmarks (`blood bench`, 300-recipe justfile): `bench_lex_large`
 82.8 µs, `bench_parse_large` 187.3 µs, `bench_list_large` 52.2 µs,
 `bench_json_large` 75.2 µs, `bench_format_large` 287.6 µs, `bench_semver_match`
 40.1 ns.
 
-| Binary (Linux x86-64) | Size | Exact bytes |
+| Binary (Linux x86-64, Blood 0.0.23) | Size | Exact bytes |
 |---|---:|---:|
-| `blood-just` release (full LTO + PGO + LLD) | **2.34 MB** | 2,343,544 |
-| `blood-just` reproducible Thorn build (Clang 19) | **2.65 MB** | 2,651,640 |
+| `blood-just` release (full LTO + PGO + LLD) | **1.91 MB** | 1,909,808 |
+| `blood-just` reproducible Thorn build (Clang 19) | **2.09 MB** | 2,093,184 |
 | upstream `just` 1.60 (stripped) | 6.23 MB | 6,233,184 |
 | upstream `just` 1.60 (unstripped) | 6.88 MB | 6,882,592 |
 

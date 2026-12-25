@@ -1,4 +1,4 @@
-// Build blood-just in Thorn's sandbox with a pinned Blood 0.0.22 toolchain.
+// Build blood-just in Thorn's sandbox with a pinned Blood 0.0.23 toolchain.
 // The custom blood recipe intentionally omits cxxruntime: Thorn's RPATH
 // rewriting would otherwise mutate the compiler binary, which verifies its
 // own std-store hash. The clang seed mirrors clang-bootstrap but takes the
@@ -40,10 +40,10 @@ const clang = linux ? thorn.unpack({
 
 const blood = linux ? thorn.build({
   name: "blood-bin",
-  version: "0.0.22",
+  version: "0.0.23",
   source: {
-    url: "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz",
-    sha256: "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b",
+    url: "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz",
+    sha256: "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a",
     strip: 0,
   },
   requires: [libc],
