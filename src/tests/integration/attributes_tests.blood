@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/attributes/arg_attribute_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("arg_attribute::alternates_do_not_bind_to_anchors#0", "[arg('bar', pattern='a|b')]\nfoo bar:\n", ["foo", "aa"], 1i32, "", "error: argument `aa` passed to recipe `foo` parameter `bar` does not match pattern `a|b`\n")?
         run_int_case(IntCase { name: "arg_attribute::default_satisfying_min_is_accepted#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\n[arg('bar', min='2')]\n@foo *bar=['a', 'b']:\n  echo bar='{{ show(bar) }}'\n", executable: false }], symlinks: [], args: ["foo"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar=[\"a\", \"b\"]\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "arg_attribute::default_violating_max_is_an_error#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\n[arg('bar', max='2')]\nfoo *bar=['a', 'b', 'c']:\n", executable: false }], symlinks: [], args: ["foo"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: recipe `foo` parameter `bar` got 3 values but takes at most 2\n", want_stderr_re: "", expect_files: [] })?
@@ -57,7 +57,7 @@ test "integration/attributes/arg_attribute_1" {
 }
 
 test "integration/attributes/arg_attribute_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("arg_attribute::pattern_mismatch_variadic#0", "[arg('bar', pattern='BAR BAR')]\nfoo *bar:\n", ["foo", "BAR", "BAR"], 1i32, "", "error: argument `BAR` passed to recipe `foo` parameter `bar` does not match pattern `BAR BAR`\n")?
         int_run("arg_attribute::pattern_mismatches_are_caught_before_running_dependencies#1", "baz:\n  exit 1\n\n[arg('bar', pattern='BAR')]\nfoo bar: baz\n", ["foo", "bar"], 1i32, "", "error: argument `bar` passed to recipe `foo` parameter `bar` does not match pattern `BAR`\n")?
         int_run("arg_attribute::pattern_mismatches_are_caught_before_running_invocation#2", "baz:\n  exit 1\n\n[arg('bar', pattern='BAR')]\nfoo bar: baz\n", ["baz", "foo", "bar"], 1i32, "", "error: argument `bar` passed to recipe `foo` parameter `bar` does not match pattern `BAR`\n")?
@@ -77,7 +77,7 @@ test "integration/attributes/arg_attribute_2" {
 }
 
 test "integration/attributes/attributes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("attributes::all#0", "[dragonfly]\n[freebsd]\n[linux]\n[macos]\n[netbsd]\n[no-exit-message]\n[openbsd]\n[android]\n[unix]\n[windows]\nfoo:\n  exit 1\n", [], 1i32, "", "exit 1\n")?
         run_int_case(IntCase { name: "attributes::cache_extra_dump#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\n[cache(extra = 'a', inputs = ['foo'], outputs = ['bar'])]\n[script]\nbaz:\n  echo baz\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "set lists\n\n[cache(extra='a', inputs=['foo'], outputs=['bar'])]\n[script]\nbaz:\n    echo baz\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "attributes::cache_inputs_dump#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\n[cache(inputs = ['foo', 'bar'])]\n[script]\nbaz:\n  echo baz\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "set lists\n\n[cache(inputs=['foo', 'bar'])]\n[script]\nbaz:\n    echo baz\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -131,7 +131,7 @@ test "integration/attributes/attributes" {
 }
 
 test "integration/attributes/confirm" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("confirm::confirm_attribute_is_formatted_correctly#0", "[confirm('prompt')]\nfoo:\n", ["--dump"], 0i32, "[confirm('prompt')]\nfoo:\n", "")?
         int_run("confirm::confirm_expression_dump#1", "target := 'production'\n\n[confirm('Deploy to ' + target + '?')]\ndeploy:\n    echo deployed\n", ["--dump"], 0i32, "target := 'production'\n\n[confirm('Deploy to ' + target + '?')]\ndeploy:\n    echo deployed\n", "")?
         run_int_case(IntCase { name: "confirm::confirm_expression_is_dependency_is_false_for_direct_invocation#2", dirs: [], files: [TestFile { path: "justfile", content: "[confirm(if is_dependency() == 'true' { 'dep?' } else { 'direct?' })]\nfoo:\n    @echo ran\n", executable: false }], symlinks: [], args: ["foo"], shell: true, cwd: ".", env: [], stdin: "y\n", want_rc: 0i32, want_stdout: "ran\n", want_stdout_re: "", want_stderr: "direct? ", want_stderr_re: "", expect_files: [] })?
@@ -150,7 +150,7 @@ test "integration/attributes/confirm" {
 }
 
 test "integration/attributes/no_cd" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "no_cd::evaluator_paths_ignore_setting#0", dirs: ["inv"], files: [TestFile { path: "data.txt", content: "MODULE", executable: false }, TestFile { path: "inv/data.txt", content: "INVOCATION", executable: false }, TestFile { path: "justfile", content: "set no-cd := true\n\nfile := `cat data.txt`\n\n@foo:\n  echo {{file}}\n", executable: false }], symlinks: [], args: [], shell: true, cwd: "inv", env: [], stdin: "", want_rc: 0i32, want_stdout: "MODULE\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "no_cd::setting_applies_to_recipes#1", dirs: ["child"], files: [TestFile { path: "bar", content: "root", executable: false }, TestFile { path: "child/bar", content: "child", executable: false }, TestFile { path: "justfile", content: "set no-cd := true\n\nfoo:\n  cat bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: "child", env: [], stdin: "", want_rc: 0i32, want_stdout: "child", want_stdout_re: "", want_stderr: "cat bar\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "no_cd::shebang#2", dirs: ["foo"], files: [TestFile { path: "foo/bar", content: "hello", executable: false }, TestFile { path: "justfile", content: "[no-cd]\nfoo:\n  #!/bin/sh\n  cat bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: "foo", env: [], stdin: "", want_rc: 0i32, want_stdout: "hello", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -160,7 +160,7 @@ test "integration/attributes/no_cd" {
 }
 
 test "integration/attributes/no_exit_message" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("no_exit_message::empty_attribute#0", "# This is a doc comment\n[]\nhello:\n  @exit 100\n", [], 1i32, "", "error: expected identifier, but found ']'\n ——▶ justfile:2:2\n  │\n2 │ []\n  │  ^\n")?
         int_run("no_exit_message::exit_message#1", "[exit-message]\n@hello:\n  echo 'Hello, World!'\n  exit 100\n", [], 100i32, "Hello, World!\n", "error: recipe `hello` failed on line 4 with exit code 100\n")?
         int_run("no_exit_message::exit_message_and_no_exit_message_compile_forbidden#2", "[exit-message, no-exit-message]\nbar:\n", [], 1i32, "", "error: recipe `bar` has both `[exit-message]` and `[no-exit-message]` attributes\n ——▶ justfile:2:1\n  │\n2 │ bar:\n  │ ^^^\n")?
@@ -182,7 +182,7 @@ test "integration/attributes/no_exit_message" {
 }
 
 test "integration/attributes/private" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "private::include_private#0", dirs: [], files: [TestFile { path: "justfile", content: "# foo doc\nfoo:\n\n# bar doc\n_bar:\n\n# baz doc\n[private]\nbaz:\n\n[private]\nalias f := foo\n\nalias _g := foo\n\nalias b := _bar\n\n# qux doc\n[private]\nmod qux\n", executable: false }, TestFile { path: "qux.just", content: "quux:", executable: false }], symlinks: [], args: ["--list", "--include-private"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "Available recipes:\n    _bar    # bar doc [alias: b]\n    baz     # baz doc\n    foo     # foo doc [aliases: _g, f]\n    qux ... # qux doc\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "private::include_private_environment_variable#1", dirs: [], files: [TestFile { path: "justfile", content: "foo:\n\n_bar:\n", executable: false }], symlinks: [], args: ["--list"], shell: true, cwd: ".", env: [("JUST_INCLUDE_PRIVATE", "true")], stdin: "", want_rc: 0i32, want_stdout: "Available recipes:\n    _bar\n    foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("private::private_attribute_for_alias#2", "[private]\nalias f := foo\n\nfoo:\n", ["--list"], 0i32, "Available recipes:\n    foo\n", "")?
@@ -193,7 +193,7 @@ test "integration/attributes/private" {
 }
 
 test "integration/attributes/quiet" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("quiet::assignment_backtick_stderr#0", "a := `echo hello 1>&2`\ndefault:\n  exit 100\n", ["--quiet"], 100i32, "", "")?
         run_int_case(IntCase { name: "quiet::choose_invocation#1", dirs: [], files: [TestFile { path: "justfile", content: "foo:", executable: false }], symlinks: [], args: ["--choose", "--quiet", "--shell", "asdfasdfasfdasdfasdfadsf"], shell: false, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("quiet::choose_none#2", "", ["--choose", "--quiet"], 1i32, "", "")?

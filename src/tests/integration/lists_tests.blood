@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/lists/lists_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "lists::absolute_path_of_empty_list_is_empty#0", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(absolute_path([]))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "lists::absolute_path_resolves_each_element_of_a_list#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(absolute_path(['bar', 'baz bob']))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[\"<ROOT>/bar\", \"<ROOT>/baz bob\"]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "lists::append_appends_to_each_element_of_a_list#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(append('.c', ['bar', 'baz bob']))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[\"bar.c\", \"baz bob.c\"]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -57,7 +57,7 @@ test "integration/lists/lists_1" {
 }
 
 test "integration/lists/lists_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "lists::len#0", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nx := len('foo')", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "1", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "lists::len#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nx := len(['foo'])", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "1", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "lists::len#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nx := len(['foo', 'bar'])", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "2", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?

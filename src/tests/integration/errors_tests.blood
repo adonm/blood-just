@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/errors/error_messages" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("error_messages::argument_count_mismatch#0", "foo a b:", ["foo"], 1i32, "", "error: recipe `foo` got 0 positional arguments but takes 2\nusage:\n    just foo a b\n")?
         int_run("error_messages::file_path_is_indented_if_justfile_is_long#1", "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nfoo", [], 1i32, "", "error: expected '*', ':', '$$', identifier, or '+', but found end of file\n  ——▶ justfile:20:4\n   │\n20 │ foo\n   │    ^\n")?
         run_int_case(IntCase { name: "error_messages::file_paths_are_relative#2", dirs: ["foo"], files: [TestFile { path: "foo/bar.just", content: "baz", executable: false }, TestFile { path: "justfile", content: "import 'foo/bar.just'", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: expected '*', ':', '$$', identifier, or '+', but found end of file\n ——▶ foo/bar.just:1:4\n  │\n1 │ baz\n  │    ^\n", want_stderr_re: "", expect_files: [] })?
@@ -14,7 +14,7 @@ test "integration/errors/error_messages" {
 }
 
 test "integration/errors/unstable" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "unstable::set_unstable_false_with_env_var#0", dirs: [], files: [TestFile { path: "justfile", content: "f(a) := a", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "0")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: user-defined functions are currently unstable,.*$$", expect_files: [] })?
         run_int_case(IntCase { name: "unstable::set_unstable_false_with_env_var#1", dirs: [], files: [TestFile { path: "justfile", content: "f(a) := a", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: user-defined functions are currently unstable,.*$$", expect_files: [] })?
         run_int_case(IntCase { name: "unstable::set_unstable_false_with_env_var#2", dirs: [], files: [TestFile { path: "justfile", content: "f(a) := a", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "false")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: user-defined functions are currently unstable,.*$$", expect_files: [] })?

@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/recipes/parameters" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@welcome name='world':\n  echo hello {{name}}\n\n@all a b='B' c=a:\n  echo {{a}} {{b}} {{c}}\n\n@star *args:\n  @echo star={{quote(args)}}\n\n@plus +args:\n  @echo plus={{quote(args)}}\n\n@exported $$A='default' B='bee':\n  @echo \"$$A-$$B-{{A}}-{{B}}\"\n", executable: false },
         ]
@@ -33,7 +33,7 @@ test "diff/recipes/parameters" {
 }
 
 test "diff/recipes/recipe-names-and-paths" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@foo-bar_baz:\n  @echo dashed\n@other_recipe:\n  @echo other\n", executable: false },
         ]
@@ -51,7 +51,7 @@ test "diff/recipes/recipe-names-and-paths" {
 }
 
 test "diff/recipes/multiple-recipes-command-line" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@foo:\n  @echo foo\n@bar:\n  @echo bar\n@param x='d':\n  @echo param={{x}}\n", executable: false },
         ]
@@ -68,7 +68,7 @@ test "diff/recipes/multiple-recipes-command-line" {
 }
 
 test "diff/recipes/dependencies" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@a: b c\n  @echo a\n@b:\n  @echo b\n@c: b\n  @echo c\n@params x y: (echo-args x y)\n  @echo params\n@echo-args p q:\n  @echo args={{p}},{{q}}\n@expr-dep: (echo-args ('A' + 'B') 'C' / 'D')\n  @echo done\n@fail-dep: fails\n  @echo never\n@fails:\n  @exit 4\n@post: pre && post1 post2\n  @echo post-body\n@pre:\n  @echo pre-body\n@post1:\n  @echo post1\n@post2:\n  @echo post2\n", executable: false },
         ]
@@ -89,7 +89,7 @@ test "diff/recipes/dependencies" {
 }
 
 test "diff/recipes/circular-dependencies" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na: b\nb: c\nc: a\n", executable: false },
         ]
@@ -103,7 +103,7 @@ test "diff/recipes/circular-dependencies" {
 }
 
 test "diff/recipes/self-dependency" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo: foo\n", executable: false },
         ]
@@ -116,7 +116,7 @@ test "diff/recipes/self-dependency" {
 }
 
 test "diff/recipes/line-continuations" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@long a='x' b='y':\n  @echo start \\\n    middle \\\n    end {{a}} {{b}}\n\n@deps: \\\n    a \\\n    b\n  @echo deps\n\n@a:\n  @echo A\n@b:\n  @echo B\n\n@paren:\n  @echo {{\n    'a'\n  + 'b'\n  }}\n", executable: false },
         ]
@@ -135,7 +135,7 @@ test "diff/recipes/line-continuations" {
 }
 
 test "diff/recipes/shebang-recipes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@direct arg:\n  #!/bin/sh\n  echo \"arg={{arg}}\"\n  echo \"base=$${0##*/}\"\n  test -x \"$$0\" && echo executable\n\n@fail:\n  #!/bin/sh\n  echo before\n  exit 5\n\n@env-shebang:\n  #!/usr/bin/env sh\n  echo env-shebang\n", executable: false },
         ]
@@ -156,7 +156,7 @@ test "diff/recipes/shebang-recipes" {
 }
 
 test "diff/recipes/script-recipes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[script('sh')]\n@one:\n  echo script-one\n\n[script('sh', '-eu')]\n@two x:\n  echo \"script-two={{x}}\"\n\nset script-interpreter := ['sh', '-e']\n\n@three:\n  echo script-three\n", executable: false },
         ]
@@ -176,7 +176,7 @@ test "diff/recipes/script-recipes" {
 }
 
 test "diff/recipes/script-recipe-conflict" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "[script]\nfoo:\n  echo hi\n", executable: false },
         ]
@@ -189,7 +189,7 @@ test "diff/recipes/script-recipe-conflict" {
 }
 
 test "diff/recipes/quiet-infallible-guards" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset guards\n\n@q:\n  @echo quiet-line\n  echo loud-line\n\n@infail:\n  -@exit 3\n  @echo after-fail\n\n@guarded ok:\n  ?[[ '{{ok}}' == 'yes' ]]\n  @echo proceeded\n\n@badguard:\n  ?exit 2\n  @echo never\n\n@badguard1:\n  ?exit 1\n  @echo after-one\n", executable: false },
         ]
@@ -210,7 +210,7 @@ test "diff/recipes/quiet-infallible-guards" {
 }
 
 test "diff/recipes/guard-without-setting" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "@foo:\n  ?() { echo bar; }; ?\n", executable: false },
         ]
@@ -223,7 +223,7 @@ test "diff/recipes/guard-without-setting" {
 }
 
 test "diff/recipes/recipe-attributes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "sub/.keep", content: "", executable: false },
             TestFile { path: "justfile", content: "\n[private]\n@secret:\n  @echo secret\n\n[doc('Documented recipe')]\n@documented:\n  @echo documented\n\n[group('alpha')]\n@a1:\n  @echo a1\n\n[linux]\n@lin:\n  @echo linux\n\n[unix]\n@uni:\n  @echo unix\n\n[macos]\n@mac:\n  @echo macos\n\n[windows]\n@win:\n  @echo windows\n\n[no-cd]\n[working-directory('sub')]\n@wd:\n  @pwd\n\n[positional-arguments]\n@pos a b='two':\n  @echo \"$$1-$$2-{{a}}-{{b}}\"\n\n[env('MY_VAR', 'attr-value')]\n@envattr:\n  @echo \"$$MY_VAR\"\n\n[no-exit-message]\n@quietfail:\n  @exit 9\n\n[exit-message]\n@noisyfail:\n  @exit 9\n\n[metadata('a', 'b')]\n@meta:\n  @echo meta\n", executable: false },
@@ -260,7 +260,7 @@ test "diff/recipes/recipe-attributes" {
 }
 
 test "diff/recipes/attributes-doc-order" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n# doc before attributes\n[group('g')]\n@ok:\n  @echo ok\n", executable: false },
         ]
@@ -276,7 +276,7 @@ test "diff/recipes/attributes-doc-order" {
 }
 
 test "diff/recipes/attributes-before-doc-comment" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[group('g')]\n[no-exit-message]\n# doc after attributes\n@bad:\n  @echo bad\n", executable: false },
         ]
@@ -291,7 +291,7 @@ test "diff/recipes/attributes-before-doc-comment" {
 }
 
 test "diff/recipes/recipe-attributes-options" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset unstable\nset lists\n\n[arg('foo', long='foo', short='f', help='foo help', pattern='[a-z]+')]\n[arg('bar', long='bar', flag, help='a flag')]\n[arg('baz', long, multiple, min='1', max='2')]\n[arg('qux', short='q', value='QUX')]\n[arg('rest', long='rest')]\n@opts foo bar baz='default' qux='qdef' *rest:\n  @echo foo={{foo}}\n  @echo bar={{bar}}\n  @echo baz={{show(baz)}}\n  @echo qux={{qux}}\n  @echo rest={{show(rest)}}\n", executable: false },
         ]
@@ -321,7 +321,7 @@ test "diff/recipes/recipe-attributes-options" {
 }
 
 test "diff/recipes/recipe-arg-pattern-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[arg('bar', pattern='BAR')]\nfoo bar:\n", executable: false },
         ]
@@ -337,7 +337,7 @@ test "diff/recipes/recipe-arg-pattern-errors" {
 }
 
 test "diff/recipes/recipe-confirm" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[confirm]\n@dangerous:\n  @echo dangerous\n\n[confirm('Really?')]\n@dangerous2:\n  @echo dangerous2\n", executable: false },
         ]
@@ -358,7 +358,7 @@ test "diff/recipes/recipe-confirm" {
 }
 
 test "diff/recipes/parallel-attribute" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[parallel]\n@p: a b\n  @echo p\n@a:\n  @sleep 0.02\n@b:\n  @sleep 0.01\n", executable: false },
         ]
@@ -374,7 +374,7 @@ test "diff/recipes/parallel-attribute" {
 }
 
 test "diff/recipes/working-directory-setting" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "sub/.keep", content: "", executable: false },
             TestFile { path: "justfile", content: "\nset working-directory := 'sub'\n\n@where:\n  @pwd\n  @echo {{invocation_directory()}}\n", executable: false },
@@ -391,7 +391,7 @@ test "diff/recipes/working-directory-setting" {
 }
 
 test "diff/recipes/no-cd-setting" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "sub/justfile", content: "\nset no-cd\n@where:\n  @pwd\n", executable: false },
         ]
@@ -405,7 +405,7 @@ test "diff/recipes/no-cd-setting" {
 }
 
 test "diff/recipes/recipe-body-escaping" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@string arg:\n  @printf '%s\\n' '{{arg}}'\n  @printf '%s\\n' \"{{arg}}\"\n  @echo '{{{{literal-braces}}}}'\n  @echo {{ \"a\\\\tb\" }}\n  @echo {{ 'single' + \"double\" }}\n", executable: false },
         ]
@@ -423,7 +423,7 @@ test "diff/recipes/recipe-body-escaping" {
 }
 
 test "diff/recipes/recipe-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@a:\n  @exit 1\n@b:\n  -@exit 1\n  @echo b-continued\n@c:\n  @echo before\n  @false\n  @echo after\n", executable: false },
         ]

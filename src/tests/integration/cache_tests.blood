@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/cache/cache_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "cache::body_change_invalidates_cache#0", dirs: [], files: [TestFile { path: "justfile", content: "[cache]\n[script]\nfoo:\n  echo bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "cache::cache_attribute_is_unstable#1", dirs: [], files: [TestFile { path: "justfile", content: "[cache]\n[script('sh')]\nfoo:\n  echo bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: cached recipes are currently unstable.*$$", expect_files: [] })?
         run_int_case(IntCase { name: "cache::cache_attribute_requires_script_recipe#2", dirs: [], files: [TestFile { path: "justfile", content: "[cache]\nfoo:\n  echo bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: shell recipe `foo` has script recipe attribute `cache`\n ——▶ justfile:2:1\n  │\n2 │ foo:\n  │ ^^^\n", want_stderr_re: "", expect_files: [] })?
@@ -57,7 +57,7 @@ test "integration/cache/cache_1" {
 }
 
 test "integration/cache/cache_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "cache::symlink_to_file_is_followed#0", dirs: [], files: [TestFile { path: "foo", content: "a", executable: false }, TestFile { path: "justfile", content: "[cache(inputs = 'link')]\n[script]\nbar:\n  echo bar\n", executable: false }], symlinks: [TestSymlink { link: "link", target: "<ROOT>/foo" }], args: [], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "cache::unexported_variable_does_not_invalidate_cache#1", dirs: [], files: [TestFile { path: "justfile", content: "value := 'default'\n\n[cache]\n[script]\nfoo:\n  echo bar\n", executable: false }], symlinks: [], args: ["value=bar"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "cache::working_directory_invalidates_cache#2", dirs: ["a"], files: [TestFile { path: "justfile", content: "[cache]\n[working-directory('a')]\n[script]\nfoo:\n  echo bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?

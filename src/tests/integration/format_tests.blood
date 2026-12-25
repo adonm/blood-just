@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/format/format_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("format::adjacency_is_respected#0", "foo:\nbar:\n", ["--dump"], 0i32, "foo:\nbar:\n", "")?
         int_run("format::alias_fix_indent#1", "alias f:=    foo\n\nfoo:\n    echo foo\n", ["--dump"], 0i32, "alias f := foo\n\nfoo:\n    echo foo\n", "")?
         int_run("format::alias_good#2", "alias f := foo\n\nfoo:\n    echo foo\n", ["--dump"], 0i32, "alias f := foo\n\nfoo:\n    echo foo\n", "")?
@@ -57,7 +57,7 @@ test "integration/format/format_1" {
 }
 
 test "integration/format/format_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("format::dump_indentation_tab#0", "foo:\n    echo bar\n", ["--dump", "--indentation", "\t"], 0i32, "foo:\n\techo bar\n", "")?
         int_run("format::dump_indentation_two_spaces#1", "foo:\n    echo bar\n", ["--dump", "--indentation", "  "], 0i32, "foo:\n  echo bar\n", "")?
         run_int_case(IntCase { name: "format::dump_inline_module#2", dirs: [], files: [TestFile { path: "justfile", content: "# foo\n[private]\nmod foo::\n    # bar\n    [no-cd]\n    bar:\n        echo bar\n\n    mod baz::\n        qux:\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "# foo\n[private]\nmod foo::\n    # bar\n    [no-cd]\n    bar:\n        echo bar\n\n    mod baz::\n        qux:\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -112,7 +112,7 @@ test "integration/format/format_2" {
 }
 
 test "integration/format/format_3" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("format::recipe_dependency_param#0", "bar BAR:\n    echo bar\n\nfoo: (bar 'bar')\n    echo foo\n", ["--dump"], 0i32, "bar BAR:\n    echo bar\n\nfoo: (bar 'bar')\n    echo foo\n", "")?
         int_run("format::recipe_dependency_params#1", "bar BAR BAZ:\n    echo bar\n\nfoo: (bar 'bar' 'baz')\n    echo foo\n", ["--dump"], 0i32, "bar BAR BAZ:\n    echo bar\n\nfoo: (bar 'bar' 'baz')\n    echo foo\n", "")?
         int_run("format::recipe_escaped_braces#2", "foo BAR:\n    echo '{{{{BAR}}}}'\n", ["--dump"], 0i32, "foo BAR:\n    echo '{{{{BAR}}}}'\n", "")?
@@ -160,7 +160,7 @@ test "integration/format/format_3" {
 }
 
 test "integration/format/format_string" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("format_string::compound#0", "bar := 'BAR'\nfoo := f'FOO{{ bar }}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOBARBAZ\n", "")?
         int_run("format_string::conditional#1", "foo := f'FOO{{\n  if 'a' == 'b' { 'c' } else { 'd' }\n}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOdBAZ\n", "")?
         int_run("format_string::conditional_no_whitespace#2", "foo := f'FOO{{if 'a' == 'b' { 'c' } else { 'd' }}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOdBAZ\n", "")?

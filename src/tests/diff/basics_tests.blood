@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/basics/default-recipe" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "default:\n  echo hello\n", executable: false },
         ]
@@ -19,7 +19,7 @@ test "diff/basics/default-recipe" {
 }
 
 test "diff/basics/recipe-order-and-list" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "alpha:\n  @echo A\n\nbeta x:\n  @echo {{x}}\n\ngamma: alpha\n  @echo G\n", executable: false },
         ]
@@ -40,7 +40,7 @@ test "diff/basics/recipe-order-and-list" {
 }
 
 test "diff/basics/no-recipes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "# just a comment\nx := '1'\n", executable: false },
         ]
@@ -60,7 +60,7 @@ test "diff/basics/no-recipes" {
 }
 
 test "diff/basics/no-justfile" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "sub/.keep", content: "", executable: false },
         ]
@@ -78,7 +78,7 @@ test "diff/basics/no-justfile" {
 }
 
 test "diff/basics/unknown-recipe-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "hello:\n  @echo hi\nhelloooooo:\n  @echo long\n", executable: false },
         ]
@@ -96,7 +96,7 @@ test "diff/basics/unknown-recipe-errors" {
 }
 
 test "diff/basics/exit-statuses" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "fail:\n  @exit 7\nok:\n  @exit 0\nline:\n  @false\n", executable: false },
         ]
@@ -113,7 +113,7 @@ test "diff/basics/exit-statuses" {
 }
 
 test "diff/basics/stdin-justfile" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
         ]
         let symlinks: Vec<TestSymlink> = []
@@ -129,7 +129,7 @@ test "diff/basics/stdin-justfile" {
 }
 
 test "diff/basics/justfile-search" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "root:\n  @echo root\n", executable: false },
             TestFile { path: "sub/Justfile", content: "sub:\n  @echo sub\n", executable: false },
@@ -152,7 +152,7 @@ test "diff/basics/justfile-search" {
 }
 
 test "diff/basics/host-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := arch()\no := os()\nf := os_family()\nn := num_cpus()\nv := just_version()\np := if just_pid() != '' { 'pid' } else { 'no-pid' }\ne := if just_executable() != '' { 'exe' } else { 'no-exe' }\ndefault:\n  @echo {{a}} {{o}} {{f}} {{v}} {{p}} {{e}}\n  @echo {{n}}\n", executable: false },
         ]
@@ -166,7 +166,7 @@ test "diff/basics/host-functions" {
 }
 
 test "diff/basics/path-context-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := justfile()\nb := justfile_directory()\nc := invocation_directory()\nd := module_directory()\ne := source_directory()\nf := module_file()\ng := source_file()\nh := module_path()\ni := recipe_name()\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}|{{i}}'\n", executable: false },
             TestFile { path: "sub/.keep", content: "", executable: false },
@@ -183,7 +183,7 @@ test "diff/basics/path-context-functions" {
 }
 
 test "diff/basics/env-and-which-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "tool", content: "#!/bin/sh\necho tool\n", executable: true },
             TestFile { path: "justfile", content: "\na := env('SET_VAR')\nb := env_var_or_default('UNSET_VAR', 'fallback')\nc := env('SET_VAR', 'fallback')\nd := which('sh')\ne := which('definitely-not-a-real-binary-xyz')\nf := which('./tool')\nr := require('sh')\ndefault:\n  @echo \"{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{r}}\"\n", executable: false },
@@ -200,7 +200,7 @@ test "diff/basics/env-and-which-functions" {
 }
 
 test "diff/basics/env-missing-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "a := env_var('DEFINITELY_UNSET_XYZ')\ndefault:\n  @echo {{a}}\n", executable: false },
         ]
@@ -215,7 +215,7 @@ test "diff/basics/env-missing-errors" {
 }
 
 test "diff/basics/datetime-uuid-choose-shapes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nd1 := len(datetime('%Y-%m-%d'))\nd2 := len(datetime_utc('%Y-%m-%d'))\nd3 := datetime_utc('%Y')\nu := len(uuid())\nc1 := len(choose('5', 'abc'))\nc2 := len(choose('0', 'abc'))\nc3 := if choose('8', 'xyz') =~ '^[xyz]{8}$$' { 'shape' } else { 'bad' }\ndefault:\n  @echo {{d1}} {{d2}} {{d3}} {{u}} {{c1}} {{c2}} {{c3}}\n", executable: false },
         ]
@@ -230,7 +230,7 @@ test "diff/basics/datetime-uuid-choose-shapes" {
 }
 
 test "diff/basics/datetime-values-normalized" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := datetime_utc('%Y-%m-%dT%H:%M:%SZ')\nb := datetime('%Y-%m-%d %H:%M:%S')\nc := datetime_utc('%Y%m%d')\ndefault:\n  @echo {{a}}\n  @echo {{b}}\n  @echo len={{len(c)}}\n", executable: false },
         ]
@@ -243,7 +243,7 @@ test "diff/basics/datetime-values-normalized" {
 }
 
 test "diff/basics/color-style" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\ndefault:\n  @echo {{ style('red', 'x') }}\n  @echo {{ style(['bold', 'blue'], 'y') }}\n  @echo {{ style('underline') }}z\n", executable: false },
         ]
@@ -260,7 +260,7 @@ test "diff/basics/color-style" {
 }
 
 test "diff/basics/constants" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := HEX + HEXLOWER + HEXUPPER\nb := PATH_SEP + PATH_VAR_SEP\nc := if BOLD != '' && NORMAL != '' && CLEAR != '' { 'constants' } else { 'missing' }\ndefault:\n  @echo {{a}} {{b}} {{c}}\n", executable: false },
         ]
@@ -274,7 +274,7 @@ test "diff/basics/constants" {
 }
 
 test "diff/basics/help-and-version" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
         ]

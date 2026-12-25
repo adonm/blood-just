@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/expressions/operators-strings-conditionals" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := 'foo' + 'bar'\nb := 'foo' + ''\nc := '' + 'bar'\nd := 'ab' == 'a' + 'b'\ne := 'ab' != 'cd'\nf := if 'a' == 'a' { 'then' } else { 'else' }\ng := if 'a' != 'a' { 'x' } else { 'y' }\nh := if 'ab' =~ '^a' { 'match' } else { 'no' }\ni := if 'ab' !~ '^b' { 'mismatch' } else { 'no' }\nj := if 'abc' =~ 'b' { 'substr' } else { 'no' }\nk := '!' + 'x'\nl := (('a' + 'b') + 'c')\nm := '/abs' / 'path'\nn := 'a' / 'b' / 'c'\no := ('a' / ('b' / 'c'))\np := if 'a' != 'b' { 'not' } else { 'bad' }\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}|{{i}}|{{j}}|{{k}}|{{l}}|{{m}}|{{n}}|{{o}}|{{p}}'\n", executable: false },
         ]
@@ -18,7 +18,7 @@ test "diff/expressions/operators-strings-conditionals" {
 }
 
 test "diff/expressions/heredoc-strings-and-escapes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := \"\"\"\n  line1\n    line2\n  \"\"\"\nb := \"\"\"\\\n  joined\n  lines\n  \"\"\"\nc := \"tab\\there\\nnewline\\u{41}\"\nd := 'raw\\nnot-escape'\ne := x\"shell $${NO_SUCH_VAR_XYZ}\"\ndefault:\n  @printf '%s|%s|%s|%s\\n' '{{a}}' '{{b}}' '{{c}}' '{{d}}'\n", executable: false },
         ]
@@ -32,7 +32,7 @@ test "diff/expressions/heredoc-strings-and-escapes" {
 }
 
 test "diff/expressions/lists-operations" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset unstable\nset lists\na := []\nb := ['x', 'y']\nc := b ++ ['z']\nd := b + 'z'\ne := b / 'dir'\nf := b && 'rhs'\ng := a || 'fallback'\nh := b || 'ignored'\ni := show(b)\nj := quote(b)\nk := split('a b, c', ',')\nl := split('  a  b ')\nm := join_list(['a', 'b', 'c'], '-')\nn := len(b)\no := append('.c', ['x', 'y'])\np := prepend('pre-', ['x', 'y'])\nq := bool('true')\nr := bool('false')\ns := assert(b, 'fail')\nt := split('abc', '')\nu := if !('a' == 'b') { 'neg' } else { 'bad' }\ndefault:\n  @echo '{{show(a)}}'\n  @echo '{{show(c)}}'\n  @echo '{{show(d)}}'\n  @echo '{{show(e)}}'\n  @echo '{{show(f)}}|{{show(g)}}|{{show(h)}}'\n  @echo '{{i}}|{{j}}'\n  @echo '{{show(k)}}|{{show(l)}}'\n  @echo '{{m}}|{{n}}|{{show(o)}}|{{show(p)}}|{{show(q)}}|{{show(r)}}|{{show(s)}}|{{show(t)}}|{{u}}'\n", executable: false },
         ]
@@ -48,7 +48,7 @@ test "diff/expressions/lists-operations" {
 }
 
 test "diff/expressions/lists-requires-unstable" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set lists\ndefault:\n  @echo hi\n", executable: false },
         ]
@@ -62,7 +62,7 @@ test "diff/expressions/lists-requires-unstable" {
 }
 
 test "diff/expressions/logical-requires-lists" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := 'foo' && 'bar'\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -76,7 +76,7 @@ test "diff/expressions/logical-requires-lists" {
 }
 
 test "diff/expressions/lists-error-empty-plus" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set unstable\nset lists\nx := [] + 'x'\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -90,7 +90,7 @@ test "diff/expressions/lists-error-empty-plus" {
 }
 
 test "diff/expressions/lists-error-unequal-plus" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set unstable\nset lists\nx := ['a', 'b'] + ['c']\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -104,7 +104,7 @@ test "diff/expressions/lists-error-unequal-plus" {
 }
 
 test "diff/expressions/lists-error-split-list" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set unstable\nset lists\nx := split(['a'], ',')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -118,7 +118,7 @@ test "diff/expressions/lists-error-split-list" {
 }
 
 test "diff/expressions/lists-error-join-list-sep" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set unstable\nset lists\nx := join_list(['a'], [','])\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -132,7 +132,7 @@ test "diff/expressions/lists-error-join-list-sep" {
 }
 
 test "diff/expressions/lists-error-bool-invalid" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set unstable\nset lists\nx := bool('maybe')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -146,7 +146,7 @@ test "diff/expressions/lists-error-bool-invalid" {
 }
 
 test "diff/expressions/lists-error-bool-multi" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set unstable\nset lists\nx := bool(['a', 'b'])\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -160,7 +160,7 @@ test "diff/expressions/lists-error-bool-multi" {
 }
 
 test "diff/expressions/lists-error-show-without-lists" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := show('a')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -174,7 +174,7 @@ test "diff/expressions/lists-error-show-without-lists" {
 }
 
 test "diff/expressions/lists-error-join-list-without-lists" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := join_list('a')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -188,7 +188,7 @@ test "diff/expressions/lists-error-join-list-without-lists" {
 }
 
 test "diff/expressions/lists-error-split-without-lists" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := split('a', ',')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -202,7 +202,7 @@ test "diff/expressions/lists-error-split-without-lists" {
 }
 
 test "diff/expressions/regex-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := replace_regex('foo123bar456', '[0-9]+', 'N')\nb := replace_regex('abc', 'b', 'X')\nc := if 'abc' =~ '^a(b)c$$' { 'match' } else { 'no' }\nd := if 'abc' !~ '^b' { 'mismatch' } else { 'no' }\ne := if 'aaa' =~ '^a{3}$$' { 'quant' } else { 'no' }\nf := if 'a1' =~ '\\d' { 'digit' } else { 'no' }\ng := if 'foo BAR' =~ '(?i)bar' { 'icase' } else { 'no' }\nh := if 'abc' =~ 'a|b' { 'alt' } else { 'no' }\ni := if 'xyz' =~ '[[:alpha:]]' { 'posix' } else { 'no' }\nj := replace_regex('aabb', 'a+', 'A')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}|{{i}}|{{j}}'\n", executable: false },
         ]
@@ -216,7 +216,7 @@ test "diff/expressions/regex-functions" {
 }
 
 test "diff/expressions/regex-capture-replacement" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := replace_regex('foo123bar456', '([0-9]+)', '[$$1]')\nb := replace_regex('abc', 'b', '$$$$')\nc := replace_regex('a1b2', '(a)(1)(b)(2)', '$$4$$3$$2$$1')\nd := replace_regex('abc', '(?P<x>b)', '<$$x>')\ndefault:\n  @echo {{a}}\n  @echo {{b}}\n  @echo {{c}}\n  @echo {{d}}\n", executable: false },
         ]
@@ -230,7 +230,7 @@ test "diff/expressions/regex-capture-replacement" {
 }
 
 test "diff/expressions/regex-invalid-unclosed" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "default:\n  echo {{ if '' =~ '(' { 'a' } else { 'b' } }}\n", executable: false },
         ]
@@ -243,7 +243,7 @@ test "diff/expressions/regex-invalid-unclosed" {
 }
 
 test "diff/expressions/regex-invalid-repetition" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := if '' =~ '*' { 'a' } else { 'b' }\ndefault:\n  echo {{x}}\n", executable: false },
         ]
@@ -256,7 +256,7 @@ test "diff/expressions/regex-invalid-repetition" {
 }
 
 test "diff/expressions/regex-invalid-unopened" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := if '' =~ ')' { 'a' } else { 'b' }\ndefault:\n  echo {{x}}\n", executable: false },
         ]
@@ -269,7 +269,7 @@ test "diff/expressions/regex-invalid-unopened" {
 }
 
 test "diff/expressions/regex-invalid-replace" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := replace_regex('abc', '(', 'x')\ndefault:\n  echo {{x}}\n", executable: false },
         ]
@@ -282,7 +282,7 @@ test "diff/expressions/regex-invalid-replace" {
 }
 
 test "diff/expressions/unicode-evaluate" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := 'café'\n@default:\n  @echo {{x}}\n", executable: false },
         ]
@@ -298,7 +298,7 @@ test "diff/expressions/unicode-evaluate" {
 }
 
 test "diff/expressions/unicode-case-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := uppercase('café')\nb := lowercase('CAFÉ')\nc := capitalize('éclair')\nd := snakecase('café au lait')\ne := kebabcase('café au lait')\nf := shoutysnakecase('café')\ng := titlecase('café au lait')\nh := uppercamelcase('café')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}'\n", executable: false },
         ]
@@ -312,7 +312,7 @@ test "diff/expressions/unicode-case-functions" {
 }
 
 test "diff/expressions/case-conversion-edge-cases" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := shoutysnakecase('UP lower')\nb := snakecase('0123456789abcdef')\nc := kebabcase('XMLHttpRequest')\nd := snakecase('foo123Bar')\ne := titlecase('fooBar_baz')\nf := titlecase('XMLHttpRequest')\ng := uppercamelcase('XMLHttpRequest')\nh := lowercamelcase('XMLHttpRequest')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}'\n", executable: false },
         ]
@@ -326,7 +326,7 @@ test "diff/expressions/case-conversion-edge-cases" {
 }
 
 test "diff/expressions/string-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := trim('  hi  ')\nb := trim_start('  hi  ')\nc := trim_end('  hi  ')\nd := trim_start_match('foobarfoo', 'foo')\ne := trim_start_matches('foofoofoo', 'foo')\nf := trim_end_match('foobarfoo', 'foo')\ng := trim_end_matches('foofoofoo', 'foo')\nh := replace('a-b-a-b', 'a', 'X')\ni := uppercase('aBc-é')\nj := lowercase('aBc-É')\nk := capitalize('hELLO')\nl := snakecase('fooBar_baz-qux 123')\nm := kebabcase('fooBar_baz-qux 123')\nn := shoutysnakecase('fooBar_baz-qux 123')\no := shoutykebabcase('fooBar_baz-qux 123')\np := lowercamelcase('fooBar_baz-qux 123')\nq := uppercamelcase('fooBar_baz-qux 123')\nr := titlecase('fooBar_baz-qux 123')\ns := encode_uri_component('a b/c?d=e&f#g~h_i.j-k')\nt := if semver_matches('1.2.3', '>=1.0.0') == 'true' { 'yes' } else { 'no' }\nu := if trim_end_match('', 'x') == '' { 'ok' } else { 'bad' }\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}'\n  @echo '{{h}}|{{i}}|{{j}}|{{k}}'\n  @echo '{{l}}|{{m}}|{{n}}|{{o}}|{{p}}|{{q}}|{{r}}'\n  @echo '{{s}}|{{t}}|{{u}}'\n", executable: false },
         ]
@@ -340,7 +340,7 @@ test "diff/expressions/string-functions" {
 }
 
 test "diff/expressions/hash-and-path-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "data.txt", content: "hello\n", executable: false },
             TestFile { path: "justfile", content: "\na := sha256('hello')\nb := sha256('')\nc := blake3('hello')\nd := sha256_file('data.txt')\ne := blake3_file('data.txt')\nf := parent_directory('/foo/bar/baz.hello')\ng := file_name('/foo/bar/baz.hello')\nh := file_stem('/foo/bar/baz.hello')\ni := extension('/foo/bar/baz.hello')\nj := without_extension('/foo/bar/baz.hello')\nk := without_extension('a.b.c')\nl := clean('a/./b/../c//d')\nm := join('a', 'b', 'c')\nn := join('/a', '/b')\no := absolute_path('foo/../bar')\np := if path_exists('data.txt') { 'exists' } else { 'missing' }\nq := if path_exists('nope') { 'exists' } else { 'missing' }\nr := read('data.txt')\ns := canonicalize('data.txt')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}'\n  @echo '{{d}}|{{e}}'\n  @echo '{{f}}|{{g}}|{{h}}|{{i}}|{{j}}|{{k}}|{{l}}|{{m}}|{{n}}|{{o}}|{{p}}|{{q}}'\n  @echo '{{s}}'\n  @printf '%s' '{{r}}'\n", executable: false },
@@ -355,7 +355,7 @@ test "diff/expressions/hash-and-path-functions" {
 }
 
 test "diff/expressions/misc-functions-and-error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset unstable\nset lists\n\n@dep:\n  @echo \"dep={{is_dependency()}}\"\n\n@main: dep\n  @echo \"main={{recipe_name()}} {{is_dependency()}} jobs={{num_jobs()}} abs={{absolute_path('a/../b')}}\"\n\n@err:\n  @echo {{error('boom message')}}\n", executable: false },
         ]
@@ -372,7 +372,7 @@ test "diff/expressions/misc-functions-and-error" {
 }
 
 test "diff/expressions/path-function-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := file_name('/')\nb := extension('noext')\nc := without_extension('')\nd := parent_directory('/')\ne := read('missing.txt')\nf := canonicalize('missing.txt')\ng := require('not-a-real-binary-xyz')\ndefault:\n  @echo {{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}}\n", executable: false },
         ]
@@ -392,7 +392,7 @@ test "diff/expressions/path-function-errors" {
 }
 
 test "diff/expressions/directory-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := home_directory()\nb := cache_directory()\nc := config_directory()\nd := data_directory()\nf := config_local_directory()\ng := data_local_directory()\nh := executable_directory()\ndefault:\n  @echo '{{a}}'\n  @echo '{{b}}'\n  @echo '{{c}}'\n  @echo '{{d}}'\n  @echo '{{f}}'\n  @echo '{{g}}'\n  @echo '{{h}}'\n", executable: false },
         ]
@@ -407,7 +407,7 @@ test "diff/expressions/directory-functions" {
 }
 
 test "diff/expressions/directory-function-state-unsupported" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "e := state_directory()\ndefault:\n  @echo {{e}}\n", executable: false },
         ]
@@ -421,7 +421,7 @@ test "diff/expressions/directory-function-state-unsupported" {
 }
 
 test "diff/expressions/semver-matches" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := semver_matches('1.2.3', '>=1.0.0')\nb := semver_matches('1.2.3', '^1.2')\nc := semver_matches('2.0.0', '^1.2')\nd := semver_matches('0.2.5', '^0.2.3')\ne := semver_matches('0.3.0', '^0.2.3')\nf := semver_matches('1.3.0', '~1.2.3')\ng := semver_matches('1.2.9', '~1.2.3')\nh := semver_matches('1.2.3', '1.2.*')\ni := semver_matches('1.3.0', '1.2.*')\nj := semver_matches('1.2.3', '>=1.2.0, <2.0.0')\nk := semver_matches('1.2.3', '*')\nl := semver_matches('1.2.3', '=1.2.3')\nm := semver_matches('1.2.3-alpha', '>=1.0.0')\nn := semver_matches('1.2.3+build', '=1.2.3')\ndefault:\n  @echo {{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}} {{h}}\n  @echo {{i}} {{j}} {{k}} {{l}} {{m}} {{n}}\n", executable: false },
         ]
@@ -435,7 +435,7 @@ test "diff/expressions/semver-matches" {
 }
 
 test "diff/expressions/path-join-empty" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := join('/x', '')\nb := join('x', '')\nc := join('x/', '')\nd := join('', 'x')\ne := join('x', '', 'y')\nf := join('x', '/y')\ng := join('x', 'y/')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}'\n", executable: false },
         ]
@@ -449,7 +449,7 @@ test "diff/expressions/path-join-empty" {
 }
 
 test "diff/expressions/semver-empty-requirement" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "p := semver_matches('1.2.3', '')\ndefault:\n  @echo {{p}}\n", executable: false },
         ]
@@ -463,7 +463,7 @@ test "diff/expressions/semver-empty-requirement" {
 }
 
 test "diff/expressions/semver-invalid-version" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := semver_matches('1.2', '>=1.0.0')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -476,7 +476,7 @@ test "diff/expressions/semver-invalid-version" {
 }
 
 test "diff/expressions/semver-invalid-requirement" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := semver_matches('1.2.3', 'not-a-ver')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -489,7 +489,7 @@ test "diff/expressions/semver-invalid-requirement" {
 }
 
 test "diff/expressions/shell-function" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := shell('printf hi')\nb := shell('sh', '-c', 'printf out; printf err >&2')\nc := shell('printf %s\\\\n one two')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}'\n", executable: false },
         ]
@@ -504,7 +504,7 @@ test "diff/expressions/shell-function" {
 }
 
 test "diff/expressions/shell-function-failure" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := shell('exit 3')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -518,7 +518,7 @@ test "diff/expressions/shell-function-failure" {
 }
 
 test "diff/expressions/backticks" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\na := `printf hi`\nb := `printf 'a\\nb\\n'`\nc := `printf %s \"$$EXPORTED\"`\nexport EXPORTED := 'env-value'\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}'\n", executable: false },
         ]
@@ -533,7 +533,7 @@ test "diff/expressions/backticks" {
 }
 
 test "diff/expressions/backtick-failure" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := `exit 3`\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -547,7 +547,7 @@ test "diff/expressions/backtick-failure" {
 }
 
 test "diff/expressions/user-functions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\ndouble(x) := x + x\ngreet(name, punct) := 'hi ' + name + punct\ncompose(x) := double(x) + greet(x, '!')\ndefault:\n  @echo {{double('ab')}}\n  @echo {{greet('bob', '?')}}\n  @echo {{greet('ann', '?')}}\n  @echo {{compose('z')}}\n", executable: false },
         ]
@@ -563,7 +563,7 @@ test "diff/expressions/user-functions" {
 }
 
 test "diff/expressions/user-function-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo(x) := x\nbar() := foo('a', 'b')\ndefault:\n  @echo {{bar()}}\n", executable: false },
         ]

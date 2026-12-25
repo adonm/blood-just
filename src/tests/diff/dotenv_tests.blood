@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/dotenv/dotenv-load" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-load\n\n@show:\n  @echo \"$$A|$$B|$$C\"\n  @echo \"{{env('A')}}\"\n", executable: false },
             TestFile { path: ".env", content: "A=1\nB=two words\nC='quoted'\n", executable: false },
@@ -20,7 +20,7 @@ test "diff/dotenv/dotenv-load" {
 }
 
 test "diff/dotenv/dotenv-not-loaded-by-default" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "@show:\n  @echo \"$${A:-unset}\"\n", executable: false },
             TestFile { path: ".env", content: "A=file\n", executable: false },
@@ -37,7 +37,7 @@ test "diff/dotenv/dotenv-not-loaded-by-default" {
 }
 
 test "diff/dotenv/dotenv-filename-path-required" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-filename := 'custom.env'\nset dotenv-required\n\n@show:\n  @echo \"$$X\"\n", executable: false },
             TestFile { path: "custom.env", content: "X=custom\n", executable: false },
@@ -56,7 +56,7 @@ test "diff/dotenv/dotenv-filename-path-required" {
 }
 
 test "diff/dotenv/dotenv-required-missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set dotenv-required\n@show:\n  @echo hi\n", executable: false },
         ]
@@ -70,7 +70,7 @@ test "diff/dotenv/dotenv-required-missing" {
 }
 
 test "diff/dotenv/dotenv-override" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-load\nset dotenv-override\n\n@show:\n  @echo $$KEY\n", executable: false },
             TestFile { path: ".env", content: "KEY=file\n", executable: false },
@@ -86,7 +86,7 @@ test "diff/dotenv/dotenv-override" {
 }
 
 test "diff/dotenv/dotenv-no-override" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-load\n\n@show:\n  @echo $$KEY\n", executable: false },
             TestFile { path: ".env", content: "KEY=file\n", executable: false },
@@ -101,7 +101,7 @@ test "diff/dotenv/dotenv-no-override" {
 }
 
 test "diff/dotenv/dotenv-command" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-command := 'printf \"CMD_VAR=from-command\\nOTHER=2\\n\"'\n\n@show:\n  @echo \"$$CMD_VAR|$$OTHER\"\n", executable: false },
         ]
@@ -118,7 +118,7 @@ test "diff/dotenv/dotenv-command" {
 }
 
 test "diff/dotenv/dotenv-attribute" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[dotenv(path='.foo.env')]\n@show:\n  @echo $$KEY\n", executable: false },
             TestFile { path: ".foo.env", content: "KEY=attribute\n", executable: false },
@@ -137,7 +137,7 @@ test "diff/dotenv/dotenv-attribute" {
 }
 
 test "diff/dotenv/dotenv-attribute-missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "[dotenv(path='.missing.env')]\n@show:\n  @echo hi\n", executable: false },
         ]
@@ -150,7 +150,7 @@ test "diff/dotenv/dotenv-attribute-missing" {
 }
 
 test "diff/dotenv/dotenv-parent-dir" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "", executable: false },
             TestFile { path: ".env", content: "KEY=ROOT\n", executable: false },
@@ -167,7 +167,7 @@ test "diff/dotenv/dotenv-parent-dir" {
 }
 
 test "diff/dotenv/dotenv-parsing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-load\n\n@show:\n  @echo \"{{env('PLAIN', 'unset')}}|{{env('EXPORTED', 'unset')}}|{{env('QUOTED', 'unset')}}|{{env('SPACED', 'unset')}}|{{env('COMMENTED', 'unset')}}\"\n", executable: false },
             TestFile { path: ".env", content: "# comment line\nPLAIN=value\nexport EXPORTED=exported-value\nQUOTED=\"quoted value\"\nSPACED= spaced value\nCOMMENTED=foo # trailing\nEMPTY=\n", executable: false },

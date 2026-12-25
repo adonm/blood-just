@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/parse/byte_order_mark" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("byte_order_mark::dont_mention_byte_order_mark_in_errors#0", "{", [], 1i32, "", "error: expected '@', '[', comment, end of file, end of line, or identifier, but found '{'\n ——▶ justfile:1:1\n  │\n1 │ {\n  │ ^\n")?
         int_run("byte_order_mark::ignore_leading_byte_order_mark#1", "﻿foo:\n  echo bar\n", [], 0i32, "bar\n", "echo bar\n")?
         int_run("byte_order_mark::non_leading_byte_order_mark_produces_error#2", "foo:\n  echo bar\n﻿\n", [], 1i32, "", "error: expected '@', '[', comment, end of file, end of line, or identifier, but found byte order mark\n ——▶ justfile:3:1\n  │\n3 │ ﻿\n  │ ^\n")?
@@ -10,7 +10,7 @@ test "integration/parse/byte_order_mark" {
 }
 
 test "integration/parse/delimiters" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("delimiters::brace_continuation#0", "x := if '' == '' {\n  'a'\n} else {\n  'b'\n}\n\nfoo:\n  echo {{x}}\n", [], 0i32, "a\n", "echo a\n")?
         int_run("delimiters::bracket_continuation#1", "set shell := [\n  'sh',\n  '-cu',\n]\n\nfoo:\n  echo foo\n", [], 0i32, "foo\n", "echo foo\n")?
         int_run("delimiters::comments_in_delimiters_are_ignored#2", "x := (\n      # foo\n      'bar'\n    )", ["--evaluate", "x"], 0i32, "bar", "")?
@@ -23,20 +23,20 @@ test "integration/parse/delimiters" {
 }
 
 test "integration/parse/line_prefixes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("line_prefixes::infallible_after_quiet#0", "foo:\n  @-exit 1\n", [], 0i32, "", "")?
         int_run("line_prefixes::quiet_after_infallible#1", "foo:\n  -@exit 1\n", [], 0i32, "", "")?
     }
 }
 
 test "integration/parse/multibyte_char" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("multibyte_char::bugfix", "foo:\nx := '''ǩ'''", [], 0i32, "", "")?
     }
 }
 
 test "integration/parse/parser" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("parser::attribute_without_item#0", "[confirm]\n", [], 1i32, "", "error: expected '@', '[', comment, end of line, or identifier, but found end of file\n ——▶ justfile:1:11\n  │\n1 │ [confirm]\n  │          ^\n")?
         int_run("parser::backslash_eof#1", "foo:\n\\", [], 1i32, "", "error: expected escape sequence but found end-of-file\n ——▶ justfile:2:1\n  │\n2 │ \\\n  │ ^\n")?
         int_run("parser::comment_after_unexport#2", "unexport foo # bar\n\nbaz:\n", [], 0i32, "", "")?

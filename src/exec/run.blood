@@ -984,14 +984,126 @@ pub fn eval_recipe_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalStat
     eval_line(line, jf, scope, st, continued)?
 }
 
+pub linear struct RanEntry {
+    key: str,
+    state: u8, // 0 = running, 1 = done, 2 = failed
+    failed_err: Option<JustError>,
+    latch: std.sync.Shared<std.sync.Latch>,
+}
+
+pub linear enum RanEnter {
+    AlreadyDone,
+    Failed(JustError),
+    Wait(std.sync.Shared<std.sync.Latch>),
+    Run(std.sync.Shared<std.sync.Latch>),
+}
+
+priv struct PendingDep {
+    module_idx: i64,
+    recipe: Recipe,
+    args: Vec<Value>,
+}
+
+priv fn ran_new() -> std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>> {
+    let entries: Vec<RanEntry> = std.Vec.new_linear()
+    std.sync.Shared.new_mutex(move entries)
+}
+
+priv fn ran_release(move ran: std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>) {
+    std.sync.Shared.release_mutex_with(move ran, |move entries| {
+        let cur = move entries
+        loop {
+            match std.Vec.into_empty(move cur) {
+                .Ok(_) => break,
+                .Err(rest) => {
+                    let next = move rest
+                    try {
+                        let e = std.Vec.pop_linear(mut next)?
+                        let RanEntry { key: _, state: _, failed_err: _, latch } = move e
+                        std.sync.Shared.release(move latch)
+                    } catch {
+                        std.NotFound => (),
+                    }
+                    cur = move next
+                },
+            }
+        }
+    })
+}
+
+priv fn ran_try_enter(ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>, key: str) -> RanEnter {
+    std.sync.Shared.with_mutex(ran, |mut entries| {
+        let n = std.Vec.len_linear(entries)
+        let i = 0u64
+        while i < n {
+            let view_slice = std.Vec.view_linear(entries)
+            if view_slice[i].key == key {
+                if view_slice[i].state == 1u8 {
+                    return .AlreadyDone
+                }
+                if view_slice[i].state == 2u8 {
+                    let err = match view_slice[i].failed_err {
+                        .Some(e) => e.clone(),
+                        .None => err_runtime("dependency failed"),
+                    }
+                    return .Failed(err)
+                }
+                return .Wait(std.sync.Shared.share(view_slice[i].latch))
+            }
+            i += 1u64
+        }
+        let latch = std.sync.Shared.new(std.sync.Latch.new(1u64))
+        let ret = std.sync.Shared.share(latch)
+        std.Vec.push_linear(mut entries, move RanEntry { key: key.clone(), state: 0u8, failed_err: .None, latch: move latch })
+        .Run(move ret)
+    })
+}
+
+priv fn ran_mark_done(ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>, key: str, move latch: std.sync.Shared<std.sync.Latch>) {
+    std.sync.Shared.with_mutex(ran, |mut entries| {
+        let n = std.Vec.len_linear(entries)
+        let i = 0u64
+        while i < n {
+            if entries[i].key == key {
+                entries[i].state = 1u8
+                break
+            }
+            i += 1u64
+        }
+    })
+    std.sync.Shared.with(latch, |l| l.count_down())
+    std.sync.Shared.release(move latch)
+}
+
+priv fn ran_mark_failed(ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>, key: str, err: JustError, move latch: std.sync.Shared<std.sync.Latch>) {
+    std.sync.Shared.with_mutex(ran, |mut entries| {
+        let n = std.Vec.len_linear(entries)
+        let i = 0u64
+        while i < n {
+            if entries[i].key == key {
+                entries[i].state = 2u8
+                entries[i].failed_err = .Some(err.clone())
+                break
+            }
+            i += 1u64
+        }
+    })
+    std.sync.Shared.with(latch, |l| l.count_down())
+    std.sync.Shared.release(move latch)
+}
+
 pub fn run_invocations(
     root: Justfile,
     modules: Vec<ModuleData>,
     cfg: Config,
     search: SearchInfo,
     invocations: Vec<Invocation>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
-    let ran: Vec<str> = Vec.new()
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+    let ran = ran_new()
+    defer { ran_release(move ran) }
+    let permits = match cfg.jobs { .Some(n) => n, .None => 1000000000u64 }
+    let jobs = std.sync.Shared.new(std.sync.Semaphore.new(permits))
+    defer { std.sync.Shared.release(move jobs) }
     for inv in invocations {
         let idx = find_module(modules, inv.module_path)
         if idx < 0i64 {
@@ -1000,7 +1112,7 @@ pub fn run_invocations(
         }
         let stack: Vec<str> = Vec.new()
         let t0 = std.time.wall_ns()
-        run_recipe(root, modules, cfg, search, idx, inv.recipe, inv.args, false, stack, mut ran)?
+        run_recipe(root, modules, cfg, search, idx, inv.recipe, inv.args, false, stack, ran, jobs)?
         if cfg.time {
             let dt = std.time.wall_ns() - t0
             let ms = if dt < 0i64 { 0u64 } else { (dt / 1000000i64).to_u64() }
@@ -1028,16 +1140,13 @@ pub fn run_recipe(
     args: Vec<Value>,
     is_dependency: bool,
     stack: Vec<str>,
-    mut ran: Vec<str>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+    ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
+    jobs: view std.sync.Shared<std.sync.Semaphore>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
     let md = modules[module_idx.to_u64()]
     let jf = md.jf
     let mpstr = join_path_components(md.path, "::")
     let key = if md.path.len() == 0u64 { recipe.name.clone() } else { "${mpstr}::${recipe.name}" }
-    let ran_key = key.clone()
-    ran_key.push("|")
-    for av in args { ran_key.push(show_value(av)); ran_key.push("\u{1f}") }
-    if name_in_list(ran, ran_key) { return () }
     for s in stack {
         if s == key {
             // circular dependency
@@ -1053,6 +1162,54 @@ pub fn run_recipe(
             fail err_runtime("recipe `${recipe.name}` has circular dependency `${joined}`")
         }
     }
+    let ran_key = key.clone()
+    ran_key.push("|")
+    for av in args { ran_key.push(show_value(av)); ran_key.push("\u{1f}") }
+    let my_latch: std.sync.Shared<std.sync.Latch> = loop {
+        match ran_try_enter(ran, ran_key) {
+            .AlreadyDone => return (),
+            .Failed(e) => fail e,
+            .Wait(l) => {
+                std.sync.Shared.with(l, |latch| latch.wait())
+                std.sync.Shared.release(move l)
+            },
+            .Run(l) => break move l,
+        }
+    }
+    let res: Result<(), JustError> = try {
+        run_recipe_claimed(root, modules, cfg, search, module_idx, recipe, args, is_dependency, stack, key, ran, jobs)?
+        .Ok(())
+    } catch {
+        e => .Err(e)
+    }
+    match res {
+        .Ok(_) => {
+            ran_mark_done(ran, ran_key, move my_latch)
+            ()
+        },
+        .Err(e) => {
+            ran_mark_failed(ran, ran_key, e, move my_latch)
+            fail e
+        },
+    }
+}
+
+priv fn run_recipe_claimed(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    cfg: Config,
+    search: SearchInfo,
+    module_idx: i64,
+    recipe: Recipe,
+    args: Vec<Value>,
+    is_dependency: bool,
+    stack: Vec<str>,
+    key: str,
+    ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
+    jobs: view std.sync.Shared<std.sync.Semaphore>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+    let md = modules[module_idx.to_u64()]
+    let jf = md.jf
     let next_stack = stack.clone()
     next_stack.push(key.clone())
 
@@ -1243,13 +1400,74 @@ pub fn run_recipe(
     let body_cfg = cfg.clone()
     if confirm_attr is .Some(_) && !cfg.yes { body_cfg.skip_child_stdin = true }
     let priors = recipe.priors
-    run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, 0u64, priors, next_stack, mut ran)?
-    run_recipe_body(jf, md, body_cfg, search, recipe, scope, positional, st, next_stack)?
+    run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, 0u64, priors, next_stack, ran, jobs)?
+    if cfg.jobs is .Some(_) {
+        std.sync.Shared.with(jobs, |sem| sem.acquire(1u64))
+        defer { std.sync.Shared.with(jobs, |sem| sem.release(1u64)) }
+        run_recipe_body(jf, md, body_cfg, search, recipe, scope, positional, st, next_stack)?
+    } else {
+        run_recipe_body(jf, md, body_cfg, search, recipe, scope, positional, st, next_stack)?
+    }
     let total_deps = recipe.deps.len()
-    let fresh_ran: Vec<str> = Vec.new()
-    run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, priors, total_deps, next_stack, mut fresh_ran)?
-    ran.push(ran_key.clone())
+    let fresh_ran = ran_new()
+    defer { ran_release(move fresh_ran) }
+    run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, priors, total_deps, next_stack, fresh_ran, jobs)?
     ()
+}
+
+priv fn drain_parallel_tasks(move tasks: Vec<std.tasks.Task<(), JustError>>) -> Option<JustError> needs { std.tasks.Tasks } {
+    let cur = move tasks
+    cur.reverse()
+    let first_err: Option<JustError> = .None
+    loop {
+        match std.Vec.into_empty(move cur) {
+            .Ok(_) => break,
+            .Err(rest) => {
+                let next = move rest
+                try {
+                    let t = std.Vec.pop_linear(mut next)?
+                    match std.tasks.Task.join(move t) {
+                        .Ok(_) => (),
+                        .Err(e) => if first_err is .None { first_err = .Some(e) },
+                    }
+                } catch {
+                    std.NotFound => (),
+                }
+                cur = move next
+            },
+        }
+    }
+    first_err
+}
+
+priv fn run_pending_parallel(
+    root: Justfile,
+    modules: Vec<ModuleData>,
+    cfg: Config,
+    search: SearchInfo,
+    stack: Vec<str>,
+    pending: Vec<PendingDep>,
+    ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
+    jobs: view std.sync.Shared<std.sync.Semaphore>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
+    let first_err: Option<JustError> = scope {
+        let tasks: Vec<std.tasks.Task<(), JustError>> = std.Vec.new_linear()
+        let pi = 0u64
+        while pi < pending.len() {
+            let idx = pi
+            let t = fork {
+                let p = pending[idx]
+                run_recipe(root, modules, cfg, search, p.module_idx, p.recipe, p.args, true, stack, ran, jobs)?
+            }
+            std.Vec.push_linear(mut tasks, move t)
+            pi += 1u64
+        }
+        drain_parallel_tasks(move tasks)
+    }
+    match first_err {
+        .Some(e) => fail e,
+        .None => (),
+    }
 }
 
 pub fn run_dependencies(
@@ -1265,9 +1483,11 @@ pub fn run_dependencies(
     from: u64,
     to: u64,
     stack: Vec<str>,
-    mut ran: Vec<str>,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+    ran: view std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>,
+    jobs: view std.sync.Shared<std.sync.Semaphore>,
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
     if cfg.no_dependencies { return }
+    let pending: Vec<PendingDep> = Vec.new()
     let di = from
     while di < to && di < deps.len() {
         let dep = deps[di].clone()
@@ -1349,14 +1569,21 @@ pub fn run_dependencies(
                 }
                 let idx = find_module(modules, dep_mp)
                 if idx < 0i64 { fail err_runtime("unknown module") }
-                run_recipe(root, modules, cfg, search, idx, dep_recipe, g2, true, stack, mut ran)?
+                pending.push(PendingDep { module_idx: idx, recipe: dep_recipe.clone(), args: g2 })
             }
         } else {
             let idx = find_module(modules, dep_mp)
             if idx < 0i64 { fail err_runtime("unknown module") }
-            run_recipe(root, modules, cfg, search, idx, dep_recipe, groups, true, stack, mut ran)?
+            pending.push(PendingDep { module_idx: idx, recipe: dep_recipe.clone(), args: groups })
         }
         di += 1u64
+    }
+    if has_attr(recipe.attributes, "parallel") && pending.len() > 1u64 {
+        run_pending_parallel(root, modules, cfg, search, stack, pending, ran, jobs)?
+    } else {
+        for p in pending {
+            run_recipe(root, modules, cfg, search, p.module_idx, p.recipe, p.args, true, stack, ran, jobs)?
+        }
     }
     ()
 }

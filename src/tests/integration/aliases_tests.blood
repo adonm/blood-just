@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/aliases/alias" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "alias::alias_in_submodule#0", dirs: [], files: [TestFile { path: "foo.just", content: "alias b := bar\n\nbar:\n  @echo BAR\n", executable: false }, TestFile { path: "justfile", content: "mod foo\n", executable: false }], symlinks: [], args: ["foo::b"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "BAR\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "alias::alias_nested_module#1", dirs: [], files: [TestFile { path: "bar.just", content: "baz:\n @echo BAZ\n", executable: false }, TestFile { path: "foo.just", content: "mod bar\nbaz:\n @echo FOO\n", executable: false }, TestFile { path: "justfile", content: "mod foo\n\nalias b := foo::bar::baz\n\nbaz:\n  @echo 'HERE'\n", executable: false }], symlinks: [], args: ["b"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "BAZ\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("alias::alias_to_absent_optional_module_is_disabled#2", "mod? foo\n\nalias f := foo\n", ["f"], 1i32, "", "error: alias `f` depends on absent module `foo`\n")?
@@ -15,7 +15,7 @@ test "integration/aliases/alias" {
 }
 
 test "integration/aliases/alias_style" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("alias_style::default#0", "alias f := foo\n\n# comment\nfoo:\n\nbar:\n", ["--list"], 0i32, "Available recipes:\n    bar\n    foo # comment [alias: f]\n", "")?
         int_run("alias_style::left#1", "alias f := foo\n\n# comment\nfoo:\n\nbar:\n", ["--alias-style=left", "--list"], 0i32, "Available recipes:\n    bar\n    foo # [alias: f] comment\n", "")?
         int_run("alias_style::multiple#2", "alias a := foo\nalias b := foo\n\n# comment\nfoo:\n\nbar:\n", ["--list"], 0i32, "Available recipes:\n    bar\n    foo # comment [aliases: a, b]\n", "")?
@@ -25,7 +25,7 @@ test "integration/aliases/alias_style" {
 }
 
 test "integration/aliases/no_aliases" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("no_aliases::skip_alias", "alias t := test1\n\ntest1:\n  @echo 'test1'\n\ntest2:\n  @echo 'test2'\n", ["--no-aliases", "--list"], 0i32, "Available recipes:\n    test1\n    test2\n", "")?
     }
 }

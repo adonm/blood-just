@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/list/list" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("list::backticks_highlighted#0", "# Comment `` `with backticks` and trailing text\nrecipe:\n", ["--list", "--color=always"], 0i32, "Available recipes:\n    recipe \u{1b}[34m#\u{1b}[0m \u{1b}[34mComment \u{1b}[0m\u{1b}[36m``\u{1b}[0m\u{1b}[34m \u{1b}[0m\u{1b}[36m`with backticks`\u{1b}[0m\u{1b}[34m and trailing text\u{1b}[0m\n", "")?
         int_run("list::doc_above_wide_signature#1", "# comment\nfoo bar=\"..................................................\":\n", ["--list"], 0i32, "Available recipes:\n    # comment\n    foo bar=\"..................................................\"\n", "")?
         int_run("list::empty_doc_attributes_are_ignored#2", "[doc(' ')]\nfoo bar:\n", ["--list"], 0i32, "Available recipes:\n    foo bar\n", "")?

@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/errors/error-undefined-variable" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := y\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -17,7 +17,7 @@ test "diff/errors/error-undefined-variable" {
 }
 
 test "diff/errors/error-unknown-function" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := no_such_function('a')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -30,7 +30,7 @@ test "diff/errors/error-unknown-function" {
 }
 
 test "diff/errors/error-function-arity" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := replace('a')\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -44,7 +44,7 @@ test "diff/errors/error-function-arity" {
 }
 
 test "diff/errors/error-function-invalid-value" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := uppercase(['a', 'b'])\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -57,7 +57,7 @@ test "diff/errors/error-function-invalid-value" {
 }
 
 test "diff/errors/error-missing-colon" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo\n  echo hi\n", executable: false },
         ]
@@ -70,7 +70,7 @@ test "diff/errors/error-missing-colon" {
 }
 
 test "diff/errors/error-bad-indentation" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  echo a\n echo b\n", executable: false },
         ]
@@ -83,7 +83,7 @@ test "diff/errors/error-bad-indentation" {
 }
 
 test "diff/errors/error-mixed-indentation" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n\techo a\n  echo b\n", executable: false },
         ]
@@ -96,7 +96,7 @@ test "diff/errors/error-mixed-indentation" {
 }
 
 test "diff/errors/error-unterminated-string" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := 'abc\ndefault:\n  echo hi\n", executable: false },
         ]
@@ -109,7 +109,7 @@ test "diff/errors/error-unterminated-string" {
 }
 
 test "diff/errors/error-invalid-escape" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := \"\\q\"\ndefault:\n  echo hi\n", executable: false },
         ]
@@ -122,7 +122,7 @@ test "diff/errors/error-invalid-escape" {
 }
 
 test "diff/errors/error-unexpected-token" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := @\ndefault:\n  echo hi\n", executable: false },
         ]
@@ -135,7 +135,7 @@ test "diff/errors/error-unexpected-token" {
 }
 
 test "diff/errors/error-duplicate-parameter" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo a a:\n  @echo {{a}}\n", executable: false },
         ]
@@ -148,7 +148,7 @@ test "diff/errors/error-duplicate-parameter" {
 }
 
 test "diff/errors/error-alias-unknown-target" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "alias a := missing\nfoo:\n  @echo foo\n", executable: false },
         ]
@@ -162,7 +162,7 @@ test "diff/errors/error-alias-unknown-target" {
 }
 
 test "diff/errors/error-unknown-attribute" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "[no-such-attribute]\nfoo:\n", executable: false },
         ]
@@ -175,7 +175,7 @@ test "diff/errors/error-unknown-attribute" {
 }
 
 test "diff/errors/error-duplicate-attribute" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "[linux]\n[linux]\nfoo:\n  @echo foo\n", executable: false },
         ]
@@ -188,7 +188,7 @@ test "diff/errors/error-duplicate-attribute" {
 }
 
 test "diff/errors/error-invalid-attribute-arg" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "[private('x')]\nfoo:\n", executable: false },
         ]
@@ -201,7 +201,7 @@ test "diff/errors/error-invalid-attribute-arg" {
 }
 
 test "diff/errors/error-invalid-recipe-name" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:::\n  @echo hi\n", executable: false },
         ]
@@ -214,7 +214,7 @@ test "diff/errors/error-invalid-recipe-name" {
 }
 
 test "diff/errors/error-parameter-default-uses-later" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "@foo a b=c c='x':\n  @echo {{b}}\n", executable: false },
         ]
@@ -227,7 +227,7 @@ test "diff/errors/error-parameter-default-uses-later" {
 }
 
 test "diff/errors/error-module-missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "mod absent\nfoo:\n  @echo foo\n", executable: false },
         ]
@@ -241,7 +241,7 @@ test "diff/errors/error-module-missing" {
 }
 
 test "diff/errors/error-module-path-syntax" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "mod foo\n", executable: false },
         ]
@@ -256,7 +256,7 @@ test "diff/errors/error-module-path-syntax" {
 }
 
 test "diff/errors/error-recursion" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := `exit 20`\nfoo:\n  @echo {{x}}\n", executable: false },
         ]
@@ -270,7 +270,7 @@ test "diff/errors/error-recursion" {
 }
 
 test "diff/errors/cli-error-unknown-option" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
         ]
@@ -291,7 +291,7 @@ test "diff/errors/cli-error-unknown-option" {
 }
 
 test "diff/errors/cli-error-conflicting-commands" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
         ]
@@ -309,7 +309,7 @@ test "diff/errors/cli-error-conflicting-commands" {
 }
 
 test "diff/errors/cli-env-defaults" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
         ]

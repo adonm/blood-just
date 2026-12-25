@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/settings/setting-export-unexport" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nexport A := 'a'\nB := 'b'\nunexport B\n\n@show $$P='param':\n  @echo \"($${A:-unset}|$${B:-unset}|$$U|$$P|{{A}}|{{B}}|{{P}})\"\n", executable: false },
         ]
@@ -17,7 +17,7 @@ test "diff/settings/setting-export-unexport" {
 }
 
 test "diff/settings/setting-unexport-environment" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nunexport JUST_TEST_VARIABLE\n\n@show:\n  @echo \"$${JUST_TEST_VARIABLE:-unset}\"\n", executable: false },
         ]
@@ -31,7 +31,7 @@ test "diff/settings/setting-unexport-environment" {
 }
 
 test "diff/settings/setting-export-unexport-conflict" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset export\nC := 'c'\nunexport C\n@show:\n  @echo \"$$C\"\n", executable: false },
         ]
@@ -45,7 +45,7 @@ test "diff/settings/setting-export-unexport-conflict" {
 }
 
 test "diff/settings/setting-unexport-only" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nunexport B\n@show:\n  @echo \"($${B:-unset})|$$A\"\n", executable: false },
         ]
@@ -59,7 +59,7 @@ test "diff/settings/setting-unexport-only" {
 }
 
 test "diff/settings/setting-positional-arguments" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset positional-arguments\n\n@foo a b='two' *rest:\n  @echo \"$$1|$$2|$$3|$$4\"\n  @echo \"{{a}}|{{b}}|{{quote(rest)}}\"\n  @echo {{`printf \"bt=%s\" \"$$1\"`}}\n", executable: false },
         ]
@@ -75,7 +75,7 @@ test "diff/settings/setting-positional-arguments" {
 }
 
 test "diff/settings/setting-indentation-spaces" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set indentation := '  '\n\nfoo:\n  echo a\n  if true; then\n    echo b\n  fi\n", executable: false },
         ]
@@ -90,7 +90,7 @@ test "diff/settings/setting-indentation-spaces" {
 }
 
 test "diff/settings/setting-indentation-tabs" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n\techo a\n\tif true; then\n\t\techo b\n\tfi\n", executable: false },
         ]
@@ -106,7 +106,7 @@ test "diff/settings/setting-indentation-tabs" {
 }
 
 test "diff/settings/setting-lazy" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset lazy\n\nunused := `exit 1`\nused := 'ok'\n\n@show:\n  @echo {{used}}\n", executable: false },
         ]
@@ -122,7 +122,7 @@ test "diff/settings/setting-lazy" {
 }
 
 test "diff/settings/setting-lazy-used-failure" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset lazy\n\nx := `exit 1`\n\n@show:\n  @echo {{x}}\n", executable: false },
         ]
@@ -136,7 +136,7 @@ test "diff/settings/setting-lazy-used-failure" {
 }
 
 test "diff/settings/setting-allow-duplicate" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset allow-duplicate-recipes\nset allow-duplicate-variables\n\nx := 'first'\nx := 'second'\n\n@foo:\n  @echo one\n\n@foo:\n  @echo two\n", executable: false },
         ]
@@ -152,7 +152,7 @@ test "diff/settings/setting-allow-duplicate" {
 }
 
 test "diff/settings/duplicate-recipe-error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo one\nfoo:\n  @echo two\n", executable: false },
         ]
@@ -166,7 +166,7 @@ test "diff/settings/duplicate-recipe-error" {
 }
 
 test "diff/settings/duplicate-variable-error" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := 'one'\nx := 'two'\ndefault:\n  @echo {{x}}\n", executable: false },
         ]
@@ -180,7 +180,7 @@ test "diff/settings/duplicate-variable-error" {
 }
 
 test "diff/settings/setting-ignore-comments" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset ignore-comments\n\nfoo:\n  # {{ error('must not evaluate') }}\n  echo something-useful\n  # comment continuation \\\n  echo after\n", executable: false },
         ]
@@ -194,7 +194,7 @@ test "diff/settings/setting-ignore-comments" {
 }
 
 test "diff/settings/setting-ignore-comments-false" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset ignore-comments := false\n\nfoo:\n  # comment continuation \\\n  echo after\n", executable: false },
         ]
@@ -208,7 +208,7 @@ test "diff/settings/setting-ignore-comments-false" {
 }
 
 test "diff/settings/setting-default-list" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset default-list\n\nfoo:\n  @echo foo\n\nbar:\n  @echo bar\n", executable: false },
         ]
@@ -225,7 +225,7 @@ test "diff/settings/setting-default-list" {
 }
 
 test "diff/settings/setting-quiet-no-exit-message" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset quiet\nset no-exit-message\n\nfoo:\n  echo hello\n\n[no-quiet]\n@loud:\n  echo loud\n\nfails:\n  @exit 6\n", executable: false },
         ]
@@ -243,7 +243,7 @@ test "diff/settings/setting-quiet-no-exit-message" {
 }
 
 test "diff/settings/setting-shell" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset shell := ['sh', '-eu', '-c']\n\nx := `printf from-backtick`\n\n@foo:\n  echo \"$$0|$$1\"\n  echo \"{{x}}\"\n", executable: false },
         ]
@@ -261,7 +261,7 @@ test "diff/settings/setting-shell" {
 }
 
 test "diff/settings/setting-shell-clear-args" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n@foo:\n  @echo \"$$0|$$1|$$2\"\n", executable: false },
         ]
@@ -276,7 +276,7 @@ test "diff/settings/setting-shell-clear-args" {
 }
 
 test "diff/settings/setting-dry-run-all" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dry-run := 'all'\n\nx := `echo backtick`\n\nfoo y=`echo default`:\n  echo {{x}} {{y}}\n  echo {{shell('echo fn')}}\n", executable: false },
         ]
@@ -292,7 +292,7 @@ test "diff/settings/setting-dry-run-all" {
 }
 
 test "diff/settings/setting-dry-run-recipes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dry-run := 'recipes'\n\nx := `echo backtick`\n\nfoo y=`echo default`:\n  echo {{x}} {{y}}\n  echo {{shell('echo fn')}}\n", executable: false },
         ]
@@ -306,7 +306,7 @@ test "diff/settings/setting-dry-run-recipes" {
 }
 
 test "diff/settings/setting-dry-run-invalid" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set dry-run := 'nope'\nfoo:\n  @echo hi\n", executable: false },
         ]
@@ -319,7 +319,7 @@ test "diff/settings/setting-dry-run-invalid" {
 }
 
 test "diff/settings/setting-minimum-version" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set minimum-version := '1.60.0'\nfoo:\n  @echo ok\n", executable: false },
         ]
@@ -333,7 +333,7 @@ test "diff/settings/setting-minimum-version" {
 }
 
 test "diff/settings/setting-minimum-version-too-new" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set minimum-version := '999.0.0'\nfoo:\n  @echo ok\n", executable: false },
         ]
@@ -346,7 +346,7 @@ test "diff/settings/setting-minimum-version-too-new" {
 }
 
 test "diff/settings/setting-conflicts" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set dotenv-command := 'true'\nset dotenv-path := '.env'\nfoo:\n", executable: false },
         ]
@@ -359,7 +359,7 @@ test "diff/settings/setting-conflicts" {
 }
 
 test "diff/settings/setting-working-directory-and-no-cd-conflict" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set working-directory := '.'\nset no-cd\nfoo:\n", executable: false },
         ]
@@ -372,7 +372,7 @@ test "diff/settings/setting-working-directory-and-no-cd-conflict" {
 }
 
 test "diff/settings/setting-unknown" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "set no-such-setting\nfoo:\n", executable: false },
         ]

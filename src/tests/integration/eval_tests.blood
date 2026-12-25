@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/eval/assertions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("assertions::assert_empty_string_without_lists#0", "x := assert('a' == 'a', 'fail')", ["--evaluate", "x"], 0i32, "", "")?
         run_int_case(IntCase { name: "assertions::assert_evaluates_to_condition_with_lists#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(assert(['foo', 'bar'], 'fail'))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[\"foo\", \"bar\"]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("assertions::assert_fail#2", "foo:\n  {{ assert('a' != 'a', 'error message') }}\n", [], 1i32, "", "error: assert failed: error message\n ——▶ justfile:2:6\n  │\n2 │   {{ assert('a' != 'a', 'error message') }}\n  │      ^^^^^^\n")?
@@ -15,7 +15,7 @@ test "integration/eval/assertions" {
 }
 
 test "integration/eval/assignment" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("assignment::invalid_attributes_are_an_error#0", "[group: 'bar']\nx := 'foo'\n", ["--evaluate", "x"], 1i32, "", "error: assignment `x` has invalid attribute `group`\n ——▶ justfile:2:1\n  │\n2 │ x := 'foo'\n  │ ^\n")?
         int_run("assignment::local_variables_can_shadow_constants#1", "a := HEX\n\nHEX := 'foo'\n", ["--evaluate", "a"], 0i32, "foo", "")?
         int_run("assignment::non_const_variables_shadowing_constants_are_an_error_in_const_contexts#2", "HEX := `echo foo`\n\nset tempdir := HEX\n", [], 1i32, "", "error: cannot access non-const variable `HEX` in const context\n ——▶ justfile:3:16\n  │\n3 │ set tempdir := HEX\n  │                ^^^\n")?
@@ -26,13 +26,13 @@ test "integration/eval/assignment" {
 }
 
 test "integration/eval/backticks" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "backticks::trailing_newlines_are_stripped", dirs: [], files: [TestFile { path: "justfile", content: "set shell := ['python3', '-c']\n\nfoos := `print('foo' * 4)`\n", executable: false }], symlinks: [], args: ["--evaluate", "foos"], shell: false, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "foofoofoofoo", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
     }
 }
 
 test "integration/eval/booleans" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "booleans::bool_false_values#0", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(bool([]))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "booleans::bool_false_values#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(bool(\"\"))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "booleans::bool_false_values#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(bool(\"0\"))", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -54,7 +54,7 @@ test "integration/eval/booleans" {
 }
 
 test "integration/eval/comparison" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "comparison::and_short_circuits_on_false_comparison#0", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(\"foo\" == \"bar\" && \"baz\" == \"baz\")", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[]", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "comparison::combined_with_and#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nx := show(\"foo\" == \"foo\" && \"bar\" == \"bar\")", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "\"true\"", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("comparison::comparison_condition_without_lists#2", "foo:\n  @echo {{ if \"foo\" == \"foo\" { \"yes\" } else { \"no\" } }}\n", ["foo"], 0i32, "yes\n", "")?
@@ -92,7 +92,7 @@ test "integration/eval/comparison" {
 }
 
 test "integration/eval/conditional" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("conditional::complex_expressions#0", "foo:\n  echo {{ if 'a' + 'b' == `echo ab` { 'c' + 'd' } else { 'e' + 'f' } }}\n", [], 0i32, "cd\n", "echo cd\n")?
         int_run("conditional::dump#1", "a := if '' == '' { '' } else { '' }\n\nfoo:\n  echo {{ a }}\n", ["--dump"], 0i32, "a := if '' == '' { '' } else { '' }\n\nfoo:\n    echo {{ a }}\n", "")?
         run_int_case(IntCase { name: "conditional::else_if_without_final_else_is_empty_when_all_conditions_are_false#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nfoo:\n  @echo '{{ show(if 'a' == 'b' { 'baz' } else if 'a' == 'c' { 'bob' }) }}'\n", executable: false }], symlinks: [], args: ["foo"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "[]\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -114,7 +114,7 @@ test "integration/eval/conditional" {
 }
 
 test "integration/eval/constants" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("constants::constants_are_defined#0", "x := HEX", ["--evaluate", "x"], 0i32, "0123456789abcdef", "")?
         int_run("constants::constants_are_defined_in_recipe_bodies#1", "@foo:\n  echo {{HEX}}\n", [], 0i32, "0123456789abcdef\n", "")?
         int_run("constants::constants_are_defined_in_recipe_parameters#2", "@foo hex=HEX:\n  echo {{hex}}\n", [], 0i32, "0123456789abcdef\n", "")?
@@ -125,7 +125,7 @@ test "integration/eval/constants" {
 }
 
 test "integration/eval/datetime" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "datetime::datetime#0", dirs: [], files: [TestFile { path: "justfile", content: "x := datetime('%Y-%m-%d %z')\n", executable: false }], symlinks: [], args: ["--eval", "x"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^\\d\\d\\d\\d-\\d\\d-\\d\\d [+-]\\d\\d\\d\\d$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "datetime::datetime_utc#1", dirs: [], files: [TestFile { path: "justfile", content: "x := datetime_utc('%Y-%m-%d %Z')\n", executable: false }], symlinks: [], args: ["--eval", "x"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^\\d\\d\\d\\d-\\d\\d-\\d\\d UTC$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("datetime::invalid_format_string_error#2", "x := datetime('%!')", ["--evaluate", "x"], 1i32, "", "error: failed to parse time format string `%!`: bad or unsupported format string\n ——▶ justfile:1:6\n  │\n1 │ x := datetime('%!')\n  │      ^^^^^^^^\n")?
@@ -134,14 +134,14 @@ test "integration/eval/datetime" {
 }
 
 test "integration/eval/equals" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("equals::alias_recipe#0", "alias foo='bar':\n  echo {{foo}}\n", [], 0i32, "bar\n", "echo bar\n")?
         int_run("equals::export_recipe#1", "export foo='bar':\n  echo {{foo}}\n", [], 0i32, "bar\n", "echo bar\n")?
     }
 }
 
 test "integration/eval/export" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("export::override_variable#0", "export FOO := 'a'\nbaz := 'c'\nexport BAR := 'b'\nexport ABC := FOO + '-' + BAR + '-' + baz\n\nwut:\n  echo $$FOO $$BAR $$ABC\n", ["--set", "BAR", "bye", "FOO=hello"], 0i32, "hello bye hello-bye-c\n", "echo $$FOO $$BAR $$ABC\n")?
         int_run("export::parameter#1", "wut $$FOO='a' BAR='b':\n  echo $$FOO\n  echo {{BAR}}\n  if [ -n \"$${BAR+1}\" ]; then echo defined; else echo undefined; fi\n", [], 0i32, "a\nb\nundefined\n", "echo $$FOO\necho b\nif [ -n \"$${BAR+1}\" ]; then echo defined; else echo undefined; fi\n")?
         int_run("export::parameter_not_visible_to_backtick#2", "wut $$FOO BAR=`if [ -n \"$${FOO+1}\" ]; then echo defined; else echo undefined; fi`:\n  echo $$FOO\n  echo {{BAR}}\n", ["wut", "bar"], 0i32, "bar\nundefined\n", "echo $$FOO\necho undefined\n")?
@@ -159,7 +159,7 @@ test "integration/eval/export" {
 }
 
 test "integration/eval/interpolation" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("interpolation::closing_curly_brace_can_abut_interpolation_close#0", "foo:\n  echo {{if 'a' == 'b' { 'c' } else { 'd' }}}\n", [], 0i32, "d\n", "echo d\n")?
         int_run("interpolation::eol_with_continuation_in_interpolation#1", "foo:\n  echo {{(\n    'a'\n  )}}\n", [], 0i32, "a\n", "echo a\n")?
         int_run("interpolation::eol_without_continuation_in_interpolation#2", "foo:\n  echo {{\n    'a'\n  }}\n", [], 0i32, "a\n", "echo a\n")?
@@ -170,7 +170,7 @@ test "integration/eval/interpolation" {
 }
 
 test "integration/eval/logical_operators" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "logical_operators::and_has_higher_precedence_than_or#0", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nx := ([] && 'foo') || 'bar'", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "logical_operators::and_has_higher_precedence_than_or#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nx := [] && 'foo' || 'bar'", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "bar", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "logical_operators::and_has_higher_precedence_than_or#2", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nx := 'a' && 'b' || 'c'", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "b", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -196,7 +196,7 @@ test "integration/eval/logical_operators" {
 }
 
 test "integration/eval/overrides" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "overrides::invalid_override_path_positional#0", dirs: [], files: [], symlinks: [], args: ["0::foo=bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: invalid override path `0::foo`\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "overrides::invalid_override_path_set#1", dirs: [], files: [], symlinks: [], args: ["--set", "0::foo", "bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: invalid override path `0::foo`\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "overrides::override_variable_in_nested_submodule#2", dirs: ["foo"], files: [TestFile { path: "foo/bar.just", content: "x := 'a'\nbaz:\n @echo {{x}}\n", executable: false }, TestFile { path: "foo/mod.just", content: "mod bar", executable: false }, TestFile { path: "justfile", content: "mod foo", executable: false }], symlinks: [], args: ["foo::bar::x=b", "foo::bar::baz"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "b\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -220,7 +220,7 @@ test "integration/eval/overrides" {
 }
 
 test "integration/eval/slash_operator" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("slash_operator::default_parenthesized#0", "foo x=('a' / 'b'):\n  echo {{x}}\n", [], 0i32, "a/b\n", "echo a/b\n")?
         int_run("slash_operator::default_un_parenthesized#1", "foo x='a' / 'b':\n  echo {{x}}\n", [], 1i32, "", "error: expected '*', ':', '$$', identifier, or '+', but found '/'\n ——▶ justfile:1:11\n  │\n1 │ foo x='a' / 'b':\n  │           ^\n")?
         int_run("slash_operator::no_lhs_once#2", "x := / 'a'", ["--evaluate", "x"], 0i32, "/a", "")?
@@ -235,7 +235,7 @@ test "integration/eval/slash_operator" {
 }
 
 test "integration/eval/unexport" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "unexport::duplicate_unexport_fails#0", dirs: [], files: [TestFile { path: "justfile", content: "unexport JUST_TEST_VARIABLE\n\nrecipe:\n    echo \"variable: $$JUST_TEST_VARIABLE\"\n\nunexport JUST_TEST_VARIABLE\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("JUST_TEST_VARIABLE", "foo")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: variable `JUST_TEST_VARIABLE` is unexported multiple times\n ——▶ justfile:6:10\n  │\n6 │ unexport JUST_TEST_VARIABLE\n  │          ^^^^^^^^^^^^^^^^^^\n", want_stderr_re: "", expect_files: [] })?
         int_run("unexport::export_unexport_conflict#1", "unexport JUST_TEST_VARIABLE\n\nrecipe:\n    echo variable: $$JUST_TEST_VARIABLE\n\nexport JUST_TEST_VARIABLE := 'foo'\n", [], 1i32, "", "error: variable JUST_TEST_VARIABLE is both exported and unexported\n ——▶ justfile:6:8\n  │\n6 │ export JUST_TEST_VARIABLE := 'foo'\n  │        ^^^^^^^^^^^^^^^^^^\n")?
         int_run("unexport::unexport_does_not_conflict_with_assignment_syntax#2", "unexport := 'foo'", ["--evaluate", "unexport"], 0i32, "foo", "")?

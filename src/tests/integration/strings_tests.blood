@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/strings/string" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("string::cooked_string_crlf_line_continuation#0", "x := \"a\\\r\nb\"", ["--evaluate", "x"], 0i32, "ab", "")?
         int_run("string::cooked_string_suppress_newline#1", "a := \"\"\"\n  foo\\\n  bar\n\"\"\"\n\n@default:\n  printf %s '{{a}}'\n", [], 0i32, "foobar\n", "")?
         int_run("string::error_column_after_multiline_raw_string#2", "string := 'hello\n\nwhatever' + bar\n\na:\n  echo '{{string}}'\n", ["a"], 1i32, "", "error: variable `bar` not defined\n ——▶ justfile:3:13\n  │\n3 │ whatever' + bar\n  │             ^^^\n")?

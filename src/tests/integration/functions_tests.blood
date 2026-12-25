@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/functions/directories" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("directories::cache_directory#0", "x := cache_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.cache", "")?
         int_run("directories::config_directory#1", "x := config_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.config", "")?
         int_run("directories::config_local_directory#2", "x := config_local_directory()", ["--evaluate", "x"], 0i32, "/home/bazzite/.config", "")?
@@ -15,7 +15,7 @@ test "integration/functions/directories" {
 }
 
 test "integration/functions/function_definitions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("function_definitions::assignments_are_not_reevaluated#0", "set unstable\n\nx := `echo bar >> foo; wc -l < foo | tr -d ' '`\n\nf() := x\n\nbar:\n  @echo {{ x }} {{ f() }} {{ x }}\n", [], 0i32, "1 1 1\n", "")?
         run_int_case(IntCase { name: "function_definitions::duplicate_parameter#1", dirs: [], files: [TestFile { path: "justfile", content: "f(a, a) := a\n\nfoo:\n  @echo {{ f('1', '2') }}\n", executable: false }], symlinks: [], args: ["foo"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: function `f` has duplicate parameter `a`\n ——▶ justfile:1:6\n  │\n1 │ f(a, a) := a\n  │      ^\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "function_definitions::format_no_args#2", dirs: [], files: [TestFile { path: "justfile", content: "foo() := 'bar'\n\na := foo()\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "foo() := 'bar'\n\na := foo()\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -47,7 +47,7 @@ test "integration/functions/function_definitions" {
 }
 
 test "integration/functions/functions_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "functions::absolute_path_argument_is_relative_to_submodule_working_directory#0", dirs: ["foo"], files: [TestFile { path: "foo/baz", content: "", executable: false }, TestFile { path: "foo/mod.just", content: "bar:\n  @echo \"{{ absolute_path('baz') }}\"\n", executable: false }, TestFile { path: "justfile", content: "mod foo", executable: false }], symlinks: [], args: ["foo", "bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^.*[/\\\\]foo[/\\\\]baz\\n$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("functions::append#1", "x := append('8', 'r s t')", ["--evaluate", "x"], 0i32, "r8 s8 t8", "")?
         int_run("functions::append#2", "x := append('.c', 'main sar x11')", ["--evaluate", "x"], 0i32, "main.c sar.c x11.c", "")?
@@ -102,7 +102,7 @@ test "integration/functions/functions_1" {
 }
 
 test "integration/functions/functions_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("functions::num_jobs_requires_lists#0", "foo:\n  @echo {{ num_jobs() }}\n", [], 1i32, "", "error: the `num_jobs()` function requires `set lists`\n ——▶ justfile:2:12\n  │\n2 │   @echo {{ num_jobs() }}\n  │            ^^^^^^^^\n")?
         run_int_case(IntCase { name: "functions::num_jobs_returns_jobs#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nfoo:\n  @echo {{ num_jobs() }}\n", executable: false }], symlinks: [], args: ["--jobs", "9999"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "9999\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("functions::parent_directory_of_bare_filename#2", "foo:\n  @echo {{parent_directory('foo')}}\n", [], 0i32, ".\n", "")?
@@ -157,7 +157,7 @@ test "integration/functions/functions_2" {
 }
 
 test "integration/functions/functions_3" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "functions::test_path_exists_filepath_exist#0", dirs: [], files: [TestFile { path: "justfile", content: "x := path_exists('testfile')", executable: false }, TestFile { path: "testfile", content: "", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "true", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("functions::titlecase#1", "foo:\n  echo {{ titlecase('foo bar') }}\n", [], 0i32, "Foo Bar\n", "echo Foo Bar\n")?
         int_run("functions::trim#2", "foo:\n  echo {{ trim('   bar   ') }}\n", [], 0i32, "bar\n", "echo bar\n")?
@@ -181,7 +181,7 @@ test "integration/functions/functions_3" {
 }
 
 test "integration/functions/shell" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "shell::set_shell#0", dirs: [], files: [TestFile { path: "justfile", content: "set shell := ['echo', '-n']\n\nx := `bar`\n\nfoo:\n  echo {{x}}\n  echo foo\n", executable: false }], symlinks: [], args: [], shell: false, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "echo barecho foo", want_stdout_re: "", want_stderr: "echo bar\necho foo\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "shell::shell_arg_override#1", dirs: [], files: [TestFile { path: "justfile", content: "set shell := ['foo-bar-baz']\n\ndefault:\n  echo hello\n", executable: false }], symlinks: [], args: ["--shell-arg", "-cu"], shell: false, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "hello\n", want_stdout_re: "", want_stderr: "echo hello\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "shell::shell_args#2", dirs: [], files: [TestFile { path: "justfile", content: "default:\n  echo A$${foo}A\n", executable: false }], symlinks: [], args: ["--shell-arg", "-c"], shell: false, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "AA\n", want_stdout_re: "", want_stderr: "echo A$${foo}A\n", want_stderr_re: "", expect_files: [] })?
@@ -190,7 +190,7 @@ test "integration/functions/shell" {
 }
 
 test "integration/functions/style_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("style::style_command_default#0", "foo:\n  @echo '{{ style('command') }}foo{{NORMAL}}'\n", [], 0i32, "\u{1b}[1mfoo\u{1b}[0m\n", "")?
         int_run("style::style_command_non_default#1", "foo:\n  @echo '{{ style('command') }}foo{{NORMAL}}'\n", ["--command-color", "red"], 0i32, "\u{1b}[1;31mfoo\u{1b}[0m\n", "")?
         int_run("style::style_error#2", "foo:\n  @echo '{{ style('error') }}foo{{NORMAL}}'\n", [], 0i32, "\u{1b}[1;31mfoo\u{1b}[0m\n", "")?
@@ -245,7 +245,7 @@ test "integration/functions/style_1" {
 }
 
 test "integration/functions/style_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("style::style_unknown#0", "foo:\n  @echo '{{ style('hippo') }}foo{{NORMAL}}'\n", [], 1i32, "", "error: invalid style: `hippo`\n ——▶ justfile:2:13\n  │\n2 │   @echo '{{ style('hippo') }}foo{{NORMAL}}'\n  │             ^^^^^\n")?
         int_run("style::style_warning#1", "foo:\n  @echo '{{ style('warning') }}foo{{NORMAL}}'\n", [], 0i32, "\u{1b}[1;33mfoo\u{1b}[0m\n", "")?
         int_run("style::style_with_text#2", "x := style('error', 'foo')", ["--evaluate", "x"], 0i32, "\u{1b}[1;31mfoo\u{1b}[0m", "")?
@@ -253,7 +253,7 @@ test "integration/functions/style_2" {
 }
 
 test "integration/functions/which_function" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "which_function::finds_executable#0", dirs: [], files: [TestFile { path: "hello.exe", content: "#!/usr/bin/env bash\necho hello\n", executable: true }, TestFile { path: "justfile", content: "set lists\np := which('hello.exe')\n", executable: false }], symlinks: [], args: ["--evaluate", "p"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1"), ("PATH", "<ROOT>")], stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/hello.exe", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "which_function::handles_absolute_path#1", dirs: ["pathdir", "subdir"], files: [TestFile { path: "justfile", content: "set lists\np := which('<ROOT>/subdir/foo.exe')\n", executable: false }, TestFile { path: "pathdir/foo.exe", content: "#!/usr/bin/env bash\necho hello\n", executable: true }, TestFile { path: "subdir/foo.exe", content: "#!/usr/bin/env bash\necho hello\n", executable: true }], symlinks: [], args: ["--evaluate", "p"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1"), ("PATH", "<ROOT>/pathdir")], stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/subdir/foo.exe", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "which_function::handles_dir_slash#2", dirs: ["pathdir", "subdir"], files: [TestFile { path: "justfile", content: "set lists\np := which('subdir/foo.exe')\n", executable: false }, TestFile { path: "pathdir/foo.exe", content: "#!/usr/bin/env bash\necho hello\n", executable: true }, TestFile { path: "subdir/foo.exe", content: "#!/usr/bin/env bash\necho hello\n", executable: true }], symlinks: [], args: ["--evaluate", "p"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1"), ("PATH", "<ROOT>/pathdir")], stdin: "", want_rc: 0i32, want_stdout: "<ROOT>/subdir/foo.exe", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?

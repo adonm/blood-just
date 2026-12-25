@@ -2,7 +2,7 @@
 namespace just
 
 test "uuid_random produces distinct valid RFC 4122 v4 UUIDs" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let a = uuid_random()
         let b = uuid_random()
         assert a.len() == 36u64
@@ -39,7 +39,7 @@ test "unicode string case and escape helpers stay UTF-8 safe" {
 }
 
 test "in-process harness runs version, list, recipe, confirm, and temp cleanup" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let td = std.r#test.TempDir.with_prefix("bjust-unit")?
         defer { std.r#test.TempDir.close_quiet(move td) }
         let root = std.r#test.TempDir.path(td)
@@ -78,7 +78,7 @@ test "in-process harness runs version, list, recipe, confirm, and temp cleanup" 
 }
 
 test "cache hit, extra invalidation, corrupt entry, and --clean" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let td = std.r#test.TempDir.with_prefix("just-test-tempdir")?
         defer { std.r#test.TempDir.close_quiet(move td) }
         let root = std.r#test.TempDir.path(td)
@@ -123,7 +123,7 @@ test "cache hit, extra invalidation, corrupt entry, and --clean" {
 }
 
 test "format write error on read-only justfile and --request env protocol" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let td = std.r#test.TempDir.with_prefix("just-test-tempdir")?
         defer { std.r#test.TempDir.close_quiet(move td) }
         let root = std.r#test.TempDir.path(td)
@@ -155,7 +155,7 @@ test "format write error on read-only justfile and --request env protocol" {
 }
 
 test "migrated misc: invalid utf8 dotenv, constants not exported, just_executable, search dot" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         // dotenv::invalid_utf8
         {
             let td = std.r#test.TempDir.with_prefix("bjust-misc")?

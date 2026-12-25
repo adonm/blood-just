@@ -2,20 +2,20 @@
 namespace just
 
 test "integration/recipes/allow_duplicate_recipes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("allow_duplicate_recipes::allow_duplicate_recipes#0", "b:\n  echo foo\nb:\n  echo bar\n\nset allow-duplicate-recipes\n", [], 0i32, "bar\n", "echo bar\n")?
         int_run("allow_duplicate_recipes::allow_duplicate_recipes_with_args#1", "b a:\n  echo foo\nb c d:\n  echo bar {{c}} {{d}}\n\nset allow-duplicate-recipes\n", ["b", "one", "two"], 0i32, "bar one two\n", "echo bar one two\n")?
     }
 }
 
 test "integration/recipes/allow_duplicate_variables" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("allow_duplicate_variables::allow_duplicate_variables", "a := 'foo'\na := 'bar'\n\nset allow-duplicate-variables\n\nb:\n  echo {{a}}\n", ["b"], 0i32, "bar\n", "echo bar\n")?
     }
 }
 
 test "integration/recipes/allow_missing" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("allow_missing::allow_missing_does_not_apply_to_compilation_errors#0", "bar: foo", ["--allow-missing", "foo"], 1i32, "", "error: recipe `bar` has unknown dependency `foo`\n ——▶ justfile:1:6\n  │\n1 │ bar: foo\n  │      ^^^\n")?
         int_run("allow_missing::allow_missing_does_not_apply_to_other_subcommands#1", "", ["--allow-missing", "--show", "foo"], 1i32, "", "error: justfile does not contain recipe `foo`\n")?
         int_run("allow_missing::allow_missing_ignores_absent_optional_module#2", "mod? foo", ["--allow-missing", "foo::bar"], 0i32, "", "")?
@@ -27,7 +27,7 @@ test "integration/recipes/allow_missing" {
 }
 
 test "integration/recipes/default" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("default::default_attribute_may_only_appear_once_per_justfile#0", "[default]\nfoo:\n\n[default]\nbar:\n", [], 1i32, "", "error: recipe `bar` has duplicate `[default]` attribute, which may only appear once per module\n ——▶ justfile:5:1\n  │\n5 │ bar:\n  │ ^^^\n")?
         int_run("default::default_attribute_overrides_first_recipe#1", "foo:\n  @echo FOO\n\n[default]\nbar:\n  @echo BAR\n", [], 0i32, "BAR\n", "")?
         int_run("default::default_list_allows_default_recipe_with_arguments#2", "set default-list\n\nfoo bar:\n  @echo {{bar}}\n\nbaz:\n", [], 0i32, "Available recipes:\n    baz\n    foo bar\n", "")?
@@ -41,7 +41,7 @@ test "integration/recipes/default" {
 }
 
 test "integration/recipes/dependencies" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "dependencies::dependency_not_in_submodule#0", dirs: [], files: [TestFile { path: "foo.just", content: "qux:\n @echo QUX\n", executable: false }, TestFile { path: "justfile", content: "mod foo\nbaz: foo::baz\n", executable: false }], symlinks: [], args: ["baz"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: recipe `baz` has unknown dependency `foo::baz`\n ——▶ justfile:2:11\n  │\n2 │ baz: foo::baz\n  │           ^^^\n", want_stderr_re: "", expect_files: [] })?
         int_run("dependencies::dependency_submodule_missing#1", "foo:\n  @echo FOO\nbar:\n  @echo BAR\nbaz: foo::bar\n", ["baz"], 1i32, "", "error: recipe `baz` has unknown dependency `foo::bar`\n ——▶ justfile:5:11\n  │\n5 │ baz: foo::bar\n  │           ^^^\n")?
         run_int_case(IntCase { name: "dependencies::recipe_dependency_on_module_fails#2", dirs: [], files: [TestFile { path: "bar.just", content: "baz:\n @echo BAZ\n", executable: false }, TestFile { path: "foo.just", content: "mod bar\nbaz:\n @echo BAR\n", executable: false }, TestFile { path: "justfile", content: "mod foo\nbaz: foo::bar\n", executable: false }], symlinks: [], args: ["baz"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: recipe `baz` has unknown dependency `foo::bar`\n ——▶ justfile:2:11\n  │\n2 │ baz: foo::bar\n  │           ^^^\n", want_stderr_re: "", expect_files: [] })?
@@ -53,7 +53,7 @@ test "integration/recipes/dependencies" {
 }
 
 test "integration/recipes/fallback" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "fallback::doesnt_work_with_justfile#0", dirs: ["bar"], files: [TestFile { path: "bar/justfile", content: "baz:\n  echo subdir\n", executable: false }, TestFile { path: "justfile", content: "foo:\n  echo root\n", executable: false }], symlinks: [], args: ["--justfile", "justfile", "foo"], shell: true, cwd: "bar", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: justfile does not contain recipe `foo`\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "fallback::doesnt_work_with_justfile_and_working_directory#1", dirs: ["bar"], files: [TestFile { path: "bar/justfile", content: "baz:\n  echo subdir\n", executable: false }, TestFile { path: "justfile", content: "foo:\n  echo root\n", executable: false }], symlinks: [], args: ["--justfile", "justfile", "--working-directory", ".", "foo"], shell: true, cwd: "bar", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: justfile does not contain recipe `foo`\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "fallback::fallback_from_subdir_bugfix#2", dirs: ["sub"], files: [TestFile { path: "justfile", content: "", executable: false }, TestFile { path: "sub/justfile", content: "set fallback\n\n@default:\n  echo foo\n", executable: false }], symlinks: [], args: ["sub/default"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -73,7 +73,7 @@ test "integration/recipes/fallback" {
 }
 
 test "integration/recipes/guards" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("guards::exit_codes_above_one_are_reserved#0", "set guards\n\n@foo:\n  ?exit 2\n", [], 1i32, "", "error: guard line in recipe `foo` on line 4 returned reserved exit code 2\n")?
         int_run("guards::guard_lines_are_ignored_without_setting#1", "@foo:\n  ?() { echo bar; }; ?\n", [], 0i32, "bar\n", "")?
         int_run("guards::guard_lines_halt_execution#2", "set guards\n\n@foo:\n  ?[[ 'foo' == 'bar' ]]\n  echo baz\n", [], 0i32, "", "")?
@@ -85,14 +85,14 @@ test "integration/recipes/guards" {
 }
 
 test "integration/recipes/parallel" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("parallel::parallel_dependencies_report_errors#0", "[parallel]\nfoo: bar\n\nbar:\n  exit 1\n", [], 1i32, "", "exit 1\nerror: recipe `bar` failed on line 5 with exit code 1\n")?
         int_run("parallel::zero_jobs_is_an_error#1", "", ["--jobs", "0"], 2i32, "", "error: invalid value '0' for '--jobs <N>': number would be zero for non-zero type\n\nFor more information, try '--help'.\n")?
     }
 }
 
 test "integration/recipes/parameters" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("parameters::empty_star_parameter_is_equal_to_empty_string#0", "foo *args:\n  @echo {{ if args == '' { 'empty' } else { 'nonempty' } }}\n", ["foo"], 0i32, "empty\n", "")?
         run_int_case(IntCase { name: "parameters::empty_star_parameter_is_falsy#1", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nfoo *args:\n  @echo {{ args || 'fallback' }}\n", executable: false }], symlinks: [], args: ["foo"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "fallback\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("parameters::exported_variadic_parameter_is_joined_with_spaces#2", "foo +$$args:\n  @echo $$args\n", ["foo", "bar", "baz"], 0i32, "bar baz\n", "")?
@@ -105,7 +105,7 @@ test "integration/recipes/parameters" {
 }
 
 test "integration/recipes/positional_arguments" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("positional_arguments::default_arguments#0", "set positional-arguments\n\nfoo bar='baz':\n  echo $$1\n", [], 0i32, "baz\n", "echo $$1\n")?
         int_run("positional_arguments::empty_variadic_is_undefined#1", "set positional-arguments\n\nfoo *bar:\n  if [ -n \"$${1+1}\" ]; then echo defined; else echo undefined; fi\n", [], 0i32, "undefined\n", "if [ -n \"$${1+1}\" ]; then echo defined; else echo undefined; fi\n")?
         int_run("positional_arguments::shebang#2", "set positional-arguments\n\nfoo bar:\n  #!/bin/sh\n  echo $$1\n", ["foo", "hello"], 0i32, "hello\n", "")?
@@ -119,7 +119,7 @@ test "integration/recipes/positional_arguments" {
 }
 
 test "integration/recipes/script" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("script::allowed_with_shebang#0", "[script('cat')]\nfoo:\n  #!/bin/sh\n", [], 0i32, "\n\n#!/bin/sh\n", "")?
         int_run("script::default_script_allows_extra_leading_whitespace#1", "set default-script\n\nfoo:\n  echo foo\n    echo bar\n", [], 0i32, "foo\nbar\n", "")?
         int_run("script::default_script_false_is_shell#2", "set default-script := false\n\nfoo:\n  echo foo\n", [], 0i32, "foo\n", "echo foo\n")?
@@ -145,7 +145,7 @@ test "integration/recipes/script" {
 }
 
 test "integration/recipes/shebang" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("shebang::echo#0", "@baz:\n  #!/bin/sh\n  echo fizz\n", [], 0i32, "fizz\n", "#!/bin/sh\necho fizz\n")?
         int_run("shebang::echo_with_command_color#1", "@baz:\n  #!/bin/sh\n  echo fizz\n", ["--color", "always", "--command-color", "purple"], 0i32, "fizz\n", "\u{1b}[1;35m#!/bin/sh\u{1b}[0m\n\u{1b}[1;35mecho fizz\u{1b}[0m\n")?
         run_int_case(IntCase { name: "shebang::invalid_shebang_error#2", dirs: [], files: [TestFile { path: "justfile", content: "foo:\n  #!{{ '' }}\n  echo bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: recipe `foo` has invalid shebang `#!`\n$$", expect_files: [] })?

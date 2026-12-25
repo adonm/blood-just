@@ -2,17 +2,19 @@
 namespace just
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        std.sys.Process.ignore_sigpipe()
-        run_cli(std.os.args())
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        provide { std.sys.Env.Snapshot } {
+            std.sys.Process.ignore_sigpipe()
+            run_cli(std.os.args())
+        }
     }
 }
 
-pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
+pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     run_cli_in_dir(args, "", false)
 }
 
-pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
+pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     match std.sys.Env.var("JUST_COMPLETE") {
         .Some(shell) => {
             return complete_run_in_dir(shell, args, cwd_dir)
@@ -55,7 +57,7 @@ pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 need
     code
 }
 
-pub fn execute(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn execute(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
     if cfg.subcommand == "version" {
         write_stdout("just 1.60.0\n")
         return
@@ -235,7 +237,7 @@ pub fn root_only_subcommand(sub: str) -> bool {
     sub == "list" || sub == "show" || sub == "summary" || sub == "variables" || sub == "groups" || sub == "usage" || sub == "dump"
 }
 
-pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+pub fn execute_loaded(move cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
     let loaded_root = load_root_fast(search.justfile, search.working_directory, cfg.unstable)?
     validate_vars(loaded_root, Vec.new())?
     let normalized = normalize_overrides(loaded_root, cfg.overrides)
@@ -681,7 +683,7 @@ pub fn choose_and_run(
     modules: Vec<ModuleData>,
     search: SearchInfo,
     cfg: Config,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { JustError } {
     let names: Vec<str> = Vec.new()
     choosable_recipe_paths(root, root, Vec.new(), cfg, mut names)
     if names.len() == 0u64 {

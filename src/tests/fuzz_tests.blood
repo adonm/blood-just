@@ -167,7 +167,7 @@ priv fn fuzz_gen_project(mut rng: std.rand.Rng) -> Vec<TestFile> {
     ]
 }
 
-priv fn fuzz_check_project(name: str, files: Vec<TestFile>, inv_args: Vec<Vec<str>>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.test.Asserts } fails { std.sys.IoError } {
+priv fn fuzz_check_project(name: str, files: Vec<TestFile>, inv_args: Vec<Vec<str>>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks, std.test.Asserts } fails { std.sys.IoError } {
     let td = std.r#test.TempDir.with_prefix("bjust-fuzz")?
     defer { std.r#test.TempDir.close_quiet(move td) }
     let root = std.r#test.TempDir.path(td)
@@ -215,7 +215,7 @@ priv fn fuzz_check_project(name: str, files: Vec<TestFile>, inv_args: Vec<Vec<st
 }
 
 test "fuzz/random-expr" (seed: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let rng = std.rand.seeded(seed ^ 0x11111111u64)
         let jf = fuzz_gen_expr_justfile(mut rng)
         let files: Vec<TestFile> = [TestFile { path: "justfile", content: jf, executable: false }]
@@ -231,7 +231,7 @@ test "fuzz/random-expr" (seed: u64) {
 }
 
 test "fuzz/random-recipe" (seed: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let rng = std.rand.seeded(seed ^ 0x22222222u64)
         let jf = fuzz_gen_recipe_justfile(mut rng)
         let files: Vec<TestFile> = [TestFile { path: "justfile", content: jf, executable: false }]
@@ -250,7 +250,7 @@ test "fuzz/random-recipe" (seed: u64) {
 }
 
 test "fuzz/random-project" (seed: u64) {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let rng = std.rand.seeded(seed ^ 0x33333333u64)
         let files = fuzz_gen_project(mut rng)
         let invs: Vec<Vec<str>> = [

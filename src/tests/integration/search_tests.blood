@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/search/ceiling" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "ceiling::ceiling_can_be_passed_as_environment_variable#0", dirs: ["foo", "foo/bar"], files: [TestFile { path: "justfile", content: "foo:\n  echo bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: "foo/bar", env: [("JUST_CEILING", "<ROOT>/foo")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: no justfile found\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "ceiling::justfile_init_search_stops_at_ceiling_dir#1", dirs: [".git", "foo", "foo/bar"], files: [], symlinks: [], args: ["--init", "--ceiling", "<ROOT>/foo"], shell: true, cwd: "foo/bar", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)wrote justfile to `.*/foo/bar/justfile`\n$$", expect_files: [] })?
         run_int_case(IntCase { name: "ceiling::justfile_run_search_stops_at_ceiling_dir#2", dirs: ["foo", "foo/bar"], files: [TestFile { path: "justfile", content: "foo:\n  echo bar\n", executable: false }], symlinks: [], args: ["--ceiling", "<ROOT>/foo"], shell: true, cwd: "foo/bar", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: no justfile found\n", want_stderr_re: "", expect_files: [] })?
@@ -10,7 +10,7 @@ test "integration/search/ceiling" {
 }
 
 test "integration/search/global" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "global::case_insensitive#0", dirs: ["just"], files: [TestFile { path: "just/JUSTFILE", content: "@default:\n  echo foo\n", executable: false }], symlinks: [], args: ["--global-justfile"], shell: true, cwd: ".", env: [("XDG_CONFIG_HOME", "<ROOT>")], stdin: "", want_rc: 0i32, want_stdout: "foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "global::forbid_search_path_prefix#1", dirs: [".config", ".config/just"], files: [TestFile { path: ".config/just/justfile", content: "foo:\n  @echo global\n", executable: false }], symlinks: [], args: ["--global-justfile", "sub/foo"], shell: true, cwd: ".", env: [("HOME", "<ROOT>")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: path-prefixed recipes may not be used with `--global-justfile`, `--working-directory`, or `--justfile`\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "global::not_macos#2", dirs: ["just"], files: [TestFile { path: "just/justfile", content: "@default:\n  echo foo\n", executable: false }], symlinks: [], args: ["--global-justfile"], shell: true, cwd: ".", env: [("XDG_CONFIG_HOME", "<ROOT>")], stdin: "", want_rc: 0i32, want_stdout: "foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -20,13 +20,13 @@ test "integration/search/global" {
 }
 
 test "integration/search/invocation_directory" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "invocation_directory::invocation_directory_native", dirs: [], files: [TestFile { path: "justfile", content: "x := invocation_directory_native()", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^.*$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
     }
 }
 
 test "integration/search/search" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "search::dot_justfile_conflicts_with_justfile#0", dirs: [], files: [TestFile { path: ".justfile", content: "foo:\n", executable: false }, TestFile { path: "justfile", content: "foo:\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: multiple candidate justfiles found in `.*`: `.justfile` and `justfile`\n$$", expect_files: [] })?
         run_int_case(IntCase { name: "search::double_upwards#1", dirs: ["foo", "foo/bar"], files: [TestFile { path: "foo/bar/justfile", content: "default:\n\techo foo", executable: false }, TestFile { path: "justfile", content: "default:\n\techo ok", executable: false }], symlinks: [], args: ["../default"], shell: true, cwd: "foo/bar", env: [], stdin: "", want_rc: 0i32, want_stdout: "ok\n", want_stdout_re: "", want_stderr: "echo ok\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "search::find_dot_justfile#2", dirs: ["dir"], files: [TestFile { path: "dir/.justfile", content: "foo:\n  echo ok\n", executable: false }, TestFile { path: "justfile", content: "foo:\n  echo bad\n", executable: false }], symlinks: [], args: [], shell: true, cwd: "dir", env: [], stdin: "", want_rc: 0i32, want_stdout: "ok\n", want_stdout_re: "", want_stderr: "echo ok\n", want_stderr_re: "", expect_files: [] })?
@@ -63,7 +63,7 @@ test "integration/search/search" {
 }
 
 test "integration/search/search_arguments" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("search_arguments::argument_with_different_path_prefix_is_allowed", "foo bar:", ["./foo", "../bar"], 0i32, "", "")?
     }
 }

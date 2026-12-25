@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/settings/settings" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         int_run("settings::all_settings_allow_expressions#0", "foo := 'hello'\n\nset dotenv-filename := foo\nset dotenv-path := foo\nset script-interpreter := [foo, foo, foo]\nset shell := [foo, foo, foo]\nset tempdir := foo\nset windows-shell := [foo, foo, foo]\nset working-directory := foo\n", ["--summary"], 0i32, "\n", "justfile contains no recipes\n")?
         int_run("settings::assert#1", "set working-directory := assert('foo' == 'bar', 'fail')\n", [], 1i32, "", "error: assert failed: fail\n ——▶ justfile:1:26\n  │\n1 │ set working-directory := assert('foo' == 'bar', 'fail')\n  │                          ^^^^^^\n")?
         int_run("settings::backtick#2", "set working-directory := `pwd`\n", [], 1i32, "", "error: cannot call backticks in const context\n ——▶ justfile:1:26\n  │\n1 │ set working-directory := `pwd`\n  │                          ^^^^^\n")?
@@ -35,7 +35,7 @@ test "integration/settings/settings" {
 }
 
 test "integration/settings/shell_expansion" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "shell_expansion::shell_expanded_error_messages_highlight_string_token#0", dirs: [], files: [TestFile { path: "justfile", content: "x := x'$$FOOOOOOOOOOOOOOOOOOOOOOOOOOOOO'\n", executable: false }], symlinks: [], args: ["--evaluate", "x"], shell: true, cwd: ".", env: [("JUST_TEST_VARIABLE", "FOO")], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: shell expansion failed: error looking key 'FOOOOOOOOOOOOOOOOOOOOOOOOOOOOO' up: environment variable not found\n ——▶ justfile:1:7\n  │\n1 │ x := x'$$FOOOOOOOOOOOOOOOOOOOOOOOOOOOOO'\n  │       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "shell_expansion::shell_expanded_strings_are_dumped_correctly#1", dirs: [], files: [TestFile { path: "justfile", content: "x := x'$$JUST_TEST_VARIABLE'\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_TEST_VARIABLE", "FOO")], stdin: "", want_rc: 0i32, want_stdout: "x := x'$$JUST_TEST_VARIABLE'\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "shell_expansion::shell_expanded_strings_can_be_used_in_import_paths#2", dirs: [], files: [TestFile { path: "import.just", content: "@bar:\n echo BAR\n", executable: false }, TestFile { path: "justfile", content: "import x'$$JUST_TEST_VARIABLE'\n\nfoo: bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("JUST_TEST_VARIABLE", "import.just")], stdin: "", want_rc: 0i32, want_stdout: "BAR\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -50,14 +50,14 @@ test "integration/settings/shell_expansion" {
 }
 
 test "integration/settings/tempdir" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "tempdir::argument_overrides_setting#0", dirs: ["bar"], files: [TestFile { path: "justfile", content: "set tempdir := 'hello'\nfoo:\n    #!/usr/bin/env bash\n    cat just*/foo\n", executable: false }], symlinks: [], args: ["--tempdir", "."], shell: false, cwd: "bar", env: [], stdin: "", want_rc: 0i32, want_stdout: "#!/usr/bin/env bash\n\n\ncat just*/foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "tempdir::setting#1", dirs: ["bar"], files: [TestFile { path: "justfile", content: "set tempdir := '.'\nfoo:\n    #!/usr/bin/env bash\n    cat just*/foo\n", executable: false }], symlinks: [], args: [], shell: false, cwd: "bar", env: [], stdin: "", want_rc: 0i32, want_stdout: "#!/usr/bin/env bash\n\n\ncat just*/foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
     }
 }
 
 test "integration/settings/working_directory" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "working_directory::attribute#0", dirs: ["foo"], files: [TestFile { path: "justfile", content: "[working-directory('foo')]\n@qux:\n  echo baz > bar\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [("foo/bar", "baz\n")] })?
         int_run("working_directory::attribute_duplicate#1", "[working-directory('bar')]\n[working-directory('baz')]\nfoo:\n", [], 1i32, "", "error: attribute `working-directory` first used on line 1 is duplicated on line 2\n ——▶ justfile:2:2\n  │\n2 │ [working-directory('baz')]\n  │  ^^^^^^^^^^^^^^^^^\n")?
         int_run("working_directory::attribute_undefined_variable#2", "[working-directory(x)]\nfoo:\n", [], 1i32, "", "error: variable `x` not defined\n ——▶ justfile:1:20\n  │\n1 │ [working-directory(x)]\n  │                    ^\n")?

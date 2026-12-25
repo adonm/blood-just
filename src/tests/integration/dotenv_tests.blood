@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/dotenv/dotenv_1" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "dotenv::can_set_dotenv_filename_from_justfile#0", dirs: [], files: [TestFile { path: ".env.special", content: "JUST_TEST_VARIABLE=bar", executable: false }, TestFile { path: "justfile", content: "set dotenv-filename := '.env.special'\n\nfoo:\n  @echo $$JUST_TEST_VARIABLE\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "dotenv::can_set_dotenv_path_from_justfile#1", dirs: ["subdir"], files: [TestFile { path: "justfile", content: "set dotenv-path := 'subdir/.env'\n\nfoo:\n  @echo $$JUST_TEST_VARIABLE\n", executable: false }, TestFile { path: "subdir/.env", content: "JUST_TEST_VARIABLE=bar", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "dotenv::command_composes_with_dotenv_override_setting#2", dirs: [], files: [TestFile { path: "justfile", content: "set dotenv-override := true\nset dotenv-command := 'echo KEY=command'\n\n@foo:\n  echo $$KEY\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("KEY", "environment")], stdin: "", want_rc: 0i32, want_stdout: "command\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
@@ -57,7 +57,7 @@ test "integration/dotenv/dotenv_1" {
 }
 
 test "integration/dotenv/dotenv_2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "dotenv::required_satisfied_by_one_file#0", dirs: [], files: [TestFile { path: "justfile", content: "set lists\nset dotenv-required\nset dotenv-path := ['missing.env', 'present.env']\n\n@foo:\n  echo $$KEY\n", executable: false }, TestFile { path: "present.env", content: "KEY=foo", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "dotenv::set_false#1", dirs: [], files: [TestFile { path: ".env", content: "DOTENV_KEY=dotenv-value", executable: false }, TestFile { path: "justfile", content: "set dotenv-load := false\n\n@foo:\n  if [ -n \"$${DOTENV_KEY+1}\" ]; then echo defined; else echo undefined; fi\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "undefined\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "dotenv::set_implicit#2", dirs: [], files: [TestFile { path: ".env", content: "DOTENV_KEY=dotenv-value", executable: false }, TestFile { path: "justfile", content: "set dotenv-load\n\nfoo:\n  echo $$DOTENV_KEY\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "dotenv-value\n", want_stdout_re: "", want_stderr: "echo $$DOTENV_KEY\n", want_stderr_re: "", expect_files: [] })?
@@ -78,7 +78,7 @@ test "integration/dotenv/dotenv_2" {
 }
 
 test "integration/dotenv/dotenv_attribute" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "dotenv_attribute::dotenv_override_is_honored#0", dirs: [], files: [TestFile { path: "foo.env", content: "KEY=file", executable: false }, TestFile { path: "justfile", content: "set dotenv-override\n\n[dotenv(path='foo.env')]\n@foo:\n  echo $$KEY\n", executable: false }], symlinks: [], args: [], shell: true, cwd: ".", env: [("KEY", "environment")], stdin: "", want_rc: 0i32, want_stdout: "file\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         int_run("dotenv_attribute::dump#1", "[dotenv(path = '.env')]\nfoo:\n", ["--dump"], 0i32, "[dotenv(path='.env')]\nfoo:\n", "")?
         run_int_case(IntCase { name: "dotenv_attribute::file_is_loaded#2", dirs: [], files: [TestFile { path: ".staging.env", content: "KEY=bar", executable: false }, TestFile { path: "justfile", content: "[dotenv(path='.' + environment + '.env')]\n@foo environment:\n  echo $$KEY {{ env('KEY') }}\n", executable: false }], symlinks: [], args: ["foo", "staging"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "bar bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?

@@ -2,7 +2,7 @@
 namespace just
 
 test "integration/json/json" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         run_int_case(IntCase { name: "json::alias#0", dirs: [], files: [TestFile { path: "justfile", content: "alias f := foo\n\nfoo:\n", executable: false }], symlinks: [], args: ["--dump", "--dump-format", "json"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^.*$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "json::arg_flag#1", dirs: [], files: [TestFile { path: "justfile", content: "set unstable\nset lists\n[arg('bar', long, flag)]\nfoo bar:", executable: false }], symlinks: [], args: ["--dump", "--dump-format", "json"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^.*$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?
         run_int_case(IntCase { name: "json::arg_help#2", dirs: [], files: [TestFile { path: "justfile", content: "[arg('bar', help='hello')]\nfoo bar:", executable: false }], symlinks: [], args: ["--dump", "--dump-format", "json"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "(?s)^.*$$", want_stderr: "", want_stderr_re: "", expect_files: [] })?

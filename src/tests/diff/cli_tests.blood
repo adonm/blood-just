@@ -2,7 +2,7 @@
 namespace just
 
 test "diff/cli/format-basic" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x   :=    'a'   + 'b'\nset   shell :=   ['sh','-cu']\n#   comment   with   spaces\n\n[group('g')]\n@foo   a = 'x'   b='y'   *rest:\n     echo {{x}}   {{ a }} {{b}} {{rest}}\n\nalias   f   := foo\n", executable: false },
         ]
@@ -19,7 +19,7 @@ test "diff/cli/format-basic" {
 }
 
 test "diff/cli/format-check-diff" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x:=``\nfoo:\n  echo hi\n", executable: false },
         ]
@@ -34,7 +34,7 @@ test "diff/cli/format-check-diff" {
 }
 
 test "diff/cli/format-stdin" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
         ]
         let symlinks: Vec<TestSymlink> = []
@@ -49,7 +49,7 @@ test "diff/cli/format-stdin" {
 }
 
 test "diff/cli/format-files" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "a.just", content: "x   := 'a'", executable: false },
             TestFile { path: "b.just", content: "y:= 'b'\n", executable: false },
@@ -69,7 +69,7 @@ test "diff/cli/format-files" {
 }
 
 test "diff/cli/format-quiet-and-errors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "x := 'ok'\n", executable: false },
         ]
@@ -86,7 +86,7 @@ test "diff/cli/format-quiet-and-errors" {
 }
 
 test "diff/cli/format-color-and-modules" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "mod foo\nx:='a'\n", executable: false },
             TestFile { path: "foo.just", content: "y:= 'b'\n", executable: false },
@@ -103,7 +103,7 @@ test "diff/cli/format-color-and-modules" {
 }
 
 test "diff/cli/dump-json-complex" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n# root doc comment\nset unstable\nset lists\nset export\nfoo := 'bar'\nexport baz := foo + '-baz'\nalias f := recipe\n\n[group('grp')]\n[doc('Recipe doc')]\n[arg('a-param', long='alpha', help='alpha help')]\n@recipe a-param='default' b='two' *rest: dep && post\n  # body comment\n  @echo {{a-param}} {{b}} {{rest}}\n\n@dep:\n  @echo dep\n\n@post:\n  @echo post\n\nmod sub\n", executable: false },
             TestFile { path: "sub.just", content: "@inner x='y':\n  @echo {{x}}\n", executable: false },
@@ -122,7 +122,7 @@ test "diff/cli/dump-json-complex" {
 }
 
 test "diff/cli/list-aliases-and-groups" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n# doc for alpha\n[group('one')]\n@alpha:\n  @echo alpha\n\n[group('one')]\n[group('two')]\n@beta:\n  @echo beta\n\n[private]\n@hidden:\n  @echo hidden\n\n[doc('doc for gamma')]\n@gamma:\n  @echo gamma\n\nalias a := alpha\nalias b := beta\nalias h := hidden\n", executable: false },
         ]
@@ -151,7 +151,7 @@ test "diff/cli/list-aliases-and-groups" {
 }
 
 test "diff/cli/list-alias-signature-and-doc-alignment" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n# long doc\n[group('g')]\n@longer_recipe_name:\n  @echo long\n\n# short doc\n[group('g')]\n@short:\n  @echo short\n\n# target doc\n@target arg='default' *rest:\n  @echo {{arg}} {{rest}}\n\nalias t := target\n", executable: false },
         ]
@@ -169,7 +169,7 @@ test "diff/cli/list-alias-signature-and-doc-alignment" {
 }
 
 test "diff/cli/format-attribute-order" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n[group('g')]\n[doc('Recipe doc')]\n[private]\n[no-exit-message]\n@foo:\n  @echo hi\n", executable: false },
         ]
@@ -186,7 +186,7 @@ test "diff/cli/format-attribute-order" {
 }
 
 test "diff/cli/json-module-alias" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "mod m\nalias r := m::inner\n", executable: false },
             TestFile { path: "m.just", content: "@inner x='y':\n  @echo {{x}}\n", executable: false },
@@ -204,7 +204,7 @@ test "diff/cli/json-module-alias" {
 }
 
 test "diff/cli/evaluate-formats" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nfoo := 'a'\nhello := 'b\\t'\nexport exported := 'x y'\nfoo-bar := 'dash'\n_private := 'secret'\n@show:\n  @echo {{foo}}\n", executable: false },
         ]
@@ -225,7 +225,7 @@ test "diff/cli/evaluate-formats" {
 }
 
 test "diff/cli/timestamp-flag" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo hi\n  @echo there\n", executable: false },
         ]
@@ -239,7 +239,7 @@ test "diff/cli/timestamp-flag" {
 }
 
 test "diff/cli/json-and-ast" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset unstable\nset lists\nx := 'a' && 'b'\ny := 'a' || 'b'\ndefault:\n  @echo {{x}} {{y}}\n", executable: false },
         ]
@@ -254,7 +254,7 @@ test "diff/cli/json-and-ast" {
 }
 
 test "diff/cli/show-variants" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\n# doc\n[group('g')]\n[no-exit-message]\n@recipe a='one' b='two':\n  echo {{a}} {{b}}\n\nalias r := recipe\n\nmod m\n", executable: false },
             TestFile { path: "m.just", content: "\n@inner x:\n  @echo {{x}}\n", executable: false },
@@ -274,7 +274,7 @@ test "diff/cli/show-variants" {
 }
 
 test "diff/cli/usage-variants" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset unstable\nset lists\n\n[arg('a', short='a', help='alpha help')]\n[arg('b', pattern='[0-9]+', help='bee')]\n[arg('c', long='cee', value='CEE')]\n@cmd a b c='three' *rest:\n  @echo {{a}} {{b}} {{c}} {{rest}}\n\n@simple x y='default':\n  @echo simple\n\nmod m\n", executable: false },
             TestFile { path: "m.just", content: "@run flag='x':\n  @echo run\n", executable: false },
@@ -293,7 +293,7 @@ test "diff/cli/usage-variants" {
 }
 
 test "diff/cli/completions" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n\nbar:\n  @echo bar\n", executable: false },
         ]
@@ -318,7 +318,7 @@ test "diff/cli/completions" {
 }
 
 test "diff/cli/man-changelog" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
         ]
@@ -332,7 +332,7 @@ test "diff/cli/man-changelog" {
 }
 
 test "diff/cli/init-command" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "sub/.keep", content: "", executable: false },
         ]
@@ -348,7 +348,7 @@ test "diff/cli/init-command" {
 }
 
 test "diff/cli/choose-command" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nfoo:\n  @echo foo\n\n_bar:\n  @echo bar\n\nbaz:\n  @echo baz\n\nneeds-arg arg:\n  @echo {{arg}}\n", executable: false },
         ]
@@ -363,7 +363,7 @@ test "diff/cli/choose-command" {
 }
 
 test "diff/cli/edit-command" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
         ]
@@ -378,7 +378,7 @@ test "diff/cli/edit-command" {
 }
 
 test "diff/cli/command-flag" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "\nset dotenv-load\nexport FOO := 'exported'\nbar := 'not-exported'\n\n@foo:\n  @echo $$FOO\n", executable: false },
             TestFile { path: ".env", content: "DOTENV_VAR=from-dotenv\n", executable: false },
@@ -395,7 +395,7 @@ test "diff/cli/command-flag" {
 }
 
 test "diff/cli/search-directory-arguments" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let files: Vec<TestFile> = [
             TestFile { path: "justfile", content: "root-recipe:\n  @echo root\n", executable: false },
             TestFile { path: "child/justfile", content: "child-recipe:\n  @echo child\n", executable: false },

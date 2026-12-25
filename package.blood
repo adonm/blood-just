@@ -4,6 +4,6 @@ Package {
     name: "just"
     version: "0.1.0"
     entry: "just.main"
-    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
     deps: [Dep { name: "regex", source: .Path { path: "vendor/regex" } }]
 }
