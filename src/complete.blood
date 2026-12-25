@@ -1,6 +1,10 @@
 /// Dynamic shell completion support for `JUST_COMPLETE` (fish/bash/elvish/zsh/powershell).
 namespace just
 
+pub fn completion_flags_text() -> str {
+    bytes_to_str(b64_decode("LS1hbGlhcy1zdHlsZQlTZXQgbGlzdCBjb21tYW5kIGFsaWFzIGRpc3BsYXkgc3R5bGUKLS1hbGxvdy1taXNzaW5nCUlnbm9yZSBtaXNzaW5nIHJlY2lwZSBhbmQgbW9kdWxlIGVycm9ycwotLWNlaWxpbmcJRG8gbm90IGFzY2VuZCBhYm92ZSA8Q0VJTElORz4gZGlyZWN0b3J5IHdoZW4gc2VhcmNoaW5nIGZvciBhIGp1c3RmaWxlLgotLWNoZWNrCVJ1biBgLS1mbXRgIG9yIGAtLWZtdC1maWxlc2AgaW4gJ2NoZWNrJyBtb2RlLiBFeGl0cyB3aXRoIDAgaWYganVzdGZpbGUgaXMgZm9ybWF0dGVkIGNvcnJlY3RseS4gRXhpdHMgd2l0aCAxIGFuZCBwcmludHMgYSBkaWZmIGlmIGZvcm1hdHRpbmcgaXMgcmVxdWlyZWQuCi0tY2hvb3NlcglPdmVycmlkZSBiaW5hcnkgaW52b2tlZCBieSBgLS1jaG9vc2VgCi0tY2xlYXItc2hlbGwtYXJncwlDbGVhciBzaGVsbCBhcmd1bWVudHMKLS1jb2xvcglQcmludCBjb2xvcmZ1bCBvdXRwdXQKLS1jb21tYW5kLWNvbG9yCUVjaG8gcmVjaXBlIGxpbmVzIGluIDxDT01NQU5ELUNPTE9SPgotLWNvbXBsZXRlLWFsaWFzZXMJQXV0by1jb21wbGV0ZSByZWNpcGUgYWxpYXNlcwotLWN5Z3BhdGgJVXNlIGJpbmFyeSBhdCA8Q1lHUEFUSD4gdG8gY29udmVydCBiZXR3ZWVuIHVuaXggYW5kIFdpbmRvd3MgcGF0aHMKLS1kZWZhdWx0LWxpc3QJTGlzdCByZWNpcGVzIHdoZW4gbm8gYXJndW1lbnRzIGFyZSBwcm92aWRlZAotLWRvdGVudi1jb21tYW5kCVJ1biA8Q09NTUFORD4gYW5kIGxvYWQgaXRzIG91dHB1dCBhcyBhbiBlbnZpcm9ubWVudCBmaWxlCi0tZG90ZW52LWZpbGVuYW1lCVNlYXJjaCBmb3IgYW4gZW52aXJvbm1lbnQgZmlsZSBuYW1lZCA8RE9URU5WLUZJTEVOQU1FPiBpbnN0ZWFkIG9mIGAuZW52YAotLWRvdGVudi1wYXRoCUxvYWQgPERPVEVOVi1QQVRIPiBhcyBhbiBlbnZpcm9ubWVudCBmaWxlIGluc3RlYWQgb2Ygc2VhcmNoaW5nIGZvciBvbmUKLS1kcnktcnVuCVByaW50IHdoYXQganVzdCB3b3VsZCBkbyB3aXRob3V0IGRvaW5nIGl0Ci0tZHVtcC1mb3JtYXQJRHVtcCBqdXN0ZmlsZSBhcyA8Rk9STUFUPgotLWV2YWx1YXRlLWZvcm1hdAlQcmludCBldmFsdWF0ZWQgdmFyaWFibGVzIGluIDxGT1JNQVQ+Ci0tZXhwbGFpbglQcmludCByZWNpcGUgZG9jIGNvbW1lbnQgYmVmb3JlIHJ1bm5pbmcgaXQKLS1nbG9iYWwtZmFsbGJhY2stanVzdGZpbGUJVXNlIDxKVVNURklMRT4gaWYgbm8ganVzdGZpbGUgaXMgZm91bmQKLS1nbG9iYWwtanVzdGZpbGUJVXNlIGdsb2JhbCBqdXN0ZmlsZQotLWdyb3VwCU9ubHkgbGlzdCByZWNpcGVzIGluIDxHUk9VUD4KLS1oaWdobGlnaHQJSGlnaGxpZ2h0IGVjaG9lZCByZWNpcGUgbGluZXMgaW4gYm9sZAotLWluY2x1ZGUtcHJpdmF0ZQlJbmNsdWRlIHByaXZhdGUgcmVjaXBlcywgYWxpYXNlcywgYW5kIG1vZHVsZXMgaW4gbGlzdGluZ3MKLS1pbmRlbnRhdGlvbglJbmRlbnQgcmVjaXBlcyBib2RpZXMgd2l0aCA8SU5ERU5UQVRJT04+Ci0tam9icwlSdW4gYXQgbW9zdCA8Tj4gcmVjaXBlcyBzaW11bHRhbmVvdXNseSB3aXRoIHRoZSBbcGFyYWxsZWxdIGF0dHJpYnV0ZQotLWp1c3RmaWxlCVVzZSA8SlVTVEZJTEU+IGFzIGp1c3RmaWxlIG9yIGAtYCB0byByZWFkIGZyb20gc3RhbmRhcmQgaW5wdXQKLS1qdXN0ZmlsZS1uYW1lCVNlYXJjaCBmb3IganVzdGZpbGUgbmFtZWQgPE5BTUU+LCBhY2NlcHRzIG11bHRpcGxlIGAsYC1zZXBhcmF0ZWQgdmFsdWVzIGFuZCBtYXkgYmUgcmVwZWF0ZWQKLS1saXN0LWhlYWRpbmcJUHJpbnQgPFRFWFQ+IGJlZm9yZSBsaXN0Ci0tbGlzdC1wcmVmaXgJUHJpbnQgPFRFWFQ+IGJlZm9yZSBlYWNoIGxpc3QgaXRlbQotLWxpc3Qtc3VibW9kdWxlcwlMaXN0IHJlY2lwZXMgaW4gc3VibW9kdWxlcwotLW5vLWFsaWFzZXMJRG9uJ3Qgc2hvdyBhbGlhc2VzIGluIGxpc3QKLS1uby1jYWNoZQlCeXBhc3MgcmVjaXBlIGNhY2hlCi0tbm8tZGVwcwlEb24ndCBydW4gcmVjaXBlIGRlcGVuZGVuY2llcwotLW5vLWRvdGVudglEb24ndCBsb2FkIGAuZW52YCBmaWxlCi0tbm8taGlnaGxpZ2h0CURvbid0IGhpZ2hsaWdodCBlY2hvZWQgcmVjaXBlIGxpbmVzIGluIGJvbGQKLS1vbmUJRm9yYmlkIG11bHRpcGxlIHJlY2lwZXMgZnJvbSBiZWluZyBpbnZva2VkIG9uIHRoZSBjb21tYW5kIGxpbmUKLS1xdWlldAlTdXBwcmVzcyBhbGwgb3V0cHV0Ci0tc2V0CU92ZXJyaWRlIDxWQVJJQUJMRT4gd2l0aCA8VkFMVUU+Ci0tc2hlbGwJSW52b2tlIDxTSEVMTD4gdG8gcnVuIHJlY2lwZXMKLS1zaGVsbC1hcmcJSW52b2tlIHNoZWxsIHdpdGggPFNIRUxMLUFSRz4gYXMgYW4gYXJndW1lbnQKLS1zaGVsbC1jb21tYW5kCUludm9rZSA8Q09NTUFORD4gd2l0aCB0aGUgc2hlbGwgdXNlZCB0byBydW4gcmVjaXBlIGxpbmVzIGFuZCBiYWNrdGlja3MKLS10ZW1wZGlyCVNhdmUgdGVtcG9yYXJ5IGZpbGVzIHRvIDxURU1QRElSPi4KLS10aW1lCVByaW50IHJlY2lwZSBleGVjdXRpb24gdGltZQotLXRpbWVzdGFtcAlQcmludCByZWNpcGUgY29tbWFuZCB0aW1lc3RhbXBzCi0tdGltZXN0YW1wLWZvcm1hdAlUaW1lc3RhbXAgZm9ybWF0IHN0cmluZwotLXVuc29ydGVkCVJldHVybiBsaXN0IGFuZCBzdW1tYXJ5IGVudHJpZXMgaW4gc291cmNlIG9yZGVyCi0tdW5zdGFibGUJRW5hYmxlIHVuc3RhYmxlIGZlYXR1cmVzCi0tdmVyYm9zZQlVc2UgdmVyYm9zZSBvdXRwdXQKLS13b3JraW5nLWRpcmVjdG9yeQlVc2UgPFdPUktJTkctRElSRUNUT1JZPiBhcyB3b3JraW5nIGRpcmVjdG9yeQotLXllcwlBdXRvbWF0aWNhbGx5IGNvbmZpcm0gYWxsIHJlY2lwZXMuCi0taGVscAlQcmludCBoZWxwCi0tdmVyc2lvbglQcmludCB2ZXJzaW9uCi0tY2hhbmdlbG9nCVByaW50IGNoYW5nZWxvZwotLWNob29zZQlTZWxlY3Qgb25lIG9yIG1vcmUgcmVjaXBlcyB0byBydW4gdXNpbmcgYSBiaW5hcnkgY2hvb3Nlci4gSWYgYC0tY2hvb3NlcmAgaXMgbm90IHBhc3NlZCB0aGUgY2hvb3NlciBkZWZhdWx0cyB0byB0aGUgdmFsdWUgb2YgJEpVU1RfQ0hPT1NFUiwgZmFsbGluZyBiYWNrIHRvIGBmemZgCi0tY2xlYW4JQ2xlYXIgcmVjaXBlIGNhY2hlLCBvcHRpb25hbGx5IHJlc3RyaWN0ZWQgdG8gcmVjaXBlcyB3aG9zZSBwYXRoIGJlZ2lucyB3aXRoIDxSRUNJUEVfUEFUSD4KLS1jb21tYW5kCVJ1biBhbiBhcmJpdHJhcnkgY29tbWFuZCB3aXRoIHRoZSB3b3JraW5nIGRpcmVjdG9yeSwgYC5lbnZgLCBvdmVycmlkZXMsIGFuZCBleHBvcnRzIHNldAotLWNvbXBsZXRpb25zCVByaW50IHNoZWxsIGNvbXBsZXRpb24gc2NyaXB0IGZvciA8U0hFTEw+Ci0tZHVtcAlQcmludCBqdXN0ZmlsZQotLWVkaXQJRWRpdCBqdXN0ZmlsZSB3aXRoIGVkaXRvciBnaXZlbiBieSAkVklTVUFMIG9yICRFRElUT1IsIGZhbGxpbmcgYmFjayB0byBgdmltYAotLWV2YWx1YXRlCUV2YWx1YXRlIGFuZCBwcmludCBhbGwgdmFyaWFibGVzLiBJZiBhIHZhcmlhYmxlIG5hbWUgaXMgZ2l2ZW4gYXMgYW4gYXJndW1lbnQsIG9ubHkgcHJpbnQgdGhhdCB2YXJpYWJsZSdzIHZhbHVlLgotLWZtdAlGb3JtYXQgYW5kIG92ZXJ3cml0ZSBqdXN0ZmlsZQotLWZtdC1maWxlcwlGb3JtYXQgYW5kIG92ZXJ3cml0ZSA8RklMRT4KLS1ncm91cHMJTGlzdCByZWNpcGUgZ3JvdXBzCi0taW5pdAlJbml0aWFsaXplIG5ldyBqdXN0ZmlsZSBpbiBwcm9qZWN0IHJvb3QKLS1qc29uCVByaW50IGp1c3RmaWxlIGFzIEpTT04KLS1saXN0CUxpc3QgYXZhaWxhYmxlIHJlY2lwZXMgaW4gPE1PRFVMRT4gb3Igcm9vdCBpZiBvbWl0dGVkCi0tbWFuCVByaW50IG1hbiBwYWdlCi0tc2hvdwlTaG93IHJlY2lwZSBhdCA8UkVDSVBFX1BBVEg+Ci0tc3VtbWFyeQlMaXN0IG5hbWVzIG9mIGF2YWlsYWJsZSByZWNpcGVzCi0tdXNhZ2UJUHJpbnQgdXNhZ2UgaW5mb3JtYXRpb24gZm9yIHJlY2lwZSBhdCA8UEFUSD4gb3IgYWxsIHJlY2lwZXMgaW4gbW9kdWxlIGF0IDxQQVRIPiwgZGVmYXVsdGluZyB0byBhbGwgcmVjaXBlcyBpbiB0aGUgcm9vdCBqdXN0ZmlsZQotLXZhcmlhYmxlcwlMaXN0IG5hbWVzIG9mIHZhcmlhYmxlcwo="))
+}
+
 pub fn comp_add(mut out: Vec<str>, name: str, doc: Option<str>, current: str) {
     if !startswith(name.clone(), current.clone()) { return }
     let line = name.clone()
@@ -304,8 +308,12 @@ pub fn comp_candidate_argument(root: Justfile, jf: Justfile, cfg: Config, curren
         }
     }
     for p in comp_paths(current.clone(), false) { out.push(p.clone()) }
-    if startswith("--help".clone(), current.clone()) {
-        out.push("--help".clone())
+    let flag_lines = completion_flags_text().split("\n")
+    for line in flag_lines {
+        if line.len() == 0u64 { continue }
+        let tab = str_index_of(line.clone(), "\t".clone())
+        let name = match tab { .Some(t) => line[0u64..t].clone(), .None => line.clone() }
+        if startswith(name, current.clone()) { out.push(line.clone()) }
     }
     out
 }
@@ -353,25 +361,46 @@ pub fn is_completion_multi_option(w: str) -> bool {
     w == "--list" || w == "--usage" || w == "--clean" || w == "--show" || w == "--fmt-files"
 }
 
-pub fn complete_run(shell: str, args: Vec<str>) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
-    let _ = shell
-    if args.len() < 3u64 { return }
-    if args[0] != "--" { return }
+pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let sh = ascii_lower(shell.clone())
+    if !(sh == "bash" || sh == "elvish" || sh == "fish" || sh == "powershell" || sh == "zsh") {
+        write_stderr("error: unknown shell `$shell`, expected one of `bash`, `elvish`, `fish`, `powershell`, `zsh`")
+        return 2u8
+    }
+    if args.len() < 3u64 { return 0u8 }
+    if args[0] != "--" { return 0u8 }
     let cur_idx = 0u64
+    let needs_index = sh == "bash" || sh == "elvish" || sh == "zsh"
     match std.sys.Env.var("_CLAP_COMPLETE_INDEX") {
         .Some(v) => {
-            let parsed: Option<u64> = try { .Some(std.text.parse_u64(v.clone())?) } catch { e => .None }
-            match parsed {
-                .Some(k) => cur_idx = 1u64 + k,
-                .None => cur_idx = args.len() - 1u64,
+            if needs_index {
+                let parsed: Option<u64> = try { .Some(std.text.parse_u64(v.clone())?) } catch { e => .None }
+                match parsed {
+                    .Some(k) => {
+                        cur_idx = 1u64 + k
+                        if cur_idx < 2u64 || cur_idx >= args.len() {
+                            write_stderr("error: no completion generated")
+                            return 2u8
+                        }
+                    },
+                    .None => {
+                        write_stderr("error: no completion generated")
+                        return 2u8
+                    },
+                }
+            } else {
+                cur_idx = args.len() - 1u64
             }
         },
-        .None => cur_idx = args.len() - 1u64,
+        .None => {
+            if needs_index {
+                write_stderr("error: no completion generated")
+                return 2u8
+            }
+            cur_idx = args.len() - 1u64
+        },
     }
-    if cur_idx < 2u64 || cur_idx >= args.len() {
-        cur_idx = args.len() - 1u64
-        if cur_idx < 2u64 { return }
-    }
+    if cur_idx < 2u64 || cur_idx >= args.len() { return 0u8 }
     let current = args[cur_idx].clone()
     let before: Vec<str> = Vec.new()
     for idx in 2u64..cur_idx { before.push(args[idx].clone()) }
@@ -443,7 +472,7 @@ pub fn complete_run(shell: str, args: Vec<str>) -> () needs { std.sys.Fs, std.sy
     }
     let search = match search_res {
         .Ok(s) => s,
-        .Err(_) => return,
+        .Err(_) => return 0u8,
     }
     let load_res: Result<Justfile, JustError> = try {
         .Ok(load_root_fast(search.justfile.clone(), search.working_directory.clone(), true)?)
@@ -452,7 +481,7 @@ pub fn complete_run(shell: str, args: Vec<str>) -> () needs { std.sys.Fs, std.sy
     }
     let root = match load_res {
         .Ok(j) => j,
-        .Err(_) => return,
+        .Err(_) => return 0u8,
     }
     let out: Vec<str> = Vec.new()
     if active == "set" {
@@ -486,9 +515,37 @@ pub fn complete_run(shell: str, args: Vec<str>) -> () needs { std.sys.Fs, std.sy
     }
     let text = ""
     for line in out {
-        text.push(line.clone())
-        text.push("\n")
+        if sh == "bash" || sh == "elvish" {
+            let tab = str_index_of(line.clone(), "\t".clone())
+            match tab {
+                .Some(t) => {
+                    text.push(line[0u64..t].clone())
+                    text.push("\n")
+                },
+                .None => {
+                    text.push(line.clone())
+                    text.push("\n")
+                },
+            }
+        } else if sh == "zsh" {
+            let tab = str_index_of(line.clone(), "\t".clone())
+            match tab {
+                .Some(t) => {
+                    text.push(line[0u64..t].clone())
+                    text.push(":")
+                    text.push(line[t + 1u64..line.len()].clone())
+                    text.push("\n")
+                },
+                .None => {
+                    text.push(line.clone())
+                    text.push("\n")
+                },
+            }
+        } else {
+            text.push(line.clone())
+            text.push("\n")
+        }
     }
     write_stdout(text)
-    ()
+    0u8
 }
