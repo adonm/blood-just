@@ -271,11 +271,6 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
         }
         return
     }
-    if spaces && tabs {
-        let shown = show_whitespace(whitespace.clone())
-        let msg = "found a mix of tabs and spaces in leading whitespace: `$shown`\nleading whitespace may consist of tabs or spaces, but not both"
-        fail l.error_at(l.line, 0u64, whitespace.len(), msg)
-    }
     if l.recipe_body && startswith(whitespace, current) {
         // Extra indentation beyond the recipe body base is preserved in the body text and
         // rejected later for shell recipes, allowed for script recipes.
@@ -284,6 +279,20 @@ pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
             l.reset_token()
         }
         return
+    }
+    let body_ws_len = if whitespace.len() > current.len() { current.len() } else { whitespace.len() }
+    let body_ws = whitespace[0u64..body_ws_len].clone()
+    let body_spaces = contains_byte(body_ws, 32u8)
+    let body_tabs = contains_byte(body_ws, 9u8)
+    if l.recipe_body && body_spaces && body_tabs {
+        let shown = show_whitespace(body_ws)
+        let msg = "found a mix of tabs and spaces in leading whitespace: `$shown`\nleading whitespace may consist of tabs or spaces, but not both"
+        fail l.error_at(l.line, 0u64, body_ws_len, msg)
+    }
+    if !l.recipe_body && spaces && tabs {
+        let shown = show_whitespace(whitespace.clone())
+        let msg = "found a mix of tabs and spaces in leading whitespace: `$shown`\nleading whitespace may consist of tabs or spaces, but not both"
+        fail l.error_at(l.line, 0u64, whitespace.len(), msg)
     }
     if whitespace.len() < current.len() || !startswith(whitespace, current) {
         let started = show_whitespace(current.clone())
