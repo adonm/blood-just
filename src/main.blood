@@ -10,8 +10,9 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn subcommand_uses_signals(sub: str) -> bool {
-    sub == "run" || sub == "command" || sub == "edit" || sub == "choose" || sub == "evaluate"
+priv fn subcommand_uses_signals(cfg: Config) -> bool {
+    if cfg.dry_run { return false }
+    cfg.subcommand == "run" || cfg.subcommand == "command" || cfg.subcommand == "edit" || cfg.subcommand == "choose"
 }
 
 priv fn execute_with_signals(move cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } fails { JustError } {
@@ -141,7 +142,7 @@ pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 need
     cfg.capture_child_io = capture_io
     let code = try {
         let c2 = cfg.clone()
-        if !capture_io && subcommand_uses_signals(cfg.subcommand) {
+        if !capture_io && subcommand_uses_signals(cfg) {
             execute_with_signals(move c2)?
         } else {
             provide { SignalBus.Noop } {
