@@ -477,10 +477,10 @@ pub fn call_builtin(
         let p = arg_str(args, 0u64, name)?
         let full = path_join(st.ex.working_dir.clone(), p.clone())
         if !fs_exists(full.clone()) {
-            fail err_runtime("I/O error canonicalizing `$p`: No such file or directory")
+            fail err_runtime("I/O error canonicalizing `$p`: No such file or directory (os error 2)")
         }
         let resolved = try { std.sys.Fs.resolve(full.clone())? } catch {
-            std.sys.IoError { kind, .. } => fail err_runtime("I/O error canonicalizing `$p`: $kind"),
+            std.sys.IoError { kind, .. } => fail err_runtime("I/O error canonicalizing `$p`: ${io_kind_os_error(kind)}"),
         }
         return Value.one(resolved)
     }
@@ -491,7 +491,7 @@ pub fn call_builtin(
         let text = try {
             std.sys.Fs.read_text(full.clone())?
         } catch {
-            std.sys.IoError { kind, .. } => fail err_runtime("I/O error reading `$p`: $kind"),
+            std.sys.IoError { kind, .. } => fail err_runtime("I/O error reading `$p`: ${io_kind_os_error(kind)}"),
             std.Malformed { .. } => fail err_runtime("I/O error reading `$p`: stream did not contain valid UTF-8"),
         }
         return Value.one(text)
@@ -651,7 +651,12 @@ pub fn call_builtin(
         let p = arg_str(args, 0u64, name)?
         let full = path_join(st.ex.working_dir.clone(), p.clone())
         let bytes = try { std.sys.Fs.read(full.clone())? } catch {
-            std.sys.IoError { kind, .. } => fail err_runtime("failed to open `$p`: $kind"),
+            std.sys.IoError { kind, .. } => {
+                if fs_is_dir(full.clone()) {
+                    fail err_runtime("failed to read `$full`: ${io_kind_os_error(kind)}")
+                }
+                fail err_runtime("failed to open `$full`: ${io_kind_os_error(kind)}")
+            },
         }
         let digest = sha256_digest(bytes)
         return Value.one(std.enc.hex_str(digest))
@@ -667,7 +672,7 @@ pub fn call_builtin(
         let p = arg_str(args, 0u64, name)?
         let full = path_join(st.ex.working_dir.clone(), p.clone())
         let bytes = try { std.sys.Fs.read(full.clone())? } catch {
-            std.sys.IoError { kind, .. } => fail err_runtime("failed to hash `$p`: $kind"),
+            std.sys.IoError { kind, .. } => fail err_runtime("failed to hash `$full`: ${io_kind_os_error(kind)}"),
         }
         let digest = blake3_digest(bytes)
         return Value.one(std.enc.hex_str(digest))
