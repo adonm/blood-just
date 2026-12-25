@@ -1,0 +1,95 @@
+/// Pure-Blood concurrency tests for `[parallel]` and `--jobs` / `JUST_JOBS`
+/// (replaces all 5 upstream `#[ignore]` tests in `tests/parallel.rs`).
+namespace just
+
+priv fn sort_str_lines(text: str) -> Vec<str> {
+    let lines: Vec<str> = Vec.new()
+    for part in std.text.split(text, "\n") {
+        if part.len() > 0u64 { lines.push(part.clone()) }
+    }
+    lines.sort()
+    lines
+}
+
+priv fn par_run_timed(
+    jf: str,
+    args: Vec<str>,
+) -> (RunOutcome, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.sys.Signals, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError } {
+    let td = std.r#test.TempDir.with_prefix("bjust-par")?
+    defer { std.r#test.TempDir.close_quiet(move td) }
+    let root = std.r#test.TempDir.path(td)
+    let resolved = try { std.sys.Fs.resolve(root)? } catch { std.sys.IoError { .. } => root.clone() }
+    test_write_file(resolved, "justfile", jf, false)?
+    let t0 = std.time.wall_ns()
+    let out = test_run_just(resolved, args, ".", [], "")?
+    let dt = std.time.wall_ns() - t0
+    let ms = if dt < 0i64 { 0u64 } else { (dt / 1000000i64).to_u64() }
+    (out, ms)
+}
+
+test "integration/parallel/prior_and_subsequent_run_in_parallel" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // 1. prior_dependencies_run_in_parallel: 5 x 250ms deps must complete well under 1000ms.
+        let jf1 = "[parallel]\nfoo: a b c d e\n  @echo foo\n\na:\n  @sleep 0.25\n  @echo a\n\nb:\n  @sleep 0.25\n  @echo b\n\nc:\n  @sleep 0.25\n  @echo c\n\nd:\n  @sleep 0.25\n  @echo d\n\ne:\n  @sleep 0.25\n  @echo e\n"
+        let (r1, ms1) = par_run_timed(jf1, [])?
+        std.test.assert_eq("prior rc", r1.rc, 0i32)
+        std.test.assert_eq("prior stderr", r1.stderr, "")
+        std.test.assert_eq("prior ran concurrently (ms=${ms1})", ms1 < 1000u64, true)
+        let lines1: Vec<str> = Vec.new()
+        for part in std.text.split(r1.stdout, "\n") {
+            if part.len() > 0u64 { lines1.push(part.clone()) }
+        }
+        std.test.assert_eq("prior line count", lines1.len(), 6u64)
+        std.test.assert_eq("prior dependent runs last", lines1[5], "foo")
+        let sorted1 = sort_str_lines(r1.stdout)
+        std.test.assert_eq("prior all outputs", join_path_components(sorted1, ","), "a,b,c,d,e,foo")
+
+        // 2. subsequent_dependencies_run_in_parallel: foo runs first, then 5 x 250ms deps in parallel.
+        let jf2 = "[parallel]\nfoo: && a b c d e\n  @echo foo\n\na:\n  @sleep 0.25\n  @echo a\n\nb:\n  @sleep 0.25\n  @echo b\n\nc:\n  @sleep 0.25\n  @echo c\n\nd:\n  @sleep 0.25\n  @echo d\n\ne:\n  @sleep 0.25\n  @echo e\n"
+        let (r2, ms2) = par_run_timed(jf2, [])?
+        std.test.assert_eq("subsequent rc", r2.rc, 0i32)
+        std.test.assert_eq("subsequent stderr", r2.stderr, "")
+        std.test.assert_eq("subsequent ran concurrently (ms=${ms2})", ms2 < 1000u64, true)
+        let lines2: Vec<str> = Vec.new()
+        for part in std.text.split(r2.stdout, "\n") {
+            if part.len() > 0u64 { lines2.push(part.clone()) }
+        }
+        std.test.assert_eq("subsequent line count", lines2.len(), 6u64)
+        std.test.assert_eq("subsequent dependent runs first", lines2[0], "foo")
+        let sorted2 = sort_str_lines(r2.stdout)
+        std.test.assert_eq("subsequent all outputs", join_path_components(sorted2, ","), "a,b,c,d,e,foo")
+    }
+}
+
+test "integration/parallel/dependents_block_on_running_dependencies" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let jf = "[parallel]\na: b c\n  @echo a\n\nb: x\n  @echo b\n\nc: x\n  @echo c\n\nx:\n  @sleep 0.2\n  @echo x\n"
+        let (r, _ms) = par_run_timed(jf, [])?
+        std.test.assert_eq("shared dep rc", r.rc, 0i32)
+        std.test.assert_eq("shared dep stderr", r.stderr, "")
+        let ok = r.stdout == "x\nb\nc\na\n" || r.stdout == "x\nc\nb\na\n"
+        std.test.assert_eq("x finished before b and c, a last: got `${r.stdout}`", ok, true)
+    }
+}
+
+test "integration/parallel/jobs_limit_and_parallel_waves" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // 1. jobs_limits_concurrent_recipes: --jobs 1 serializes a and b without interleaving.
+        let jf1 = "[parallel]\nfoo: a b\n\na:\n  @echo a1\n  @sleep 0.15\n  @echo a2\n\nb:\n  @echo b1\n  @sleep 0.15\n  @echo b2\n"
+        let (r1, ms1) = par_run_timed(jf1, ["--jobs", "1"])?
+        std.test.assert_eq("jobs=1 rc", r1.rc, 0i32)
+        std.test.assert_eq("jobs=1 stderr", r1.stderr, "")
+        let no_interleave = r1.stdout == "a1\na2\nb1\nb2\n" || r1.stdout == "b1\nb2\na1\na2\n"
+        std.test.assert_eq("jobs=1 serialized output: got `${r1.stdout}`", no_interleave, true)
+        std.test.assert_eq("jobs=1 took at least 250ms (ms=${ms1})", ms1 >= 250u64, true)
+
+        // 2. recipes_up_to_job_limit_run_in_parallel: 4 x 250ms with --jobs 2 -> ~500ms (>= 450ms, < 900ms).
+        let jf2 = "[parallel]\nfoo: a b c d\n\na:\n  @sleep 0.25\n  @echo a\n\nb:\n  @sleep 0.25\n  @echo b\n\nc:\n  @sleep 0.25\n  @echo c\n\nd:\n  @sleep 0.25\n  @echo d\n"
+        let (r2, ms2) = par_run_timed(jf2, ["--jobs", "2"])?
+        std.test.assert_eq("jobs=2 rc", r2.rc, 0i32)
+        std.test.assert_eq("jobs=2 stderr", r2.stderr, "")
+        std.test.assert_eq("jobs=2 ran in 2 waves (ms=${ms2})", ms2 >= 450u64 && ms2 < 900u64, true)
+        let sorted2 = sort_str_lines(r2.stdout)
+        std.test.assert_eq("jobs=2 all outputs", join_path_components(sorted2, ","), "a,b,c,d")
+    }
+}
