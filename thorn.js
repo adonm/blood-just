@@ -62,9 +62,21 @@ export default linux ? thorn.build({
   source: ".",
   tools: [blood, clang],
   script: `
-    mkdir -p "$TMPDIR/db" "$out/bin"
+    mkdir -p "$TMPDIR/db" \
+      "$out/bin" \
+      "$out/share/man/man1" \
+      "$out/share/bash-completion/completions" \
+      "$out/share/zsh/site-functions" \
+      "$out/share/fish/vendor_completions.d" \
+      "$out/share/elvish/lib"
     BLOOD=blood BLOOD_JUST_DB="$TMPDIR/db" BLOOD_RELEASE_SYSROOT=/ \
-      "$PWD/scripts/build-release.sh" "$out/bin/blood-just"
+      "$PWD/scripts/build-release.sh" "$out/bin/just"
+    ln -s just "$out/bin/blood-just"
+    "$out/bin/just" --man > "$out/share/man/man1/just.1"
+    "$out/bin/just" --completions bash > "$out/share/bash-completion/completions/just"
+    "$out/bin/just" --completions zsh > "$out/share/zsh/site-functions/_just"
+    "$out/bin/just" --completions fish > "$out/share/fish/vendor_completions.d/just.fish"
+    "$out/bin/just" --completions elvish > "$out/share/elvish/lib/just.elv"
   `,
 }) : thorn.build({
   name: "blood-just",
