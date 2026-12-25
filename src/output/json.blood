@@ -103,7 +103,7 @@ pub fn jopt_str(o: Option<str>) -> str {
 }
 
 pub fn jbool(b: bool) -> str {
-    if b { "true".clone() } else { "false".clone() }
+    if b { "true" } else { "false" }
 }
 
 pub fn jopt_u64(o: Option<u64>) -> str {
@@ -555,7 +555,7 @@ pub fn jattr(a: Attr, recipe: Recipe) -> str {
 }
 
 pub fn dummy_param() -> Param {
-    Param { name: "".clone(), default: .None, export: false, kind: .Singular, flag: false, long: .None, short: .None, help: .None, value_name: .None, min: .None, max: .None, multiple: false, patterns: Vec.new(), value_expr: .None, line: 0u64, col: 0u64 }
+    Param { name: "", default: .None, export: false, kind: .Singular, flag: false, long: .None, short: .None, help: .None, value_name: .None, min: .None, max: .None, multiple: false, patterns: Vec.new(), value_expr: .None, line: 0u64, col: 0u64 }
 }
 
 priv fn jw_recipe_doc(mut out: std.bytes.Bytes, r: Recipe) {
@@ -672,7 +672,7 @@ priv fn jalias_into(mut out: std.bytes.Bytes, a: Alias) {
     if a.target.len() > 0u64 {
         jw_str(mut out, a.target[a.target.len() - 1u64])
     } else {
-        jw_str(mut out, "".clone())
+        jw_str(mut out, "")
     }
     out.push_byte(125u8)
 }

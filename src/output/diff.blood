@@ -226,7 +226,7 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
     i = 0u64
     while i < old_n {
         let line = old_lines[i].clone()
-        if !old_dup.contains_str(line.clone()) {
+        if !old_dup.contains_str(line) {
             old_u_vals.push(line)
             old_u_map.push(i)
         }
@@ -237,7 +237,7 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
     j = 0u64
     while j < new_n {
         let line = new_lines[j].clone()
-        if !new_dup.contains_str(line.clone()) {
+        if !new_dup.contains_str(line) {
             new_u_vals.push(line)
             new_u_map.push(j)
         }
@@ -281,7 +281,7 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
             while di < del.len() {
                 let oi = del[di]
                 let nl = oi + 1u64 < old_n || old_ends_nl
-                diff_push_line(mut out, "-".clone(), old_lines[oi].clone(), nl, color, "\x1b[31m".clone())
+                diff_push_line(mut out, "-", old_lines[oi].clone(), nl, color, "\x1b[31m")
                 di += 1u64
             }
             del.clear()
@@ -289,12 +289,12 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
             while ii < ins.len() {
                 let nj = ins[ii]
                 let nl = nj + 1u64 < new_n || new_ends_nl
-                diff_push_line(mut out, "+".clone(), new_lines[nj].clone(), nl, color, "\x1b[32m".clone())
+                diff_push_line(mut out, "+", new_lines[nj].clone(), nl, color, "\x1b[32m")
                 ii += 1u64
             }
             ins.clear()
             let nl = idx + 1u64 < old_n || old_ends_nl
-            diff_push_line(mut out, " ".clone(), old_lines[idx].clone(), nl, false, "".clone())
+            diff_push_line(mut out, " ", old_lines[idx].clone(), nl, false, "")
         }
         ei += 1u64
     }
@@ -302,28 +302,28 @@ pub fn format_print_diff(old_text: str, new_text: str, color: bool) -> () needs 
     while di < del.len() {
         let oi = del[di]
         let nl = oi + 1u64 < old_n || old_ends_nl
-        diff_push_line(mut out, "-".clone(), old_lines[oi].clone(), nl, color, "\x1b[31m".clone())
+        diff_push_line(mut out, "-", old_lines[oi].clone(), nl, color, "\x1b[31m")
         di += 1u64
     }
     let ii = 0u64
     while ii < ins.len() {
         let nj = ins[ii]
         let nl = nj + 1u64 < new_n || new_ends_nl
-        diff_push_line(mut out, "+".clone(), new_lines[nj].clone(), nl, color, "\x1b[32m".clone())
+        diff_push_line(mut out, "+", new_lines[nj].clone(), nl, color, "\x1b[32m")
         ii += 1u64
     }
     write_stdout(out)
 }
 
 pub fn format_single_cmd(cfg: Config, search: SearchInfo) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
-    let text = fs_read_text(search.justfile.clone())?
+    let text = fs_read_text(search.justfile)?
     let is_stdin = search.stdin_temp.len() > 0u64
-    let display_path = if is_stdin { "justfile".clone() } else { search.justfile.clone() }
-    let error_path = if is_stdin { "justfile".clone() } else { relative_path_between(cwd()?, search.justfile.clone()) }
-    let formatted = format_source(text.clone(), error_path.clone(), cfg.clone())?
+    let display_path = if is_stdin { "justfile" } else { search.justfile.clone() }
+    let error_path = if is_stdin { "justfile" } else { relative_path_between(cwd()?, search.justfile) }
+    let formatted = format_source(text, error_path, cfg)?
     if cfg.check {
         if formatted == text { return }
-        if !cfg.quiet { format_print_diff(text, formatted, color_enabled(cfg.clone())) }
+        if !cfg.quiet { format_print_diff(text, formatted, color_enabled(cfg)) }
         if is_stdin { fail err_runtime("formatted justfile differs from original") }
         fail err_runtime("formatted file `$display_path` differs from original")
     }
@@ -333,7 +333,7 @@ pub fn format_single_cmd(cfg: Config, search: SearchInfo) -> () needs { std.sys.
     }
     if formatted != text {
         try {
-            write_text_direct(search.justfile.clone(), formatted)?
+            write_text_direct(search.justfile, formatted)?
         } catch {
             std.sys.IoError { kind, .. } => fail err_runtime("failed to write justfile to `$display_path`: ${io_kind_os_error(kind)}"),
         }
@@ -346,7 +346,7 @@ pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.
     if cfg.overrides.len() > 0u64 {
         let list = ""
         let i = 0u64
-        for pair in cfg.overrides.clone() {
+        for pair in cfg.overrides {
             if i > 0u64 { list.push(", ") }
             list.push("`${pair.0}=${pair.1}`")
             i += 1u64
@@ -355,9 +355,9 @@ pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.
     }
     let multi = cfg.fmt_files.len() > 1u64
     let failures = 0u64
-    for file in cfg.fmt_files.clone() {
+    for file in cfg.fmt_files {
         let res: Result<(), JustError> = try {
-            .Ok(format_one_file(file.clone(), cfg.clone())?)
+            .Ok(format_one_file(file, cfg)?)
         } catch {
             e => .Err(e),
         }
@@ -365,7 +365,7 @@ pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.
             .Ok(_) => (),
             .Err(e) => {
                 if !multi { fail e }
-                if !cfg.quiet { write_error(e, color_enabled(cfg.clone())) }
+                if !cfg.quiet { write_error(e, color_enabled(cfg)) }
                 failures += 1u64
             },
         }
@@ -378,16 +378,16 @@ pub fn format_files_cmd(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.
 }
 
 pub fn format_one_file(file: str, cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
-    let text = fs_read_text(file.clone())?
-    let formatted = format_source(text.clone(), file.clone(), cfg.clone())?
+    let text = fs_read_text(file)?
+    let formatted = format_source(text, file, cfg)?
     if cfg.check {
         if formatted == text { return }
-        if !cfg.quiet { format_print_diff(text, formatted, color_enabled(cfg.clone())) }
+        if !cfg.quiet { format_print_diff(text, formatted, color_enabled(cfg)) }
         fail err_runtime("formatted file `$file` differs from original")
     }
     if formatted != text {
         try {
-            write_text_direct(file.clone(), formatted)?
+            write_text_direct(file, formatted)?
         } catch {
             std.sys.IoError { kind, .. } => fail err_runtime("failed to write justfile to `$file`: ${io_kind_os_error(kind)}"),
         }

@@ -72,8 +72,8 @@ pub fn parse_hex_color(h: str) -> Option<(u64, u64, u64)> {
 pub fn apply_style_spec(mut st: StyleState, spec: str, cfg: Config) -> StyleState fails { JustError } {
     if spec == "command" {
         let has_bold = false
-        for a in st.attrs.clone() { if a == "1" { has_bold = true } }
-        if !has_bold { st.attrs.push("1".clone()) }
+        for a in st.attrs { if a == "1" { has_bold = true } }
+        if !has_bold { st.attrs.push("1") }
         match cfg.command_color {
             .Some(c) => st.fg = .Some(command_color_code(c)),
             .None => (),
@@ -81,31 +81,31 @@ pub fn apply_style_spec(mut st: StyleState, spec: str, cfg: Config) -> StyleStat
         return st.clone()
     }
     if spec == "error" {
-        st.attrs.push("1".clone())
-        st.fg = .Some("31".clone())
+        st.attrs.push("1")
+        st.fg = .Some("31")
         return st.clone()
     }
     if spec == "warning" {
-        st.attrs.push("1".clone())
-        st.fg = .Some("33".clone())
+        st.attrs.push("1")
+        st.fg = .Some("33")
         return st.clone()
     }
     if spec == "message" {
-        st.attrs.push("1".clone())
+        st.attrs.push("1")
         return st.clone()
     }
-    if spec == "bold" { st.attrs.push("1".clone()); return st.clone() }
-    if spec == "dim" { st.attrs.push("2".clone()); return st.clone() }
-    if spec == "italic" { st.attrs.push("3".clone()); return st.clone() }
-    if spec == "underline" { st.attrs.push("4".clone()); return st.clone() }
-    if spec == "blink" { st.attrs.push("5".clone()); return st.clone() }
-    if spec == "reverse" { st.attrs.push("7".clone()); return st.clone() }
-    if spec == "hidden" { st.attrs.push("8".clone()); return st.clone() }
-    if spec == "strikethrough" { st.attrs.push("9".clone()); return st.clone() }
+    if spec == "bold" { st.attrs.push("1"); return st.clone() }
+    if spec == "dim" { st.attrs.push("2"); return st.clone() }
+    if spec == "italic" { st.attrs.push("3"); return st.clone() }
+    if spec == "underline" { st.attrs.push("4"); return st.clone() }
+    if spec == "blink" { st.attrs.push("5"); return st.clone() }
+    if spec == "reverse" { st.attrs.push("7"); return st.clone() }
+    if spec == "hidden" { st.attrs.push("8"); return st.clone() }
+    if spec == "strikethrough" { st.attrs.push("9"); return st.clone() }
     let fg_named = ""
     let bg_named = ""
-    if startswith(spec.clone(), "fg:") { fg_named = spec[3u64..spec.len()].clone() }
-    else if startswith(spec.clone(), "bg:") { bg_named = spec[3u64..spec.len()].clone() }
+    if startswith(spec, "fg:") { fg_named = spec[3u64..spec.len()].clone() }
+    else if startswith(spec, "bg:") { bg_named = spec[3u64..spec.len()].clone() }
     else { fg_named = spec.clone() }
     let fg_base = if fg_named.len() > 0u64 { fg_named.clone() } else { bg_named.clone() }
     let is_bg = bg_named.len() > 0u64
@@ -119,7 +119,7 @@ pub fn apply_style_spec(mut st: StyleState, spec: str, cfg: Config) -> StyleStat
     let all_digits = fg_base.len() > 0u64
     for i in 0..fg_base.len() { if !is_digit(fg_base.byte(i)) { all_digits = false } }
     if all_digits {
-        let n: Option<u64> = try { .Some(std.text.parse_u64(fg_base.clone())?) } catch { e => .None }
+        let n: Option<u64> = try { .Some(std.text.parse_u64(fg_base)?) } catch { e => .None }
         match n {
             .Some(v) => {
                 let code = if is_bg { "48;5;" } else { "38;5;" }
@@ -131,7 +131,7 @@ pub fn apply_style_spec(mut st: StyleState, spec: str, cfg: Config) -> StyleStat
         }
     }
     // hex color
-    if startswith(fg_base.clone(), "#") {
+    if startswith(fg_base, "#") {
         match parse_hex_color(fg_base[1u64..fg_base.len()].clone()) {
             .Some(rgb) => {
                 let code = if is_bg { "48;2;" } else { "38;2;" }
@@ -213,7 +213,7 @@ priv fn builtin_info(
             return .Some(Value.one(st.ex.invocation_dir))
         }
         if name == "justfile_directory" {
-            return .Some(Value.one(path_dirname(st.ex.root_justfile.clone())))
+            return .Some(Value.one(path_dirname(st.ex.root_justfile)))
         }
         return .Some(Value.one(st.ex.invocation_dir))
     }
@@ -235,7 +235,7 @@ priv fn builtin_info(
     }
     if name == "module_path" {
         count_arity(name, n, 0u64, 0u64)?
-        return .Some(Value.one(join_path_components(st.ex.module_path.clone(), "::")))
+        return .Some(Value.one(join_path_components(st.ex.module_path, "::")))
     }
     if name == "recipe_name" {
         count_arity(name, n, 0u64, 0u64)?
@@ -254,7 +254,7 @@ priv fn builtin_info(
             fail err_runtime("the `num_jobs()` function requires `set lists`")
         }
         match st.cfg.jobs {
-            .Some(j) => return .Some(Value.one(u64_str(j.clone())),)
+            .Some(j) => return .Some(Value.one(u64_str(j)),)
             .None => return .Some(Value.empty(),)
         }
     }
@@ -281,7 +281,7 @@ priv fn builtin_dirs(
             .None => {
                 match env_nonempty("HOME") {
                     .Some(h) => {
-                        let sub = if name == "cache_directory" { ".cache".clone() } else if name == "config_directory" { ".config".clone() } else { ".local/share".clone() }
+                        let sub = if name == "cache_directory" { ".cache" } else if name == "config_directory" { ".config" } else { ".local/share" }
                         return .Some(Value.one(path_join(h, sub)))
                     },
                     .None => fail err_runtime("${name.replace("_directory", "")} directory not found"),
@@ -294,7 +294,7 @@ priv fn builtin_dirs(
         match abs_env("XDG_CONFIG_HOME") {
             .Some(v) => return .Some(Value.one(v),)
             .None => match env_nonempty("HOME") {
-                .Some(h) => return .Some(Value.one(path_join(h, ".config".clone())),)
+                .Some(h) => return .Some(Value.one(path_join(h, ".config")),)
                 .None => fail err_runtime("local config directory not found"),
             },
         }
@@ -304,7 +304,7 @@ priv fn builtin_dirs(
         match abs_env("XDG_DATA_HOME") {
             .Some(v) => return .Some(Value.one(v),)
             .None => match env_nonempty("HOME") {
-                .Some(h) => return .Some(Value.one(path_join(h, ".local/share".clone())),)
+                .Some(h) => return .Some(Value.one(path_join(h, ".local/share")),)
                 .None => fail err_runtime("local data directory not found"),
             },
         }
@@ -314,7 +314,7 @@ priv fn builtin_dirs(
         match abs_env("XDG_BIN_HOME") {
             .Some(v) => return .Some(Value.one(v),)
             .None => match env_nonempty("HOME") {
-                .Some(h) => return .Some(Value.one(path_join(h, ".local/bin".clone())),)
+                .Some(h) => return .Some(Value.one(path_join(h, ".local/bin")),)
                 .None => fail err_runtime("executable directory not found"),
             },
         }
@@ -353,7 +353,7 @@ priv fn builtin_paths(
         count_arity(name, n, 1u64, 1u64)?
         let v = args[0]
         let out: Vec<str> = Vec.new()
-        for p in v.elements { out.push(path_absolute(p.clone(), st.ex.working_dir.clone())) }
+        for p in v.elements { out.push(path_absolute(p, st.ex.working_dir)) }
         return .Some(Value { elements: out })
     }
     if name == "clean" {
@@ -364,18 +364,18 @@ priv fn builtin_paths(
     if name == "parent_directory" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        match rust_parent(p.clone()) {
-            .Some(par) => return .Some(Value.one(if par.len() == 0u64 { ".".clone() } else { par }),)
+        match rust_parent(p) {
+            .Some(par) => return .Some(Value.one(if par.len() == 0u64 { "." } else { par }),)
             .None => fail err_runtime("could not extract parent directory from `$p`"),
         }
     }
     if name == "file_name" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        if p.len() == 0u64 || p == "/" || endswith(p.clone(), "/") {
+        if p.len() == 0u64 || p == "/" || endswith(p, "/") {
             fail err_runtime("could not extract file name from `$p`")
         }
-        match rust_file_name(p.clone()) {
+        match rust_file_name(p) {
             .Some(f) => return .Some(Value.one(f),)
             .None => fail err_runtime("could not extract file name from `$p`"),
         }
@@ -383,15 +383,15 @@ priv fn builtin_paths(
     if name == "file_stem" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let base = match rust_file_name(p.clone()) { .Some(b) => b, .None => fail err_runtime("could not extract file stem from `$p`") }
-        let stem = strip_last_extension(base.clone())
+        let base = match rust_file_name(p) { .Some(b) => b, .None => fail err_runtime("could not extract file stem from `$p`") }
+        let stem = strip_last_extension(base)
         if stem.len() == 0u64 { fail err_runtime("could not extract file stem from `$p`") }
         return .Some(Value.one(stem))
     }
     if name == "extension" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let base = match rust_file_name(p.clone()) { .Some(b) => b, .None => fail err_runtime("could not extract extension from `$p`") }
+        let base = match rust_file_name(p) { .Some(b) => b, .None => fail err_runtime("could not extract extension from `$p`") }
         match extension_of(base) {
             .Some(e) => return .Some(Value.one(e),)
             .None => fail err_runtime("could not extract extension from `$p`"),
@@ -400,9 +400,9 @@ priv fn builtin_paths(
     if name == "without_extension" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let par = match rust_parent(p.clone()) { .Some(x) => x, .None => fail err_runtime("could not extract parent from `$p`") }
-        let base = match rust_file_name(p.clone()) { .Some(b) => b, .None => fail err_runtime("could not extract file stem from `$p`") }
-        let stem = strip_last_extension(base.clone())
+        let par = match rust_parent(p) { .Some(x) => x, .None => fail err_runtime("could not extract parent from `$p`") }
+        let base = match rust_file_name(p) { .Some(b) => b, .None => fail err_runtime("could not extract file stem from `$p`") }
+        let stem = strip_last_extension(base)
         if stem.len() == 0u64 { fail err_runtime("could not extract file stem from `$p`") }
         if par.len() == 0u64 { return .Some(Value.one(stem)) }
         return .Some(Value.one(path_join(par, stem)))
@@ -411,23 +411,23 @@ priv fn builtin_paths(
         count_arity(name, n, 1u64, 1u64)?
         let v = args[0]
         let out: Vec<str> = Vec.new()
-        for x in v.elements { out.push(quote_always(x.clone())) }
+        for x in v.elements { out.push(quote_always(x)) }
         return .Some(Value { elements: out })
     }
     if name == "path_exists" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let ok = p.len() > 0u64 && fs_exists(path_join(st.ex.working_dir.clone(), p))
+        let ok = p.len() > 0u64 && fs_exists(path_join(st.ex.working_dir, p))
         return .Some(bool_value(jf, ok))
     }
     if name == "canonicalize" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let full = path_join(st.ex.working_dir.clone(), p.clone())
-        if !fs_exists(full.clone()) {
+        let full = path_join(st.ex.working_dir, p)
+        if !fs_exists(full) {
             fail err_runtime("I/O error canonicalizing `$p`: No such file or directory (os error 2)")
         }
-        let resolved = try { std.sys.Fs.resolve(full.clone())? } catch {
+        let resolved = try { std.sys.Fs.resolve(full)? } catch {
             std.sys.IoError { kind, .. } => fail err_runtime("I/O error canonicalizing `$p`: ${io_kind_os_error(kind)}"),
         }
         return .Some(Value.one(resolved))
@@ -435,9 +435,9 @@ priv fn builtin_paths(
     if name == "read" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let full = path_join(st.ex.working_dir.clone(), p.clone())
+        let full = path_join(st.ex.working_dir, p)
         let text = try {
-            std.sys.Fs.read_text(full.clone())?
+            std.sys.Fs.read_text(full)?
         } catch {
             std.sys.IoError { kind, .. } => fail err_runtime("I/O error reading `$p`: ${io_kind_os_error(kind)}"),
             std.Malformed { .. } => fail err_runtime("I/O error reading `$p`: stream did not contain valid UTF-8"),
@@ -447,10 +447,10 @@ priv fn builtin_paths(
     if name == "which" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        if p.len() > 0u64 && contains_byte(p.clone(), 47u8) {
-            let cand = if p.byte(0u64) == 47u8 { p.clone() } else { path_join(st.ex.working_dir.clone(), p.clone()) }
+        if p.len() > 0u64 && contains_byte(p, 47u8) {
+            let cand = if p.byte(0u64) == 47u8 { p.clone() } else { path_join(st.ex.working_dir, p) }
             let clean = path_normalize(cand)
-            match std.sys.which(clean.clone(), .BinaryOnly) {
+            match std.sys.which(clean, .BinaryOnly) {
                 .Some(_) => return .Some(Value.one(clean),)
                 .None => return .Some(Value.empty(),)
             }
@@ -463,7 +463,7 @@ priv fn builtin_paths(
     if name == "require" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        match std.sys.which(p.clone(), .BinaryOnly) {
+        match std.sys.which(p, .BinaryOnly) {
             .Some(found) => return .Some(Value.one(found),)
             .None => fail err_runtime("could not find executable `$p`"),
         }
@@ -510,7 +510,7 @@ priv fn builtin_strings(
     if name == "join_list" {
         count_arity(name, n, 1u64, 2u64)?
         let v = args[0]
-        let sep = if n == 2u64 { arg_str(args, 1u64, name)? } else { " ".clone() }
+        let sep = if n == 2u64 { arg_str(args, 1u64, name)? } else { " " }
         return .Some(Value.one(join_elements(v, sep)))
     }
     if name == "split" {
@@ -572,7 +572,7 @@ priv fn builtin_strings(
         for cur in split_whitespace_vec(s) {
             if name == "append" { out.push("${cur}${affix}") } else { out.push("${affix}${cur}") }
         }
-        return .Some(Value.one(join_elements(Value { elements: out }, " ".clone())))
+        return .Some(Value.one(join_elements(Value { elements: out }, " ")))
     }
     if name == "replace" {
         count_arity(name, n, 3u64, 3u64)?
@@ -586,7 +586,7 @@ priv fn builtin_strings(
         let s = arg_str(args, 0u64, name)?
         let from = arg_str(args, 1u64, name)?
         let to = arg_str(args, 2u64, name)?
-        return .Some(Value.one(regex_replace_all(from, s, to, jf.clone(), line, col)?))
+        return .Some(Value.one(regex_replace_all(from, s, to, jf, line, col)?))
     }
     if name == "choose" {
         count_arity(name, n, 2u64, 2u64)?
@@ -610,7 +610,7 @@ priv fn builtin_strings(
         count_arity(name, n, 2u64, 2u64)?
         let s = arg_str(args, 0u64, name)?
         let pat = arg_str(args, 1u64, name)?
-        if startswith(s.clone(), pat.clone()) { return .Some(Value.one(s[pat.len()..s.len()].clone())) }
+        if startswith(s, pat) { return .Some(Value.one(s[pat.len()..s.len()].clone())) }
         return .Some(Value.one(s))
     }
     if name == "trim_start_matches" {
@@ -618,7 +618,7 @@ priv fn builtin_strings(
         let s = arg_str(args, 0u64, name)?
         let pat = arg_str(args, 1u64, name)?
         let mut_s = s.clone()
-        while pat.len() > 0u64 && startswith(mut_s.clone(), pat.clone()) {
+        while pat.len() > 0u64 && startswith(mut_s, pat) {
             mut_s = mut_s[pat.len()..mut_s.len()].clone()
         }
         return .Some(Value.one(mut_s))
@@ -627,7 +627,7 @@ priv fn builtin_strings(
         count_arity(name, n, 2u64, 2u64)?
         let s = arg_str(args, 0u64, name)?
         let pat = arg_str(args, 1u64, name)?
-        if pat.len() > 0u64 && endswith(s.clone(), pat.clone()) { return .Some(Value.one(s[0u64..s.len() - pat.len()].clone())) }
+        if pat.len() > 0u64 && endswith(s, pat) { return .Some(Value.one(s[0u64..s.len() - pat.len()].clone())) }
         return .Some(Value.one(s))
     }
     if name == "trim_end_matches" {
@@ -635,7 +635,7 @@ priv fn builtin_strings(
         let s = arg_str(args, 0u64, name)?
         let pat = arg_str(args, 1u64, name)?
         let mut_s = s.clone()
-        while pat.len() > 0u64 && endswith(mut_s.clone(), pat.clone()) {
+        while pat.len() > 0u64 && endswith(mut_s, pat) {
             mut_s = mut_s[0u64..mut_s.len() - pat.len()].clone()
         }
         return .Some(Value.one(mut_s))
@@ -677,10 +677,10 @@ priv fn builtin_misc(
     if name == "sha256_file" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let full = path_join(st.ex.working_dir.clone(), p.clone())
-        let bytes = try { std.sys.Fs.read(full.clone())? } catch {
+        let full = path_join(st.ex.working_dir, p)
+        let bytes = try { std.sys.Fs.read(full)? } catch {
             std.sys.IoError { kind, .. } => {
-                if fs_is_dir(full.clone()) {
+                if fs_is_dir(full) {
                     fail err_runtime("failed to read `$full`: ${io_kind_os_error(kind)}")
                 }
                 fail err_runtime("failed to open `$full`: ${io_kind_os_error(kind)}")
@@ -698,8 +698,8 @@ priv fn builtin_misc(
     if name == "blake3_file" {
         count_arity(name, n, 1u64, 1u64)?
         let p = arg_str(args, 0u64, name)?
-        let full = path_join(st.ex.working_dir.clone(), p.clone())
-        let bytes = try { std.sys.Fs.read(full.clone())? } catch {
+        let full = path_join(st.ex.working_dir, p)
+        let bytes = try { std.sys.Fs.read(full)? } catch {
             std.sys.IoError { kind, .. } => fail err_runtime("failed to hash `$full`: ${io_kind_os_error(kind)}"),
         }
         let digest = blake3_digest(bytes)
@@ -726,8 +726,8 @@ priv fn builtin_misc(
             return .Some(Value.one(out))
         }
         let command = arg_str(args, 0u64, name)?
-        let shell = resolve_shell(jf, st.cfg.clone())
-        let env = build_child_env(jf, scope, st.clone())
+        let shell = resolve_shell(jf, st.cfg)
+        let env = build_child_env(jf, scope, st)
         let rest: Vec<str> = Vec.new()
         let i = 1u64
         while i < n {
@@ -735,12 +735,12 @@ priv fn builtin_misc(
             i += 1u64
         }
         let cmd_args: Vec<str> = Vec.new()
-        for a in shell.args.clone() { cmd_args.push(a.clone()) }
+        for a in shell.args { cmd_args.push(a.clone()) }
         cmd_args.push(command.clone())
-        if shell_takes_name(shell.program.clone()) { cmd_args.push(command.clone()) }
+        if shell_takes_name(shell.program) { cmd_args.push(command.clone()) }
         for a in rest { cmd_args.push(a.clone()) }
         let prog = shell.program.clone()
-        let res = run_capture(shell.program, cmd_args, st.ex.working_dir.clone(), env, st.cfg.quiet)
+        let res = run_capture(shell.program, cmd_args, st.ex.working_dir, env, st.cfg.quiet)
         if res.io_error { fail err_runtime("shell command failed: could not execute `$prog`: ${res.spawn_error}") }
         if res.signal != 0i32 { fail err_runtime("shell was terminated by signal ${res.signal}") }
         if !res.ok { fail err_runtime("shell command failed: process exited with status code ${res.code}") }
@@ -758,7 +758,7 @@ priv fn builtin_misc(
     }
     if name == "semver_matches" {
         count_arity(name, n, 2u64, 2u64)?
-        let v = arg_str(args.clone(), 0u64, name)?
+        let v = arg_str(args, 0u64, name)?
         let req = arg_str(args, 1u64, name)?
         let req_parsed = try { semver_parse_req(req)? } catch { e => fail err_runtime("invalid semver requirement: ${e.message}") }
         let ver_parsed = try { semver_parse_version(v)? } catch { e => fail err_runtime("invalid semver version: ${e.message}") }
@@ -768,15 +768,15 @@ priv fn builtin_misc(
         count_arity(name, n, 1u64, 2u64)?
         let specs_val = args[0]
         let has_text = n == 2u64
-        let text = if has_text { arg_str(args, 1u64, name)? } else { "".clone() }
+        let text = if has_text { arg_str(args, 1u64, name)? } else { "" }
         let cfg = st.cfg.clone()
         let stream_present = false
         let stream_stdout = true
         let style_state = StyleState { attrs: Vec.new(), fg: Option.None, bg: Option.None }
-        for sp in specs_val.elements.clone() {
+        for sp in specs_val.elements {
             if sp == "stdout" { stream_present = true; stream_stdout = true }
             else if sp == "stderr" { stream_present = true; stream_stdout = false }
-            else { style_state = apply_style_spec(mut style_state, sp, cfg.clone())? }
+            else { style_state = apply_style_spec(mut style_state, sp, cfg)? }
         }
         let active = true
         if stream_present {
@@ -831,8 +831,8 @@ pub fn call_builtin(
     if builtin_paths(name, args, n, jf, st)? is .Some(v) { return v }
     if builtin_strings(name, args, n, line, col, jf, st)? is .Some(v) { return v }
     if builtin_misc(name, args, n, jf, scope, st)? is .Some(v) { return v }
-    let lt = source_line(jf.text.clone(), line + 1u64)
-    fail err_compile("call to undefined function `$name`", jf.path.clone(), line + 1u64, col + 1u64, name.len(), lt)
+    let lt = source_line(jf.text, line + 1u64)
+    fail err_compile("call to undefined function `$name`", jf.path, line + 1u64, col + 1u64, name.len(), lt)
 }
 
 
@@ -840,7 +840,7 @@ pub fn cpu_count() -> u64 needs { std.sys.Fs } {
     let text = try { std.sys.Fs.read_text("/proc/cpuinfo")? } catch { e => return 1u64 }
     let count = 0u64
     for line in std.text.split(text, "\n") {
-        if startswith(line.clone(), "processor") { count += 1u64 }
+        if startswith(line, "processor") { count += 1u64 }
     }
     if count == 0u64 { 1u64 } else { count }
 }
@@ -858,13 +858,13 @@ pub fn rust_parent(path: str) -> Option<str> {
     while i > 0u64 {
         let idx = i - 1u64
         if path.byte(idx) == 47u8 {
-            if idx == 0u64 { return .Some("/".clone()) }
+            if idx == 0u64 { return .Some("/") }
             return .Some(path[0u64..idx].clone())
         }
         i = idx
     }
     // Bare filename: Rust parent is "".
-    .Some("".clone())
+    .Some("")
 }
 
 pub fn rust_file_name(path: str) -> Option<str> {
@@ -916,11 +916,11 @@ pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str ne
         let end = i + k
         let bound = if end > alphabet.len() { alphabet.len() } else { end }
         let ch = alphabet[i..bound].clone()
-        for c in chars.clone() { if c == ch { fail err_runtime("alphabet contains repeated character `$ch`") } }
+        for c in chars { if c == ch { fail err_runtime("alphabet contains repeated character `$ch`") } }
         chars.push(ch)
         i = bound
     }
-    let count: Option<u64> = try { .Some(std.text.parse_u64(count_s.clone())?) } catch { e => .None }
+    let count: Option<u64> = try { .Some(std.text.parse_u64(count_s)?) } catch { e => .None }
     let n = match count {
         .Some(x) => x,
         .None => fail err_runtime("failed to parse `$count_s` as positive integer: invalid digit found in string"),
@@ -946,16 +946,16 @@ pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str ne
 
 pub fn regex_compile(pattern: str, jf: Justfile, line: u64, col: u64, underline_len: u64) -> regex.Matcher fails { JustError } {
     let result: Result<regex.Matcher, regex.Refused> = try {
-        .Ok(regex.Matcher.compile(pattern.clone(), regex.CompileOptions {})?)
+        .Ok(regex.Matcher.compile(pattern, regex.CompileOptions {})?)
     } catch {
         r => .Err(r),
     }
     match result {
         .Ok(m) => m,
         .Err(r) => {
-            let msg = regex_error_message(pattern.clone(), r)
-            let lt = source_line(jf.text.clone(), line + 1u64)
-            fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, underline_len, lt)
+            let msg = regex_error_message(pattern, r)
+            let lt = source_line(jf.text, line + 1u64)
+            fail err_compile(msg, jf.path, line + 1u64, col + 1u64, underline_len, lt)
         },
     }
 }
@@ -963,21 +963,21 @@ pub fn regex_compile(pattern: str, jf: Justfile, line: u64, col: u64, underline_
 pub fn regex_error_message(pattern: str, r: regex.Refused) -> str {
     let pos = r.from
     let why = r.why.clone()
-    if startswith(why.clone(), "a repetition bound") || why == "a repetition has nothing before it to repeat" {
-        why = "repetition operator missing expression".clone()
+    if startswith(why, "a repetition bound") || why == "a repetition has nothing before it to repeat" {
+        why = "repetition operator missing expression"
     }
     if why == "a group needs `)`" {
-        why = "unclosed group".clone()
+        why = "unclosed group"
     }
     if why == "an unmatched `)`" {
-        why = "unopened group".clone()
+        why = "unopened group"
     }
     if why == "a capture group name needs `>`" {
-        why = "unclosed capture group name".clone()
+        why = "unclosed capture group name"
     }
-    if endswith(pattern.clone(), "\\") {
+    if endswith(pattern, "\\") {
         pos = pattern.len() - 1u64
-        why = "incomplete escape sequence, reached end of pattern prematurely".clone()
+        why = "incomplete escape sequence, reached end of pattern prematurely"
     }
     let pad = ""
     let i = 0u64
@@ -988,7 +988,7 @@ pub fn regex_error_message(pattern: str, r: regex.Refused) -> str {
 
 pub fn regex_replace_all(pattern: str, s: str, repl: str, jf: Justfile, line: u64, col: u64) -> str fails { JustError } {
     let m = regex_compile(pattern, jf, line, col, 13u64)?
-    let caps = m.captures_all(s.clone())
+    let caps = m.captures_all(s)
     let out = std.bytes.Bytes.with_capacity(s.len())
     let pos = 0u64
     for cap in caps {
@@ -997,7 +997,7 @@ pub fn regex_replace_all(pattern: str, s: str, repl: str, jf: Justfile, line: u6
             let lo = span.0
             let hi = span.1
             if lo > pos { out.push_str(s[pos..lo].clone()) }
-            regex.expand_template_into(repl.clone(), s, cap, mut out)
+            regex.expand_template_into(repl, s, cap, mut out)
             pos = hi
         }
     }
@@ -1015,10 +1015,10 @@ pub fn quote_always(s: str) -> str {
 
 
 pub fn shell_kind_extension(program: str) -> str {
-    let b = ascii_lower(path_basename(program.clone()))
+    let b = ascii_lower(path_basename(program))
     if b == "powershell" || b == "powershell.exe" || b == "pwsh" || b == "pwsh.exe" { return ".ps1" }
     if b == "cmd" || b == "cmd.exe" { return ".bat" }
-    "".clone()
+    ""
 }
 
 

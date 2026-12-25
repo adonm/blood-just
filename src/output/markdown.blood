@@ -2,7 +2,7 @@
 namespace just
 
 pub fn is_markdown_path(path: str) -> bool {
-    let base = ascii_lower(path_basename(path.clone()))
+    let base = ascii_lower(path_basename(path))
     if base.len() < 3u64 { return false }
     let n = base.len()
     base.byte(n - 3u64) == 46u8 && base.byte(n - 2u64) == 109u8 && base.byte(n - 1u64) == 100u8
@@ -54,8 +54,8 @@ pub fn tangle_markdown(md: str) -> str {
                 let n = 0u64
                 while n < line.len() && line.byte(n) == c { n += 1u64 }
                 if n >= 3u64 {
-                    let rest = if n < line.len() { line[n..line.len()].clone() } else { "".clone() }
-                    let info_ok = !(c == 96u8 && contains_byte(rest.clone(), 96u8))
+                    let rest = if n < line.len() { line[n..line.len()].clone() } else { "" }
+                    let info_ok = !(c == 96u8 && contains_byte(rest, 96u8))
                     if info_ok {
                         in_fence = true
                         fence_char = c
@@ -73,7 +73,7 @@ pub fn tangle_markdown(md: str) -> str {
                 let n = 0u64
                 while n < line.len() && line.byte(n) == fence_char { n += 1u64 }
                 if n >= fence_len {
-                    let rest = if n < line.len() { line[n..line.len()].clone() } else { "".clone() }
+                    let rest = if n < line.len() { line[n..line.len()].clone() } else { "" }
                     if md_trim_end_ws(rest).len() == 0u64 { close = true }
                 }
             }
@@ -99,8 +99,8 @@ pub fn tangle_to_temp(md_path: str, working_dir: str, invn: str) -> SearchInfo n
     let source = tangle_markdown(md)
     let pid = std.sys.Process.pid()
     let dir = path_join(std.sys.temp_dir(), "blood-just-md-$pid")
-    fs_make_dir_all(dir.clone())?
-    let tmp_jf = path_join(dir, "justfile".clone())
-    fs_write_text(tmp_jf.clone(), source)?
+    fs_make_dir_all(dir)?
+    let tmp_jf = path_join(dir, "justfile")
+    fs_write_text(tmp_jf, source)?
     SearchInfo { justfile: tmp_jf, working_directory: working_dir.clone(), invocation_directory: invn.clone(), stdin_temp: dir }
 }

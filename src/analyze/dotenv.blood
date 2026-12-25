@@ -15,13 +15,13 @@ pub fn merge_dotenv(parent: Vec<(str, str)>, child: Vec<(str, str)>) -> Vec<(str
 }
 
 pub fn find_dotenv(working_dir: str, filenames: Vec<str>) -> Option<str> needs { std.sys.Fs } {
-    let dir = path_normalize(working_dir.clone())
+    let dir = path_normalize(working_dir)
     loop {
-        for f in filenames.clone() {
-            let p = path_join(dir.clone(), f.clone())
-            if fs_is_file(p.clone()) { return .Some(p) }
+        for f in filenames {
+            let p = path_join(dir, f)
+            if fs_is_file(p) { return .Some(p) }
         }
-        let parent = path_dirname(dir.clone())
+        let parent = path_dirname(dir)
         if parent == dir { break }
         dir = parent
     }
@@ -57,7 +57,7 @@ pub fn dotenv_parse_error(p: DotenvParser, index: u64, detail: str) -> JustError
     let col = lim - line_start + 1u64
     let msg = p.prefix.clone()
     msg.push(detail)
-    err_compile(msg, "".clone(), line_no, col, 1u64, lt)
+    err_compile(msg, "", line_no, col, 1u64, lt)
 }
 
 pub fn dp_starts(p: DotenvParser, s: str) -> bool {
@@ -81,7 +81,7 @@ pub fn DotenvParser.dp_skip_ws(mut p: DotenvParser) -> () {
 }
 
 pub fn dp_env_lookup(name: str, env_vars: Vec<str>) -> Option<str> needs { std.sys.Env } fails { JustError } {
-    match std.sys.Env.var_bytes(name.clone()) {
+    match std.sys.Env.var_bytes(name) {
         .Some(b) => {
             let parsed: Result<str, std.Malformed> = try { .Ok(b.to_str()?) } catch { e => .Err(e) }
             match parsed {
@@ -139,15 +139,15 @@ pub fn DotenvParser.dp_parse_key(mut p: DotenvParser) -> str fails { JustError }
 pub fn DotenvParser.dp_eval_var(mut p: DotenvParser, name: str, has_default: bool, default_str: str) -> str needs { std.sys.Env } fails { JustError } {
     let val: Option<str> = .None
     if p.override_env {
-        match dp_values_get(p.values.clone(), name.clone()) {
+        match dp_values_get(p.values, name) {
             .Some(v) => val = .Some(v),
-            .None => val = dp_env_lookup(name.clone(), p.env_vars.clone())?,
+            .None => val = dp_env_lookup(name, p.env_vars)?,
         }
     } else {
-        match dp_env_lookup(name.clone(), p.env_vars.clone())? {
+        match dp_env_lookup(name, p.env_vars)? {
             .Some(v) => val = .Some(v),
             .None => {
-                match dp_values_get(p.values.clone(), name.clone()) {
+                match dp_values_get(p.values, name) {
                     .Some(v) => val = .Some(v),
                     .None => (),
                 }
@@ -165,7 +165,7 @@ pub fn DotenvParser.dp_eval_var(mut p: DotenvParser, name: str, has_default: boo
     }
     match val {
         .Some(v) => v,
-        .None => "".clone(),
+        .None => "",
     }
 }
 
@@ -184,7 +184,7 @@ pub fn DotenvParser.dp_parse_escape(mut p: DotenvParser) -> str needs { std.sys.
     }
     if c == 110u8 {
         p.i += 1u64
-        return "\n".clone()
+        return "\n"
     }
     fail dotenv_parse_error(p, idx, "invalid escape sequence")
 }
@@ -207,17 +207,17 @@ pub fn DotenvParser.dp_parse_single_quote(mut p: DotenvParser) -> str needs { st
 pub fn DotenvParser.dp_parse_double_quote(mut p: DotenvParser) -> str needs { std.sys.Env } fails { JustError } {
     let start = p.i
     p.i += 1u64
-    let out = ""
+    let out = std.bytes.Bytes.new()
     while p.i < p.text.len() {
         let b = p.text.byte(p.i)
         if b == 34u8 {
             p.i += 1u64
-            return out
+            return bytes_to_str(move out)
         }
         if b == 36u8 {
-            out.push(p.dp_parse_substitution()?)
+            out.push_str(p.dp_parse_substitution()?)
         } else if b == 92u8 {
-            out.push(p.dp_parse_escape()?)
+            out.push_str(p.dp_parse_escape()?)
         } else {
             out.push_byte(b)
             p.i += 1u64
@@ -227,41 +227,40 @@ pub fn DotenvParser.dp_parse_double_quote(mut p: DotenvParser) -> str needs { st
 }
 
 pub fn DotenvParser.dp_parse_default(mut p: DotenvParser) -> str needs { std.sys.Env } fails { JustError } {
-    let out = ""
+    let out = std.bytes.Bytes.new()
     while p.i < p.text.len() {
         let b = p.text.byte(p.i)
         if b == 10u8 || b == 13u8 || b == 34u8 || b == 39u8 || b == 125u8 { break }
         if b == 36u8 {
-            out.push(p.dp_parse_substitution()?)
+            out.push_str(p.dp_parse_substitution()?)
             continue
         }
         if b == 92u8 {
             if p.i + 1u64 < p.text.len() && p.text.byte(p.i + 1u64) == 125u8 {
                 p.i += 2u64
-                out.push("}")
+                out.push_byte(125u8)
                 continue
             }
-            out.push(p.dp_parse_escape()?)
+            out.push_str(p.dp_parse_escape()?)
             continue
         }
         out.push_byte(b)
         p.i += 1u64
     }
-    out
+    bytes_to_str(move out)
 }
 
 pub fn DotenvParser.dp_parse_substitution(mut p: DotenvParser) -> str needs { std.sys.Env } fails { JustError } {
-    if dp_starts(p.clone(), "$${") {
+    if dp_starts(p, "$${") {
         p.i += 2u64
-        let name = ""
+        let nstart = p.i
         if p.i < p.text.len() && dp_key_start(p.text.byte(p.i)) {
-            name.push_byte(p.text.byte(p.i))
             p.i += 1u64
             while p.i < p.text.len() && dp_key_continue(p.text.byte(p.i)) {
-                name.push_byte(p.text.byte(p.i))
                 p.i += 1u64
             }
         }
+        let name = p.text[nstart..p.i].clone()
         if name.len() == 0u64 {
             if p.i < p.text.len() && p.text.byte(p.i) == 125u8 {
                 fail dotenv_parse_error(p, p.i, "empty variable substitution")
@@ -270,7 +269,7 @@ pub fn DotenvParser.dp_parse_substitution(mut p: DotenvParser) -> str needs { st
         }
         let has_default = false
         let def = ""
-        if dp_starts(p.clone(), ":-") {
+        if dp_starts(p, ":-") {
             p.i += 2u64
             has_default = true
             def = p.dp_parse_default()?
@@ -302,24 +301,24 @@ pub fn DotenvParser.dp_parse_substitution(mut p: DotenvParser) -> str needs { st
 }
 
 pub fn DotenvParser.dp_parse_value(mut p: DotenvParser) -> str needs { std.sys.Env } fails { JustError } {
-    let out = ""
+    let out = std.bytes.Bytes.new()
     while p.i < p.text.len() {
         let b = p.text.byte(p.i)
         if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { break }
         if b == 34u8 {
-            out.push(p.dp_parse_double_quote()?)
+            out.push_str(p.dp_parse_double_quote()?)
         } else if b == 36u8 {
-            out.push(p.dp_parse_substitution()?)
+            out.push_str(p.dp_parse_substitution()?)
         } else if b == 39u8 {
-            out.push(p.dp_parse_single_quote()?)
+            out.push_str(p.dp_parse_single_quote()?)
         } else if b == 92u8 {
-            out.push(p.dp_parse_escape()?)
+            out.push_str(p.dp_parse_escape()?)
         } else {
             out.push_byte(b)
             p.i += 1u64
         }
     }
-    out
+    bytes_to_str(move out)
 }
 
 pub fn DotenvParser.dp_parse_eol(mut p: DotenvParser) -> () needs { std.sys.Env } fails { JustError } {
@@ -343,7 +342,7 @@ pub fn DotenvParser.dp_parse_eol(mut p: DotenvParser) -> () needs { std.sys.Env 
         }
         fail dotenv_parse_error(p, p.i, "unpaired carriage return")
     }
-    fail dotenv_parse_error(p.clone(), idx, "unquoted whitespace")
+    fail dotenv_parse_error(p, idx, "unquoted whitespace")
 }
 
 pub fn DotenvParser.dp_parse_line(mut p: DotenvParser) -> () needs { std.sys.Env } fails { JustError } {
@@ -354,7 +353,7 @@ pub fn DotenvParser.dp_parse_line(mut p: DotenvParser) -> () needs { std.sys.Env
         p.dp_parse_eol()?
         return ()
     }
-    if dp_starts(p.clone(), "export") && p.i + 6u64 < p.text.len() && (p.text.byte(p.i + 6u64) == 32u8 || p.text.byte(p.i + 6u64) == 9u8) {
+    if dp_starts(p, "export") && p.i + 6u64 < p.text.len() && (p.text.byte(p.i + 6u64) == 32u8 || p.text.byte(p.i + 6u64) == 9u8) {
         p.i += 6u64
         p.dp_skip_ws()
     }
@@ -373,7 +372,7 @@ pub fn DotenvParser.dp_parse_line(mut p: DotenvParser) -> () needs { std.sys.Env
         }
     }
     p.dp_parse_eol()?
-    if !p.override_env && dp_env_present(key.clone()) {
+    if !p.override_env && dp_env_present(key) {
         return ()
     }
     p.values = p.values.clone()
@@ -488,7 +487,7 @@ pub fn load_dotenv(
     }
     if !found {
         let fnames: Vec<str> = Vec.new()
-        if filenames.len() == 0u64 { fnames.push(".env".clone()) } else { for f in filenames { fnames.push(f.clone()) } }
+        if filenames.len() == 0u64 { fnames.push(".env") } else { for f in filenames { fnames.push(f.clone()) } }
         let dir = path_normalize(workdir)
         loop {
             for filename in fnames {

@@ -16,7 +16,7 @@ pub struct FmtBuf {
 
 pub fn fmt_emit(mut b: FmtBuf, line: str) {
     if b.pending_blank {
-        b.lines.push("".clone())
+        b.lines.push("")
     }
     b.pending_blank = false
     b.lines.push(line.clone())
@@ -52,28 +52,28 @@ pub fn collect_fmt_items(jf: Justfile, range_start: u64, range_end: u64) -> Vec<
         let s = jf.setting_items[i]
         let sl = first_attr_line(s.attributes, s.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "setting".clone(), line: s.line, start_line: sl, order: s.order, idx: i })
+            items.push(FmtItem { kind: "setting", line: s.line, start_line: sl, order: s.order, idx: i })
         }
     }
     for i in 0..jf.assignments.len() {
         let a = jf.assignments[i]
         let sl = first_attr_line(a.attributes, a.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "assignment".clone(), line: a.line, start_line: sl, order: a.order, idx: i })
+            items.push(FmtItem { kind: "assignment", line: a.line, start_line: sl, order: a.order, idx: i })
         }
     }
     for i in 0..jf.aliases.len() {
         let a = jf.aliases[i]
         let sl = first_attr_line(a.attributes, a.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "alias".clone(), line: a.line, start_line: sl, order: a.order, idx: i })
+            items.push(FmtItem { kind: "alias", line: a.line, start_line: sl, order: a.order, idx: i })
         }
     }
     for i in 0..jf.recipes.len() {
         let r = jf.recipes[i]
         let sl = first_attr_line(r.attributes, r.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "recipe".clone(), line: r.line, start_line: sl, order: r.order, idx: i })
+            items.push(FmtItem { kind: "recipe", line: r.line, start_line: sl, order: r.order, idx: i })
         }
     }
     for i in 0..jf.modules.len() {
@@ -88,21 +88,21 @@ pub fn collect_fmt_items(jf: Justfile, range_start: u64, range_end: u64) -> Vec<
         let imp = jf.imports[i]
         let sl = first_attr_line(imp.attributes, imp.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "import".clone(), line: imp.line, start_line: sl, order: imp.order, idx: i })
+            items.push(FmtItem { kind: "import", line: imp.line, start_line: sl, order: imp.order, idx: i })
         }
     }
     for i in 0..jf.functions.len() {
         let f = jf.functions[i]
         let sl = first_attr_line(f.attributes, f.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "function".clone(), line: f.line, start_line: sl, order: f.order, idx: i })
+            items.push(FmtItem { kind: "function", line: f.line, start_line: sl, order: f.order, idx: i })
         }
     }
     for i in 0..jf.unexport_items.len() {
         let u = jf.unexport_items[i]
         let sl = first_attr_line(u.attributes, u.line)
         if sl >= range_start && sl < range_end {
-            items.push(FmtItem { kind: "unexport".clone(), line: u.line, start_line: sl, order: u.line, idx: i })
+            items.push(FmtItem { kind: "unexport", line: u.line, start_line: sl, order: u.line, idx: i })
         }
     }
     items.sort_by(|a: FmtItem, b: FmtItem| -> Ordering {
@@ -233,10 +233,10 @@ pub fn fmt_stmt_end(lines: Vec<str>, start: u64, limit: u64) -> u64 {
 
 pub fn fmt_compare_op(op: CompOp) -> str {
     match op {
-        .Eq => "==".clone(),
-        .Ne => "!=".clone(),
-        .RegexMatch => "=~".clone(),
-        .RegexMismatch => "!~".clone(),
+        .Eq => "==",
+        .Ne => "!=",
+        .RegexMatch => "=~",
+        .RegexMismatch => "!~",
     }
 }
 
@@ -290,7 +290,7 @@ pub fn fmt_expr(e: Expr) -> str {
         .Str { value, raw } => if raw.len() > 0u64 { raw.clone() } else { value.clone() },
         .ExpandString { raw, .. } => {
             let s = "x"
-            s.push(raw.clone())
+            s.push(raw)
             s
         },
         .Backtick { raw, .. } => raw.clone(),
@@ -316,7 +316,7 @@ pub fn fmt_expr(e: Expr) -> str {
         .Join { lhs, rhs, .. } => {
             let s = match lhs {
                 .Some(l) => { let x = fmt_expr(l); x.push(" / "); x },
-                .None => "/ ".clone(),
+                .None => "/ ",
             }
             s.push(fmt_expr(rhs))
             s
@@ -374,7 +374,7 @@ pub fn fmt_param(p: Param) -> str {
     if p.kind == .Plus { s.push("+") }
     else if p.kind == .Star { s.push("*") }
     if p.export { s.push("$") }
-    s.push(p.name.clone())
+    s.push(p.name)
     match p.default {
         .Some(d) => {
             s.push("=")
@@ -386,7 +386,7 @@ pub fn fmt_param(p: Param) -> str {
 }
 
 pub fn fmt_dep(d: Dependency) -> str {
-    let path = join_path_components(d.target, "::".clone())
+    let path = join_path_components(d.target, "::")
     if d.args.len() == 0u64 { return path }
     let s = ""
     if d.starred { s.push("*") }
@@ -505,7 +505,7 @@ pub fn fmt_recipe_lines(r: Recipe, raw_header: str, prefix: str, indent: str) ->
     out.push(fmt_append_comment(h, raw_header))
     for bl in r.body {
         if bl.fragments.len() == 0u64 {
-            out.push("".clone())
+            out.push("")
             continue
         }
         let s = "${prefix}${indent}"
@@ -528,7 +528,7 @@ pub fn fmt_item_line(jf: Justfile, it: FmtItem, raw_lines: Vec<str>) -> str {
     let raw_line = raw_lines[it.line]
     if it.kind == "setting" {
         let s = jf.setting_items[it.idx]
-        let line = "set ".clone()
+        let line = "set "
         line.push(s.name)
         if s.is_bool {
             if !s.bool_value { line.push(" := false") }
@@ -561,15 +561,15 @@ pub fn fmt_item_line(jf: Justfile, it: FmtItem, raw_lines: Vec<str>) -> str {
     }
     if it.kind == "alias" {
         let a = jf.aliases[it.idx]
-        let line = "alias ".clone()
+        let line = "alias "
         line.push(a.name)
         line.push(" := ")
-        line.push(join_path_components(a.target, "::".clone()))
+        line.push(join_path_components(a.target, "::"))
         return fmt_append_comment(line, raw_line)
     }
     if it.kind == "unexport" {
         let u = jf.unexport_items[it.idx]
-        let line = "unexport ".clone()
+        let line = "unexport "
         line.push(u.name)
         return fmt_append_comment(line, raw_line)
     }
@@ -592,7 +592,7 @@ pub fn fmt_item_line(jf: Justfile, it: FmtItem, raw_lines: Vec<str>) -> str {
     }
     if it.kind == "module_inline" {
         let m = jf.modules[it.idx]
-        let line = "mod ".clone()
+        let line = "mod "
         if m.optional { line.push("?") }
         if m.optional { line.push(" ") }
         line.push(m.name)
@@ -887,7 +887,7 @@ pub fn format_indentation_for(jf: Justfile, cfg: Config) -> str {
     if jf.settings.indentation is .Some(i) {
         if i.len() > 0u64 { return i.clone() }
     }
-    "    ".clone()
+    "    "
 }
 
 pub fn find_dropped_comment(text: str, path: str) -> () fails { JustError } {
@@ -905,7 +905,7 @@ pub fn find_dropped_comment(text: str, path: str) -> () fails { JustError } {
                     if depth > 0i64 {
                         let end = line.len()
                         while end > i && (line.byte(end - 1u64) == 32u8 || line.byte(end - 1u64) == 9u8 || line.byte(end - 1u64) == 13u8) { end -= 1u64 }
-                        fail err_compile("formatting would drop comment", path.clone(), li + 1u64, i + 1u64, end - i, line)
+                        fail err_compile("formatting would drop comment", path, li + 1u64, i + 1u64, end - i, line)
                     }
                     break
                 }
@@ -927,16 +927,16 @@ pub fn find_dropped_comment(text: str, path: str) -> () fails { JustError } {
 pub fn format_source(text: str, path: str, cfg: Config) -> str fails { JustError } {
     let norm = replace_all(text, "\r\n", "\n")
     let _ = find_dropped_comment(norm, path)?
-    if norm.len() == 0u64 { return "".clone() }
+    if norm.len() == 0u64 { return "" }
     let jf = parse_justfile(norm, path, path_dirname(path), Vec.new())?
     let indent = format_indentation_for(jf, cfg)
     let lines = norm.split("\n")
     let line_count = if norm.byte(norm.len() - 1u64) == 10u8 { lines.len() - 1u64 } else { lines.len() }
-    if line_count == 0u64 { return "\n".clone() }
+    if line_count == 0u64 { return "\n" }
     let out = format_jf_range(jf, lines, 0u64, line_count, "", "", indent)?
     if out.len() == 0u64 {
-        if norm == "\n" { return "\n".clone() }
-        return "".clone()
+        if norm == "\n" { return "\n" }
+        return ""
     }
     let s = ""
     for l in out {

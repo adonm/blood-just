@@ -27,39 +27,39 @@ pub fn env_strict_bool(name: str, flag: str) -> Option<bool> needs { std.sys.Env
 }
 
 pub fn opt_display(name: str) -> str {
-    if name == "alias-style" { return "--alias-style <ALIAS_STYLE>".clone() }
-    if name == "ceiling" { return "--ceiling <CEILING>".clone() }
-    if name == "chooser" { return "--chooser <CHOOSER>".clone() }
-    if name == "color" { return "--color <COLOR>".clone() }
-    if name == "command-color" { return "--command-color <COMMAND_COLOR>".clone() }
-    if name == "completions" { return "--completions <SHELL>".clone() }
-    if name == "cygpath" { return "--cygpath <CYGPATH>".clone() }
-    if name == "dotenv-command" { return "--dotenv-command <COMMAND>".clone() }
-    if name == "dotenv-filename" { return "--dotenv-filename <DOTENV_FILENAME>".clone() }
-    if name == "dotenv-path" { return "--dotenv-path <DOTENV_PATH>".clone() }
-    if name == "dump-format" { return "--dump-format <FORMAT>".clone() }
-    if name == "evaluate-format" { return "--evaluate-format <FORMAT>".clone() }
-    if name == "global-fallback-justfile" { return "--global-fallback-justfile <JUSTFILE>".clone() }
-    if name == "group" { return "--group <GROUP>".clone() }
-    if name == "indentation" { return "--indentation <INDENTATION>".clone() }
-    if name == "jobs" { return "--jobs <N>".clone() }
-    if name == "justfile" { return "--justfile <JUSTFILE>".clone() }
-    if name == "justfile-name" { return "--justfile-name <NAME>".clone() }
-    if name == "list-heading" { return "--list-heading <TEXT>".clone() }
-    if name == "list-prefix" { return "--list-prefix <TEXT>".clone() }
-    if name == "request" { return "--request <REQUEST>".clone() }
-    if name == "set" { return "--set <VARIABLE> <VALUE>".clone() }
-    if name == "shell" { return "--shell <SHELL>".clone() }
-    if name == "shell-arg" { return "--shell-arg <SHELL_ARG>".clone() }
-    if name == "tempdir" { return "--tempdir <TEMPDIR>".clone() }
-    if name == "timestamp-format" { return "--timestamp-format <TIMESTAMP_FORMAT>".clone() }
-    if name == "working-directory" { return "--working-directory <WORKING_DIRECTORY>".clone() }
-    if name == "command" { return "--command <COMMAND>...".clone() }
-    if name == "fmt-files" { return "--fmt-files <FILE>...".clone() }
-    if name == "show" { return "--show <RECIPE_PATH>...".clone() }
-    if name == "list" { return "--list [<MODULE>...]".clone() }
-    if name == "usage" { return "--usage [<PATH>...]".clone() }
-    if name == "clean" { return "--clean [<RECIPE_PATH>...]".clone() }
+    if name == "alias-style" { return "--alias-style <ALIAS_STYLE>" }
+    if name == "ceiling" { return "--ceiling <CEILING>" }
+    if name == "chooser" { return "--chooser <CHOOSER>" }
+    if name == "color" { return "--color <COLOR>" }
+    if name == "command-color" { return "--command-color <COMMAND_COLOR>" }
+    if name == "completions" { return "--completions <SHELL>" }
+    if name == "cygpath" { return "--cygpath <CYGPATH>" }
+    if name == "dotenv-command" { return "--dotenv-command <COMMAND>" }
+    if name == "dotenv-filename" { return "--dotenv-filename <DOTENV_FILENAME>" }
+    if name == "dotenv-path" { return "--dotenv-path <DOTENV_PATH>" }
+    if name == "dump-format" { return "--dump-format <FORMAT>" }
+    if name == "evaluate-format" { return "--evaluate-format <FORMAT>" }
+    if name == "global-fallback-justfile" { return "--global-fallback-justfile <JUSTFILE>" }
+    if name == "group" { return "--group <GROUP>" }
+    if name == "indentation" { return "--indentation <INDENTATION>" }
+    if name == "jobs" { return "--jobs <N>" }
+    if name == "justfile" { return "--justfile <JUSTFILE>" }
+    if name == "justfile-name" { return "--justfile-name <NAME>" }
+    if name == "list-heading" { return "--list-heading <TEXT>" }
+    if name == "list-prefix" { return "--list-prefix <TEXT>" }
+    if name == "request" { return "--request <REQUEST>" }
+    if name == "set" { return "--set <VARIABLE> <VALUE>" }
+    if name == "shell" { return "--shell <SHELL>" }
+    if name == "shell-arg" { return "--shell-arg <SHELL_ARG>" }
+    if name == "tempdir" { return "--tempdir <TEMPDIR>" }
+    if name == "timestamp-format" { return "--timestamp-format <TIMESTAMP_FORMAT>" }
+    if name == "working-directory" { return "--working-directory <WORKING_DIRECTORY>" }
+    if name == "command" { return "--command <COMMAND>..." }
+    if name == "fmt-files" { return "--fmt-files <FILE>..." }
+    if name == "show" { return "--show <RECIPE_PATH>..." }
+    if name == "list" { return "--list [<MODULE>...]" }
+    if name == "usage" { return "--usage [<PATH>...]" }
+    if name == "clean" { return "--clean [<RECIPE_PATH>...]" }
     "--$name".clone()
 }
 
@@ -121,7 +121,7 @@ pub fn did_you_mean_best(value: str, candidates: Vec<str>) -> str {
     let bn = 0u64
     let bd = 1u64
     for c in candidates {
-        let pair = jaro_score(value.clone(), c.clone())
+        let pair = jaro_score(value, c)
         let n = pair.0
         let d = pair.1
         if n * 10u64 <= 7u64 * d { continue }
@@ -136,109 +136,109 @@ pub fn did_you_mean_best(value: str, candidates: Vec<str>) -> str {
 
 pub fn long_names() -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    out.push("alias-style".clone())
-    out.push("allow-missing".clone())
-    out.push("ceiling".clone())
-    out.push("check".clone())
-    out.push("chooser".clone())
-    out.push("clear-shell-args".clone())
-    out.push("color".clone())
-    out.push("command-color".clone())
-    out.push("complete-aliases".clone())
-    out.push("cygpath".clone())
-    out.push("default-list".clone())
-    out.push("dotenv-command".clone())
-    out.push("dotenv-filename".clone())
-    out.push("dotenv-path".clone())
-    out.push("dry-run".clone())
-    out.push("dump-format".clone())
-    out.push("evaluate-format".clone())
-    out.push("explain".clone())
-    out.push("global-fallback-justfile".clone())
-    out.push("global-justfile".clone())
-    out.push("group".clone())
-    out.push("highlight".clone())
-    out.push("include-private".clone())
-    out.push("indentation".clone())
-    out.push("jobs".clone())
-    out.push("justfile".clone())
-    out.push("justfile-name".clone())
-    out.push("list-heading".clone())
-    out.push("list-prefix".clone())
-    out.push("list-submodules".clone())
-    out.push("no-aliases".clone())
-    out.push("no-cache".clone())
-    out.push("no-deps".clone())
-    out.push("no-dependencies".clone())
-    out.push("no-dotenv".clone())
-    out.push("no-highlight".clone())
-    out.push("one".clone())
-    out.push("quiet".clone())
-    out.push("set".clone())
-    out.push("shell".clone())
-    out.push("shell-arg".clone())
-    out.push("shell-command".clone())
-    out.push("tempdir".clone())
-    out.push("time".clone())
-    out.push("timestamp".clone())
-    out.push("timestamp-format".clone())
-    out.push("unsorted".clone())
-    out.push("unstable".clone())
-    out.push("verbose".clone())
-    out.push("working-directory".clone())
-    out.push("yes".clone())
-    out.push("help".clone())
-    out.push("version".clone())
-    out.push("changelog".clone())
-    out.push("choose".clone())
-    out.push("clean".clone())
-    out.push("command".clone())
-    out.push("completions".clone())
-    out.push("dump".clone())
-    out.push("edit".clone())
-    out.push("eval".clone())
-    out.push("evaluate".clone())
-    out.push("fmt".clone())
-    out.push("fmt-files".clone())
-    out.push("format".clone())
-    out.push("format-files".clone())
-    out.push("groups".clone())
-    out.push("init".clone())
-    out.push("initialize".clone())
-    out.push("json".clone())
-    out.push("list".clone())
-    out.push("man".clone())
-    out.push("show".clone())
-    out.push("summary".clone())
-    out.push("usage".clone())
-    out.push("variables".clone())
+    out.push("alias-style")
+    out.push("allow-missing")
+    out.push("ceiling")
+    out.push("check")
+    out.push("chooser")
+    out.push("clear-shell-args")
+    out.push("color")
+    out.push("command-color")
+    out.push("complete-aliases")
+    out.push("cygpath")
+    out.push("default-list")
+    out.push("dotenv-command")
+    out.push("dotenv-filename")
+    out.push("dotenv-path")
+    out.push("dry-run")
+    out.push("dump-format")
+    out.push("evaluate-format")
+    out.push("explain")
+    out.push("global-fallback-justfile")
+    out.push("global-justfile")
+    out.push("group")
+    out.push("highlight")
+    out.push("include-private")
+    out.push("indentation")
+    out.push("jobs")
+    out.push("justfile")
+    out.push("justfile-name")
+    out.push("list-heading")
+    out.push("list-prefix")
+    out.push("list-submodules")
+    out.push("no-aliases")
+    out.push("no-cache")
+    out.push("no-deps")
+    out.push("no-dependencies")
+    out.push("no-dotenv")
+    out.push("no-highlight")
+    out.push("one")
+    out.push("quiet")
+    out.push("set")
+    out.push("shell")
+    out.push("shell-arg")
+    out.push("shell-command")
+    out.push("tempdir")
+    out.push("time")
+    out.push("timestamp")
+    out.push("timestamp-format")
+    out.push("unsorted")
+    out.push("unstable")
+    out.push("verbose")
+    out.push("working-directory")
+    out.push("yes")
+    out.push("help")
+    out.push("version")
+    out.push("changelog")
+    out.push("choose")
+    out.push("clean")
+    out.push("command")
+    out.push("completions")
+    out.push("dump")
+    out.push("edit")
+    out.push("eval")
+    out.push("evaluate")
+    out.push("fmt")
+    out.push("fmt-files")
+    out.push("format")
+    out.push("format-files")
+    out.push("groups")
+    out.push("init")
+    out.push("initialize")
+    out.push("json")
+    out.push("list")
+    out.push("man")
+    out.push("show")
+    out.push("summary")
+    out.push("usage")
+    out.push("variables")
     out
 }
 
 pub fn suggestion_usage(name: str) -> str {
-    if name == "format" || name == "fmt" { return "--fmt".clone() }
-    if name == "format-files" || name == "fmt-files" { return "--fmt-files <FILE>...".clone() }
-    if name == "eval" || name == "evaluate" { return "--evaluate".clone() }
-    if name == "initialize" || name == "init" { return "--init".clone() }
-    if name == "no-dependencies" || name == "no-deps" { return "--no-deps".clone() }
-    if name == "help" { return "--help".clone() }
-    if name == "version" { return "--version".clone() }
-    if name == "list" { return "--list [<MODULE>...]".clone() }
-    if name == "show" { return "--show <RECIPE_PATH>...".clone() }
-    if name == "usage" { return "--usage [<PATH>...]".clone() }
-    if name == "clean" { return "--clean [<RECIPE_PATH>...]".clone() }
-    opt_display(name.clone())
+    if name == "format" || name == "fmt" { return "--fmt" }
+    if name == "format-files" || name == "fmt-files" { return "--fmt-files <FILE>..." }
+    if name == "eval" || name == "evaluate" { return "--evaluate" }
+    if name == "initialize" || name == "init" { return "--init" }
+    if name == "no-dependencies" || name == "no-deps" { return "--no-deps" }
+    if name == "help" { return "--help" }
+    if name == "version" { return "--version" }
+    if name == "list" { return "--list [<MODULE>...]" }
+    if name == "show" { return "--show <RECIPE_PATH>..." }
+    if name == "usage" { return "--usage [<PATH>...]" }
+    if name == "clean" { return "--clean [<RECIPE_PATH>...]" }
+    opt_display(name)
 }
 
 pub fn unknown_long_error(name: str) -> JustError {
-    let best = did_you_mean_best(name.clone(), long_names())
+    let best = did_you_mean_best(name, long_names())
     let msg = "unexpected argument '--$name' found\n"
     if best.len() > 0u64 {
         msg.push("\n  tip: a similar argument exists: '--$best'")
     }
     msg.push("\n  tip: to pass '--$name' as a value, use '-- --$name'\n\n")
     if best.len() > 0u64 {
-        msg.push("Usage: just ${suggestion_usage(best.clone())} [ARGUMENTS]...\n\n")
+        msg.push("Usage: just ${suggestion_usage(best)} [ARGUMENTS]...\n\n")
     } else {
         msg.push("Usage: just [OPTIONS] [ARGUMENTS]...\n\n")
     }
@@ -254,32 +254,32 @@ pub fn unknown_short_error(c: str) -> JustError {
 pub fn enum_possibles(opt: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     if opt == "alias-style" {
-        out.push("left".clone()); out.push("right".clone()); out.push("separate".clone())
+        out.push("left"); out.push("right"); out.push("separate")
     } else if opt == "color" {
-        out.push("always".clone()); out.push("auto".clone()); out.push("never".clone())
+        out.push("always"); out.push("auto"); out.push("never")
     } else if opt == "command-color" {
-        out.push("black".clone()); out.push("blue".clone()); out.push("cyan".clone()); out.push("green".clone()); out.push("purple".clone()); out.push("red".clone()); out.push("yellow".clone())
+        out.push("black"); out.push("blue"); out.push("cyan"); out.push("green"); out.push("purple"); out.push("red"); out.push("yellow")
     } else if opt == "completions" {
-        out.push("bash".clone()); out.push("elvish".clone()); out.push("fish".clone()); out.push("nushell".clone()); out.push("powershell".clone()); out.push("zsh".clone())
+        out.push("bash"); out.push("elvish"); out.push("fish"); out.push("nushell"); out.push("powershell"); out.push("zsh")
     } else if opt == "dump-format" {
-        out.push("json".clone()); out.push("just".clone())
+        out.push("json"); out.push("just")
     } else if opt == "evaluate-format" {
-        out.push("just".clone()); out.push("shell".clone())
+        out.push("just"); out.push("shell")
     }
     out
 }
 
 pub fn check_enum_value(opt: str, value: str) fails { JustError } {
-    let possibles = enum_possibles(opt.clone())
+    let possibles = enum_possibles(opt)
     if possibles.len() == 0u64 { return () }
-    let folded = ascii_lower(value.clone())
-    for p in possibles.clone() {
+    let folded = ascii_lower(value)
+    for p in possibles {
         if p == value { return () }
         if opt == "completions" && p == folded { return () }
     }
-    let list = std.text.join(possibles.clone(), ", ".clone())
-    let msg = "invalid value '$value' for '${opt_display(opt.clone())}'\n  [possible values: $list]"
-    let best = did_you_mean_best(folded.clone(), possibles)
+    let list = std.text.join(possibles, ", ")
+    let msg = "invalid value '$value' for '${opt_display(opt)}'\n  [possible values: $list]"
+    let best = did_you_mean_best(folded, possibles)
     if best.len() > 0u64 {
         msg.push("\n\n  tip: a similar value exists: '$best'")
     }
@@ -288,7 +288,7 @@ pub fn check_enum_value(opt: str, value: str) fails { JustError } {
 }
 
 pub fn parse_jobs_value(value: str) -> u64 fails { JustError } {
-    let parsed: Option<u64> = try { .Some(std.text.parse_u64(value.clone())?) } catch { e => .None }
+    let parsed: Option<u64> = try { .Some(std.text.parse_u64(value)?) } catch { e => .None }
     match parsed {
         .None => fail err_runtime("invalid value '$value' for '--jobs <N>': invalid digit found in string\n\nFor more information, try '--help'."),
         .Some(0u64) => fail err_runtime("invalid value '0' for '--jobs <N>': number would be zero for non-zero type\n\nFor more information, try '--help'."),
@@ -313,31 +313,31 @@ pub fn check_indentation_value(value: str) fails { JustError } {
 }
 
 pub fn subcommand_display(name: str) -> str {
-    if name == "list" { return "--list [<MODULE>...]".clone() }
-    if name == "show" { return "--show <RECIPE_PATH>...".clone() }
-    if name == "usage" { return "--usage [<PATH>...]".clone() }
-    if name == "clean" { return "--clean [<RECIPE_PATH>...]".clone() }
-    if name == "evaluate" { return "--evaluate".clone() }
-    if name == "dump" { return "--dump".clone() }
-    if name == "summary" { return "--summary".clone() }
-    if name == "variables" { return "--variables".clone() }
-    if name == "groups" { return "--groups".clone() }
-    if name == "fmt" { return "--fmt".clone() }
-    if name == "fmt-files" { return "--fmt-files <FILE>...".clone() }
-    if name == "init" { return "--init".clone() }
-    if name == "edit" { return "--edit".clone() }
-    if name == "choose" { return "--choose".clone() }
-    if name == "command" { return "--command <COMMAND>...".clone() }
-    if name == "completions" { return "--completions <SHELL>".clone() }
-    if name == "man" { return "--man".clone() }
-    if name == "changelog" { return "--changelog".clone() }
-    if name == "request" { return "--request <REQUEST>".clone() }
+    if name == "list" { return "--list [<MODULE>...]" }
+    if name == "show" { return "--show <RECIPE_PATH>..." }
+    if name == "usage" { return "--usage [<PATH>...]" }
+    if name == "clean" { return "--clean [<RECIPE_PATH>...]" }
+    if name == "evaluate" { return "--evaluate" }
+    if name == "dump" { return "--dump" }
+    if name == "summary" { return "--summary" }
+    if name == "variables" { return "--variables" }
+    if name == "groups" { return "--groups" }
+    if name == "fmt" { return "--fmt" }
+    if name == "fmt-files" { return "--fmt-files <FILE>..." }
+    if name == "init" { return "--init" }
+    if name == "edit" { return "--edit" }
+    if name == "choose" { return "--choose" }
+    if name == "command" { return "--command <COMMAND>..." }
+    if name == "completions" { return "--completions <SHELL>" }
+    if name == "man" { return "--man" }
+    if name == "changelog" { return "--changelog" }
+    if name == "request" { return "--request <REQUEST>" }
     "--$name".clone()
 }
 
 pub fn upstream_subcommand_name(sub: str) -> str {
-    if sub == "fmt" { return "format".clone() }
-    if sub == "fmt-files" { return "format-files".clone() }
+    if sub == "fmt" { return "format" }
+    if sub == "fmt-files" { return "format-files" }
     sub.clone()
 }
 
@@ -408,7 +408,7 @@ pub fn valid_override_path(path: str) -> bool {
     if path.len() == 0u64 { return false }
     let parts = path.split("::")
     for part in parts {
-        if !valid_override_component(part.clone()) { return false }
+        if !valid_override_component(part) { return false }
     }
     true
 }
@@ -420,7 +420,7 @@ pub fn parse_cli(raw: Vec<str>) -> Config needs { std.sys.Env } fails { JustErro
     match std.sys.Env.var("JUST_WORKING_DIRECTORY") { .Some(v) => cfg.working_directory = .Some(v), .None => () }
     match std.sys.Env.var("JUST_CEILING") { .Some(v) => cfg.ceiling = .Some(v), .None => () }
     match std.sys.Env.var("JUST_SHELL") { .Some(v) => cfg.shell = .Some(v), .None => () }
-    match std.sys.Env.var("JUST_COLOR") { .Some(v) => { check_enum_value("color", v.clone())?; cfg.color = v }, .None => () }
+    match std.sys.Env.var("JUST_COLOR") { .Some(v) => { check_enum_value("color", v)?; cfg.color = v }, .None => () }
     match std.sys.Env.var("JUST_LIST_HEADING") { .Some(v) => cfg.list_heading = v, .None => () }
     match std.sys.Env.var("JUST_LIST_PREFIX") { .Some(v) => cfg.list_prefix = v, .None => () }
     match std.sys.Env.var("JUST_TIMESTAMP_FORMAT") { .Some(v) => cfg.timestamp_format = v, .None => () }
@@ -431,12 +431,12 @@ pub fn parse_cli(raw: Vec<str>) -> Config needs { std.sys.Env } fails { JustErro
     match std.sys.Env.var("JUST_DOTENV_FILENAME") { .Some(v) => cfg.dotenv_filename_args.push(v), .None => () }
     match std.sys.Env.var("JUST_DOTENV_PATH") { .Some(v) => cfg.dotenv_path_args.push(v), .None => () }
     match std.sys.Env.var("JUST_DOTENV_COMMAND") { .Some(v) => cfg.dotenv_command_args.push(v), .None => () }
-    match std.sys.Env.var("JUST_DUMP_FORMAT") { .Some(v) => { check_enum_value("dump-format", v.clone())?; cfg.dump_format = v }, .None => () }
-    match std.sys.Env.var("JUST_EVALUATE_FORMAT") { .Some(v) => { check_enum_value("evaluate-format", v.clone())?; cfg.evaluate_format = v }, .None => () }
-    match std.sys.Env.var("JUST_ALIAS_STYLE") { .Some(v) => { check_enum_value("alias-style", v.clone())?; cfg.alias_style = v }, .None => () }
-    match std.sys.Env.var("JUST_COMMAND_COLOR") { .Some(v) => { check_enum_value("command-color", v.clone())?; cfg.command_color = .Some(v) }, .None => () }
+    match std.sys.Env.var("JUST_DUMP_FORMAT") { .Some(v) => { check_enum_value("dump-format", v)?; cfg.dump_format = v }, .None => () }
+    match std.sys.Env.var("JUST_EVALUATE_FORMAT") { .Some(v) => { check_enum_value("evaluate-format", v)?; cfg.evaluate_format = v }, .None => () }
+    match std.sys.Env.var("JUST_ALIAS_STYLE") { .Some(v) => { check_enum_value("alias-style", v)?; cfg.alias_style = v }, .None => () }
+    match std.sys.Env.var("JUST_COMMAND_COLOR") { .Some(v) => { check_enum_value("command-color", v)?; cfg.command_color = .Some(v) }, .None => () }
     match std.sys.Env.var("JUST_JOBS") { .Some(v) => cfg.jobs = .Some(parse_jobs_value(v)?), .None => () }
-    match std.sys.Env.var("JUST_INDENTATION") { .Some(v) => { check_indentation_value(v.clone())?; cfg.indentation = .Some(v) }, .None => () }
+    match std.sys.Env.var("JUST_INDENTATION") { .Some(v) => { check_indentation_value(v)?; cfg.indentation = .Some(v) }, .None => () }
     match env_strict_bool("JUST_DRY_RUN", "dry-run")? { .Some(v) => cfg.dry_run = v, .None => () }
     if env_bool("JUST_UNSTABLE") { cfg.unstable = true }
     match env_strict_bool("JUST_QUIET", "quiet")? { .Some(v) => cfg.quiet = v, .None => () }
@@ -478,7 +478,7 @@ pub fn parse_cli(raw: Vec<str>) -> Config needs { std.sys.Env } fails { JustErro
             let body = arg[2u64..arg.len()].clone()
             let name = ""
             let inline: Option<str> = .None
-            match str_index_of(body.clone(), "=") {
+            match str_index_of(body, "=") {
                 .Some(eq) => {
                     name = body[0u64..eq].clone()
                     inline = .Some(body[eq + 1u64..body.len()].clone())
@@ -527,7 +527,7 @@ pub fn need_value(raw: Vec<str>, i: u64, inline: Option<str>, opt: str) -> (str,
         .Some(v) => return (v.clone(), i + 1u64),
         .None => {
             if i + 1u64 >= raw.len() {
-                fail missing_value_error(opt.clone())
+                fail missing_value_error(opt)
             }
             return (raw[i + 1u64].clone(), i + 2u64)
         },
@@ -536,11 +536,11 @@ pub fn need_value(raw: Vec<str>, i: u64, inline: Option<str>, opt: str) -> (str,
 
 pub fn parse_long(mut cfg: Config, raw: Vec<str>, i: u64, name: str, inline: Option<str>) -> (u64) fails { JustError } {
     if name == "version" {
-        cfg.subcommand = "version".clone()
+        cfg.subcommand = "version"
         return i + 1u64
     }
     if name == "help" {
-        cfg.subcommand = "help".clone()
+        cfg.subcommand = "help"
         return i + 1u64
     }
     if name == "allow-missing" { cfg.allow_missing = true; return i + 1u64 }
@@ -570,7 +570,7 @@ pub fn parse_long(mut cfg: Config, raw: Vec<str>, i: u64, name: str, inline: Opt
     if name == "list" { set_subcommand(mut cfg, "list")?; return i + 1u64 }
     if name == "summary" { set_subcommand(mut cfg, "summary")?; return i + 1u64 }
     if name == "dump" { set_subcommand(mut cfg, "dump")?; return i + 1u64 }
-    if name == "json" { set_subcommand(mut cfg, "dump")?; cfg.dump_format = "json".clone(); return i + 1u64 }
+    if name == "json" { set_subcommand(mut cfg, "dump")?; cfg.dump_format = "json"; return i + 1u64 }
     if name == "evaluate" || name == "eval" { set_subcommand(mut cfg, "evaluate")?; return i + 1u64 }
     if name == "variables" { set_subcommand(mut cfg, "variables")?; return i + 1u64 }
     if name == "groups" { set_subcommand(mut cfg, "groups")?; return i + 1u64 }
@@ -583,7 +583,7 @@ pub fn parse_long(mut cfg: Config, raw: Vec<str>, i: u64, name: str, inline: Opt
             let nxt = raw[i + 1u64].clone()
             if nxt.len() == 0u64 || nxt.byte(0u64) != 45u8 || nxt == "-" { valid_next = true }
         }
-        if !valid_next { fail missing_value_error("show".clone()) }
+        if !valid_next { fail missing_value_error("show") }
         return i + 1u64
     }
     if name == "usage" { set_subcommand(mut cfg, "usage")?; return i + 1u64 }
@@ -596,18 +596,18 @@ pub fn parse_long(mut cfg: Config, raw: Vec<str>, i: u64, name: str, inline: Opt
     if name == "completions" {
         set_subcommand(mut cfg, "completions")?
         if inline is .None {
-            if i + 1u64 >= raw.len() { fail missing_value_error("completions".clone()) }
+            if i + 1u64 >= raw.len() { fail missing_value_error("completions") }
             let nxt = raw[i + 1u64].clone()
-            if nxt.len() > 1u64 && nxt.byte(0u64) == 45u8 { fail missing_value_error("completions".clone()) }
+            if nxt.len() > 1u64 && nxt.byte(0u64) == 45u8 { fail missing_value_error("completions") }
         }
-        let (v, ni) = need_value(raw, i, inline, name.clone())?
-        check_enum_value("completions", v.clone())?
+        let (v, ni) = need_value(raw, i, inline, name)?
+        check_enum_value("completions", v)?
         cfg.subcommand_args.push(ascii_lower(v))
         return ni
     }
     if name == "request" {
         set_subcommand(mut cfg, "request")?
-        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        let (v, ni) = need_value(raw, i, inline, name)?
         cfg.request_json = v
         return ni
     }
@@ -635,53 +635,53 @@ pub fn parse_long(mut cfg: Config, raw: Vec<str>, i: u64, name: str, inline: Opt
             cfg.fmt_files.push(raw[j].clone())
             j += 1u64
         }
-        if cfg.fmt_files.len() == before { fail missing_value_error("fmt-files".clone()) }
+        if cfg.fmt_files.len() == before { fail missing_value_error("fmt-files") }
         return j
     }
     if name == "set" {
         // Two values: VARIABLE VALUE
-        let (var, ni) = need_value(raw, i, inline, name.clone())?
+        let (var, ni) = need_value(raw, i, inline, name)?
         if ni >= raw.len() {
-            fail missing_value_error("set".clone())
+            fail missing_value_error("set")
         }
         cfg.overrides.push((var, raw[ni].clone()))
         return ni + 1u64
     }
     // Options with one value.
-    if name == "justfile" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.justfile = .Some(v); return ni }
-    if name == "working-directory" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.working_directory = .Some(v); return ni }
-    if name == "ceiling" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.ceiling = .Some(v); return ni }
+    if name == "justfile" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.justfile = .Some(v); return ni }
+    if name == "working-directory" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.working_directory = .Some(v); return ni }
+    if name == "ceiling" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.ceiling = .Some(v); return ni }
     if name == "justfile-name" {
-        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        let (v, ni) = need_value(raw, i, inline, name)?
         let names: Vec<str> = match cfg.justfile_names { .Some(ns) => ns.clone(), .None => Vec.new() }
         for p in std.text.split(v, ",") { names.push(p.clone()) }
         cfg.justfile_names = .Some(names)
         return ni
     }
-    if name == "global-fallback-justfile" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.global_fallback_justfile = .Some(v); return ni }
-    if name == "shell" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.shell = .Some(v); return ni }
-    if name == "shell-arg" { let (v, ni) = need_value(raw, i, inline, name.clone())?; let existing: Vec<str> = match cfg.shell_args.clone() { .Some(sa) => sa, .None => Vec.new() }; existing.push(v); cfg.shell_args = .Some(existing); return ni }
-    if name == "color" { let (v, ni) = need_value(raw, i, inline, name.clone())?; check_enum_value("color".clone(), v.clone())?; cfg.color = v; return ni }
-    if name == "command-color" { let (v, ni) = need_value(raw, i, inline, name.clone())?; check_enum_value("command-color".clone(), v.clone())?; cfg.command_color = .Some(v); return ni }
-    if name == "chooser" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.chooser = .Some(v); return ni }
-    if name == "alias-style" { let (v, ni) = need_value(raw, i, inline, name.clone())?; check_enum_value("alias-style".clone(), v.clone())?; cfg.alias_style = v; return ni }
-    if name == "dotenv-filename" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dotenv_filename_args.push(v); return ni }
-    if name == "dotenv-path" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dotenv_path_args.push(v); return ni }
-    if name == "dotenv-command" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.dotenv_command_args.push(v); return ni }
-    if name == "dump-format" { let (v, ni) = need_value(raw, i, inline, name.clone())?; check_enum_value("dump-format".clone(), v.clone())?; cfg.dump_format = v; return ni }
-    if name == "evaluate-format" { let (v, ni) = need_value(raw, i, inline, name.clone())?; check_enum_value("evaluate-format".clone(), v.clone())?; cfg.evaluate_format = v; return ni }
-    if name == "group" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.groups_filter.push(v); return ni }
-    if name == "indentation" { let (v, ni) = need_value(raw, i, inline, name.clone())?; check_indentation_value(v.clone())?; cfg.indentation = .Some(v); return ni }
+    if name == "global-fallback-justfile" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.global_fallback_justfile = .Some(v); return ni }
+    if name == "shell" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.shell = .Some(v); return ni }
+    if name == "shell-arg" { let (v, ni) = need_value(raw, i, inline, name)?; let existing: Vec<str> = match cfg.shell_args.clone() { .Some(sa) => sa, .None => Vec.new() }; existing.push(v); cfg.shell_args = .Some(existing); return ni }
+    if name == "color" { let (v, ni) = need_value(raw, i, inline, name)?; check_enum_value("color", v)?; cfg.color = v; return ni }
+    if name == "command-color" { let (v, ni) = need_value(raw, i, inline, name)?; check_enum_value("command-color", v)?; cfg.command_color = .Some(v); return ni }
+    if name == "chooser" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.chooser = .Some(v); return ni }
+    if name == "alias-style" { let (v, ni) = need_value(raw, i, inline, name)?; check_enum_value("alias-style", v)?; cfg.alias_style = v; return ni }
+    if name == "dotenv-filename" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.dotenv_filename_args.push(v); return ni }
+    if name == "dotenv-path" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.dotenv_path_args.push(v); return ni }
+    if name == "dotenv-command" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.dotenv_command_args.push(v); return ni }
+    if name == "dump-format" { let (v, ni) = need_value(raw, i, inline, name)?; check_enum_value("dump-format", v)?; cfg.dump_format = v; return ni }
+    if name == "evaluate-format" { let (v, ni) = need_value(raw, i, inline, name)?; check_enum_value("evaluate-format", v)?; cfg.evaluate_format = v; return ni }
+    if name == "group" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.groups_filter.push(v); return ni }
+    if name == "indentation" { let (v, ni) = need_value(raw, i, inline, name)?; check_indentation_value(v)?; cfg.indentation = .Some(v); return ni }
     if name == "jobs" {
-        let (v, ni) = need_value(raw, i, inline, name.clone())?
+        let (v, ni) = need_value(raw, i, inline, name)?
         cfg.jobs = .Some(parse_jobs_value(v)?)
         return ni
     }
-    if name == "list-heading" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.list_heading = v; return ni }
-    if name == "list-prefix" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.list_prefix = v; return ni }
-    if name == "tempdir" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.tempdir_arg = .Some(v); return ni }
-    if name == "timestamp-format" { let (v, ni) = need_value(raw, i, inline, name.clone())?; cfg.timestamp_format = v; return ni }
-    if name == "cygpath" { let (v, ni) = need_value(raw, i, inline, name.clone())?; let _ = v; return ni }
+    if name == "list-heading" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.list_heading = v; return ni }
+    if name == "list-prefix" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.list_prefix = v; return ni }
+    if name == "tempdir" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.tempdir_arg = .Some(v); return ni }
+    if name == "timestamp-format" { let (v, ni) = need_value(raw, i, inline, name)?; cfg.timestamp_format = v; return ni }
+    if name == "cygpath" { let (v, ni) = need_value(raw, i, inline, name)?; let _ = v; return ni }
     if name == "clean" {
         set_subcommand(mut cfg, "clean")?
         let j = i + 1u64
@@ -708,10 +708,10 @@ pub fn parse_short(mut cfg: Config, raw: Vec<str>, i: u64, arg: str) -> (u64) fa
         else if c == "l" { set_subcommand(mut cfg, "list")? }
         else if c == "s" { set_subcommand(mut cfg, "show")? }
         else if c == "e" { set_subcommand(mut cfg, "edit")? }
-        else if c == "V" { cfg.subcommand = "version".clone(); return i + 1u64 }
-        else if c == "h" { cfg.subcommand = "help".clone(); return i + 1u64 }
+        else if c == "V" { cfg.subcommand = "version"; return i + 1u64 }
+        else if c == "h" { cfg.subcommand = "help"; return i + 1u64 }
         else if c == "f" || c == "d" || c == "F" || c == "E" || c == "c" {
-            let rest = if ci + 1u64 < cluster.len() { cluster[ci + 1u64..cluster.len()].clone() } else { "".clone() }
+            let rest = if ci + 1u64 < cluster.len() { cluster[ci + 1u64..cluster.len()].clone() } else { "" }
             let value = ""
             let next_i = 0u64
             if rest.len() > 0u64 {
@@ -719,11 +719,11 @@ pub fn parse_short(mut cfg: Config, raw: Vec<str>, i: u64, arg: str) -> (u64) fa
                 next_i = i + 1u64
             } else {
                 if i + 1u64 >= raw.len() {
-                    if c == "c" { fail missing_value_error("command".clone()) }
-                    if c == "f" { fail missing_value_error("justfile".clone()) }
-                    if c == "d" { fail missing_value_error("working-directory".clone()) }
-                    if c == "F" { fail missing_value_error("dotenv-filename".clone()) }
-                    fail missing_value_error("dotenv-path".clone())
+                    if c == "c" { fail missing_value_error("command") }
+                    if c == "f" { fail missing_value_error("justfile") }
+                    if c == "d" { fail missing_value_error("working-directory") }
+                    if c == "F" { fail missing_value_error("dotenv-filename") }
+                    fail missing_value_error("dotenv-path")
                 }
                 value = raw[i + 1u64].clone()
                 next_i = i + 2u64
@@ -755,8 +755,8 @@ pub fn set_subcommand(mut cfg: Config, name: str) -> () fails { JustError } {
         return
     }
     if cfg.subcommand == name { return }
-    let first = subcommand_display(cfg.subcommand.clone())
-    let second = subcommand_display(name.clone())
+    let first = subcommand_display(cfg.subcommand)
+    let second = subcommand_display(name)
     let extra = if first == "--choose" && cfg.chooser is .Some(_) { " --chooser <CHOOSER>" } else { "" }
     fail err_runtime("the argument '$first' cannot be used with '$second'\n\nUsage: just $first$extra [ARGUMENTS]...\n\nFor more information, try '--help'.")
 }

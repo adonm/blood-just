@@ -250,7 +250,7 @@ priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, d
             let shell = resolve_shell(jf, base.cfg)
             let shell_prog = shell.program.clone()
             if base.ex.working_dir.len() > 0u64 && !fs_is_dir(base.ex.working_dir) {
-                let reason = if fs_exists(base.ex.working_dir) { "Not a directory".clone() } else { "No such file or directory".clone() }
+                let reason = if fs_exists(base.ex.working_dir) { "Not a directory" } else { "No such file or directory" }
                 fail err_runtime("backtick could not be run: could not access working directory `${base.ex.working_dir}`: $reason")
             }
             let env = build_child_env(jf, scope, base)
@@ -396,8 +396,8 @@ priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, d
 }
 
 pub fn strip_one_newline(s: str) -> str {
-    if endswith(s.clone(), "\r\n") { return s[0u64..s.len() - 2u64].clone() }
-    if endswith(s.clone(), "\n") { return s[0u64..s.len() - 1u64].clone() }
+    if endswith(s, "\r\n") { return s[0u64..s.len() - 2u64].clone() }
+    if endswith(s, "\n") { return s[0u64..s.len() - 1u64].clone() }
     s.clone()
 }
 
@@ -562,7 +562,7 @@ pub fn decorate_call_error(move e: JustError, name: str, line: u64, col: u64, jf
     e2.line = line + 1u64
     e2.col = col + 1u64
     e2.length = name.len()
-    e2.line_text = source_line(jf.text.clone(), line + 1u64)
+    e2.line_text = source_line(jf.text, line + 1u64)
     e2.has_context = true
     e2
 }
@@ -576,8 +576,8 @@ pub fn expr_to_str(e: Expr) -> str {
     match e {
         .Str { value, raw, .. } => if raw.len() > 0u64 { raw.clone() } else { value.clone() },
         .Var { name, .. } => name.clone(),
-        .Backtick { .. } => "`...`".clone(),
-        _ => "expression".clone(),
+        .Backtick { .. } => "`...`",
+        _ => "expression",
     }
 }
 
@@ -711,7 +711,7 @@ pub fn regex_search(pattern: str, text: str, start: u64) -> bool {
     let pat = if anchored { pattern[1u64..pattern.len()].clone() } else { pattern.clone() }
     let s = start
     loop {
-        if regex_match_here(pat.clone(), text.clone(), s) { return true }
+        if regex_match_here(pat, text, s) { return true }
         if anchored { return false }
         if s >= text.len() { return false }
         s += 1u64
@@ -721,11 +721,11 @@ pub fn regex_search(pattern: str, text: str, start: u64) -> bool {
 pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
     if pat.len() == 0u64 { return true }
     // Alternation at top level
-    match find_top_level(pat.clone(), 124u8) {
+    match find_top_level(pat, 124u8) {
         .Some(bar) => {
             let left = pat[0u64..bar].clone()
             let right = pat[bar + 1u64..pat.len()].clone()
-            return regex_match_here(left, text.clone(), ti) || regex_match_here(right, text, ti)
+            return regex_match_here(left, text, ti) || regex_match_here(right, text, ti)
         },
         .None => (),
     }
@@ -736,7 +736,7 @@ pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
     } else if b == 94u8 { // ^
         return ti == 0u64 && regex_match_here(pat[1u64..pat.len()].clone(), text, ti)
     } else if b == 91u8 { // [
-        match class_end(pat.clone()) {
+        match class_end(pat) {
             .Some(end) => {
                 let ok = ti < text.len() && class_contains(pat[1u64..end].clone(), text.byte(ti))
                 (end + 1u64, ok)
@@ -760,7 +760,7 @@ pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
         return regex_match_here(rest, text, ti + 1u64)
     }
     if quant == 3u64 {
-        if matches_at && regex_match_here(rest.clone(), text.clone(), ti + 1u64) { return true }
+        if matches_at && regex_match_here(rest, text, ti + 1u64) { return true }
         return regex_match_here(rest, text, ti)
     }
     if quant == 1u64 {
@@ -769,14 +769,14 @@ pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
         let p = ti
         let positions: Vec<u64> = Vec.new()
         positions.push(ti)
-        while p < text.len() && atom_matches_at(pat.clone(), 0u64, atom_len, text.clone(), p) {
+        while p < text.len() && atom_matches_at(pat, 0u64, atom_len, text, p) {
             p += 1u64
             positions.push(p)
             count += 1u64
         }
         let k = count
         loop {
-            if regex_match_here(rest.clone(), text.clone(), positions[k]) { return true }
+            if regex_match_here(rest, text, positions[k]) { return true }
             if k == 0u64 { break }
             k -= 1u64
         }
@@ -785,14 +785,14 @@ pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
     // +
     let p = ti
     let positions: Vec<u64> = Vec.new()
-    while p < text.len() && atom_matches_at(pat.clone(), 0u64, atom_len, text.clone(), p) {
+    while p < text.len() && atom_matches_at(pat, 0u64, atom_len, text, p) {
         p += 1u64
         positions.push(p)
     }
     if positions.len() == 0u64 { return false }
     let k = positions.len()
     while k > 0u64 {
-        if regex_match_here(rest.clone(), text.clone(), positions[k - 1u64]) { return true }
+        if regex_match_here(rest, text, positions[k - 1u64]) { return true }
         k -= 1u64
     }
     false
@@ -878,21 +878,21 @@ pub fn validate_regex(pattern: str, jf: Justfile, line: u64, col: u64) -> () fai
             // repetition operator missing expression when at start or after '(' or '|'
             if i == 0u64 || pattern.byte(i - 1u64) == 40u8 || pattern.byte(i - 1u64) == 124u8 {
                 let msg = "regex parse error:\n    ${pattern}\n    ^\nerror: repetition operator missing expression"
-                let lt = if jf.path.len() == 0u64 { "".clone() } else { source_line(jf.text.clone(), line + 1u64) }
-                fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 2u64, lt)
+                let lt = if jf.path.len() == 0u64 { "" } else { source_line(jf.text, line + 1u64) }
+                fail err_compile(msg, jf.path, line + 1u64, col + 1u64, 2u64, lt)
             }
         }
         i += 1u64
     }
     if depth > 0i64 {
         let msg = "regex parse error:\n    ${pattern}\n    ^\nerror: unclosed group"
-        let lt = source_line(jf.text.clone(), line + 1u64)
-        fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 2u64, lt)
+        let lt = source_line(jf.text, line + 1u64)
+        fail err_compile(msg, jf.path, line + 1u64, col + 1u64, 2u64, lt)
     }
     if depth < 0i64 {
         let msg = "regex parse error:\n    ${pattern}\n    ^\nerror: unopened group"
-        let lt = source_line(jf.text.clone(), line + 1u64)
-        fail err_compile(msg, jf.path.clone(), line + 1u64, col + 1u64, 2u64, lt)
+        let lt = source_line(jf.text, line + 1u64)
+        fail err_compile(msg, jf.path, line + 1u64, col + 1u64, 2u64, lt)
     }
     ()
 }

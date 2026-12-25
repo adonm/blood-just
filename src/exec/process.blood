@@ -31,7 +31,7 @@ pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
         if cfg.clear_shell_args {
             // no shell args
         } else if cfg.shell_args is .Some(sa) {
-            for a in sa.clone() { args.push(a.clone()) }
+            for a in sa { args.push(a.clone()) }
         } else {
             args.push("-cu")
         }
@@ -39,21 +39,21 @@ pub fn resolve_shell(jf: Justfile, cfg: Config) -> Shell {
     }
     if cfg.shell_args is .Some(sa) && !cfg.clear_shell_args {
         let args: Vec<str> = Vec.new()
-        for a in sa.clone() { args.push(a.clone()) }
-        return Shell { program: "sh".clone(), args }
+        for a in sa { args.push(a.clone()) }
+        return Shell { program: "sh", args }
     }
     if jf.settings.shell_evaluated is .Some(vec) && vec.len() > 0u64 {
         let args: Vec<str> = Vec.new()
         let i = 0u64
-        for a in vec.clone() {
+        for a in vec {
             if i > 0u64 { args.push(a.clone()) }
             i += 1u64
         }
         return Shell { program: vec[0].clone(), args }
     }
     let args: Vec<str> = Vec.new()
-    args.push("-cu".clone())
-    Shell { program: "sh".clone(), args }
+    args.push("-cu")
+    Shell { program: "sh", args }
 }
 
 pub fn default_env() -> Vec<str> needs { std.sys.Env } {
@@ -65,7 +65,7 @@ pub fn default_env() -> Vec<str> needs { std.sys.Env } {
 pub fn env_set(mut env: Vec<str>, key: str, value: str) {
     let prefix = "$key="
     for i in 0..env.len() {
-        if startswith(env[i].clone(), prefix.clone()) {
+        if startswith(env[i].clone(), prefix) {
             env[i] = "${prefix}${value}"
             return
         }
@@ -76,7 +76,7 @@ pub fn env_set(mut env: Vec<str>, key: str, value: str) {
 pub fn env_unset(mut env: Vec<str>, key: str) {
     let prefix = "$key="
     for i in 0..env.len() {
-        if startswith(env[i].clone(), prefix.clone()) {
+        if startswith(env[i].clone(), prefix) {
             let _ = env.remove(i) ?? ""
             return
         }
@@ -86,7 +86,7 @@ pub fn env_unset(mut env: Vec<str>, key: str) {
 pub fn env_has(env: Vec<str>, key: str) -> bool {
     let prefix = "$key="
     for e in env {
-        if startswith(e.clone(), prefix.clone()) { return true }
+        if startswith(e, prefix) { return true }
     }
     false
 }
@@ -94,7 +94,7 @@ pub fn env_has(env: Vec<str>, key: str) -> bool {
 pub fn env_value(env: Vec<str>, key: str) -> Option<str> {
     let prefix = "$key="
     for e in env {
-        if startswith(e.clone(), prefix.clone()) {
+        if startswith(e, prefix) {
             return .Some(e[prefix.len()..e.len()].clone())
         }
     }
@@ -102,9 +102,9 @@ pub fn env_value(env: Vec<str>, key: str) -> Option<str> {
 }
 
 pub fn build_command(program: str, args: Vec<str>, cwd: str, env: Vec<str>) -> std.sys.Command {
-    let cmd = std.sys.command(program.clone())
-    for a in args { std.sys.arg(mut cmd, a.clone()) }
-    if cwd.len() > 0u64 { std.sys.in_dir(mut cmd, cwd.clone()) }
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    if cwd.len() > 0u64 { std.sys.in_dir(mut cmd, cwd) }
     cmd.env = .Some(env.clone())
     cmd
 }
@@ -117,7 +117,7 @@ pub fn run_capture(
     env: Vec<str>,
     quiet: bool,
 ) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
-    let cmd = build_command(program.clone(), args, cwd, env)
+    let cmd = build_command(program, args, cwd, env)
     let opts = std.sys.SpawnOptions {
         stdin: .Inherit,
         stdout: .Capture,
@@ -155,7 +155,7 @@ pub fn run_inherit(
     env: Vec<str>,
     quiet: bool,
 ) -> ExitResult needs { std.sys.Process, std.sys.Stdio } {
-    let cmd = build_command(program.clone(), args, cwd, env)
+    let cmd = build_command(program, args, cwd, env)
     let opts = std.sys.SpawnOptions {
         stdin: .Inherit,
         stdout: if quiet { .Null } else { .Inherit },
@@ -198,7 +198,7 @@ pub fn run_capture_shell(
 }
 
 pub fn split_shebang(line: str) -> Option<(str, Option<str>)> {
-    if !startswith(line.clone(), "#!") { return .None }
+    if !startswith(line, "#!") { return .None }
     let rest = trim(line[2u64..line.len()].clone())
     if rest.len() == 0u64 { return .None }
     // Split at first space or tab; the remainder is one optional argument.
@@ -216,8 +216,8 @@ pub fn split_shebang(line: str) -> Option<(str, Option<str>)> {
 pub fn temp_script_path(recipe: str, extension: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { JustError } {
     let pid = std.sys.Process.pid()
     let dir = path_join(std.sys.temp_dir(), "blood-just-$pid")
-    if !fs_exists(dir.clone()) {
-        fs_make_dir_all(dir.clone())?
+    if !fs_exists(dir) {
+        fs_make_dir_all(dir)?
     }
     let safe = recipe.replace("::", "-")
     let ext = if extension.len() == 0u64 { "" } else { extension.clone() }
@@ -229,22 +229,22 @@ pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recip
     if cfg.tempdir_arg is .Some(t) {
         let raw = t
         if raw.len() > 0u64 && raw.byte(0u64) == 47u8 { base = path_normalize(raw) }
-        else { base = path_normalize(path_join(search.working_directory.clone(), raw)) }
+        else { base = path_normalize(path_join(search.working_directory, raw)) }
     } else if jf.settings.tempdir_evaluated is .Some(t) {
         let raw = t
         if raw.len() > 0u64 && raw.byte(0u64) == 47u8 { base = path_normalize(raw) }
-        else { base = path_normalize(path_join(search.working_directory.clone(), raw)) }
+        else { base = path_normalize(path_join(search.working_directory, raw)) }
     } else {
         match abs_env("XDG_RUNTIME_DIR") {
-            .Some(r) => base = path_join(r, "just".clone()),
+            .Some(r) => base = path_join(r, "just"),
             .None => base = std.sys.temp_dir(),
         }
     }
-    if !fs_exists(base.clone()) { fs_make_dir_all(base.clone())? }
+    if !fs_exists(base) { fs_make_dir_all(base)? }
     let pid = std.sys.Process.pid()
     let nonce = std.time.wall_ns().to_u64()
     let dir = path_join(base, "just-$pid-$nonce")
-    if !fs_exists(dir.clone()) { fs_make_dir_all(dir.clone())? }
+    if !fs_exists(dir) { fs_make_dir_all(dir)? }
     let safe = recipe.replace("::", "-")
     let ext = if extension.len() == 0u64 { "" } else { extension.clone() }
     (dir.clone(), path_join(dir, "${safe}${ext}"))

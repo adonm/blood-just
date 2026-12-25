@@ -33,7 +33,7 @@ pub fn expr_source(e: Expr) -> str {
         .Join { lhs, rhs, .. } => {
             let s = match lhs {
                 .Some(l) => { let x = expr_source(l); x.push(" / "); x },
-                .None => "/ ".clone(),
+                .None => "/ ",
             }
             s.push(expr_source(rhs))
             s
@@ -115,11 +115,11 @@ pub fn expr_source(e: Expr) -> str {
         },
         .FormatString { parts, raw, .. } => {
             let delim = "\""
-            if startswith(raw.clone(), "f\"\"\"") { delim = "\"\"\"" }
-            else if startswith(raw.clone(), "f'''") { delim = "'''" }
-            else if startswith(raw.clone(), "f'") { delim = "'" }
+            if startswith(raw, "f\"\"\"") { delim = "\"\"\"" }
+            else if startswith(raw, "f'''") { delim = "'''" }
+            else if startswith(raw, "f'") { delim = "'" }
             let s = "f"
-            s.push(delim.clone())
+            s.push(delim)
             let i = 0u64
             for p in parts {
                 if i > 0u64 {
@@ -144,7 +144,7 @@ pub fn param_source(p: Param) -> str {
     if p.kind == .Plus { s.push("+") }
     else if p.kind == .Star { s.push("*") }
     if p.export { s.push("$") }
-    s.push(p.name.clone())
+    s.push(p.name)
     match p.default {
         .Some(d) => {
             s.push("=")
@@ -255,7 +255,7 @@ pub fn recipe_groups(r: Recipe) -> Vec<str> {
     for a in r.attributes {
         if a.name == "group" && a.positional.len() > 0u64 {
             match a.positional[0] {
-                .Str { value, .. } => push_unique(mut out, value.clone()),
+                .Str { value, .. } => push_unique(mut out, value),
                 _ => (),
             }
         }
@@ -290,7 +290,7 @@ pub fn recipe_show_text(r: Recipe, alias_line: Option<str>) -> str {
     for d in r.deps {
         if i == r.priors { out.push(" &&") }
         out.push(" ")
-        out.push(join_path_components(d.target, "::".clone()))
+        out.push(join_path_components(d.target, "::"))
         if d.args.len() > 0u64 {
             out.push(" (")
             let j = 0u64
@@ -333,12 +333,12 @@ pub fn show_text(root: Justfile, cfg: Config) -> str needs { std.sys.Fs } fails 
     let last = comps[comps.len() - 1u64].clone()
     let ancestors: Vec<str> = Vec.new()
     for i in 0..comps.len() - 1u64 { ancestors.push(comps[i].clone()) }
-    let mpath = match resolve_module_path(root, Vec.new(), ancestors.clone(), 0u64) {
+    let mpath = match resolve_module_path(root, Vec.new(), ancestors, 0u64) {
         .Some(mp) => mp,
         .None => {
             // Distinguish unknown submodule from recipe.
             if ancestors.len() > 0u64 {
-                let full = join_path_components(ancestors, "::".clone())
+                let full = join_path_components(ancestors, "::")
                 fail err_runtime("justfile does not contain submodule `$full`")
             }
             Vec.new()
@@ -366,7 +366,7 @@ pub fn show_in_module(jf: Justfile, root: Justfile, mpath: Vec<str>, last: str, 
         .Some(a) => {
             let dmods = disabled_alias_modules(root, mpath, a)
             if dmods.len() > 0u64 { fail disabled_alias_error(a.name, dmods) }
-            let target = join_path_components(a.target, "::".clone())
+            let target = join_path_components(a.target, "::")
             match resolve_recipe_target(root, mpath, a.target, 0u64) {
                 .Some((mp, r)) => {
                     let alias_line = "alias ${a.name} := ${target}"
@@ -418,7 +418,7 @@ pub fn show_in_module(jf: Justfile, root: Justfile, mpath: Vec<str>, last: str, 
                     .Some(a) => {
                         match resolve_recipe_target(root, mpath, a.target, 0u64) {
                             .Some((mp2, r2)) => {
-                                let tp = join_path_components(append_path_keep(mp2, r2.name), "::".clone())
+                                let tp = join_path_components(append_path_keep(mp2, r2.name), "::")
                                 fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `${best_name}`, an alias for `${tp}`?")
                             },
                             .None => fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `$best_name`?"),
@@ -705,7 +705,7 @@ pub fn usage_text(root: Justfile, cfg: Config) -> str needs { std.sys.Stdio } fa
         let count = append_usage_entries(mut out, root, Vec.new(), Vec.new(), root, cfg)
         if count == 0u64 {
             if !cfg.quiet { write_stderr("module contains no recipes\n") }
-            return "".clone()
+            return ""
         }
         return bytes_to_str(move out)
     }
@@ -727,7 +727,7 @@ pub fn usage_text(root: Justfile, cfg: Config) -> str needs { std.sys.Stdio } fa
                 .Some(pm) => {
                     match find_alias_at_path(root, pm, 0u64, last) {
                         .Some(a) => {
-                            let at = join_path_components(a.target, "::".clone())
+                            let at = join_path_components(a.target, "::")
                             out.push_str("alias ")
                             out.push_str(a.name)
                             out.push_str(" := ")
@@ -741,22 +741,22 @@ pub fn usage_text(root: Justfile, cfg: Config) -> str needs { std.sys.Stdio } fa
             }
             let ancestors: Vec<str> = Vec.new()
             for i in 0..comps.len() - 1u64 { ancestors.push(comps[i].clone()) }
-            let sep = if cfg.positional.len() == 1u64 && contains_substr(cfg.positional[0], "::") { "::".clone() } else { " ".clone() }
+            let sep = if cfg.positional.len() == 1u64 && contains_substr(cfg.positional[0], "::") { "::" } else { " " }
             append_usage_recipe_detailed(mut out, ancestors, r, cfg, sep)
             let _ = mp
             return bytes_to_str(move out)
         },
         .None => {
             usage_unknown_error(root, comps, cfg)?
-            return "".clone()
+            return ""
         },
     }
 }
 
 pub fn usage_display_path(comps: Vec<str>, cfg: Config) -> str {
     let spaced = cfg.positional.len() > 1u64 || (cfg.positional.len() == 1u64 && contains_byte(cfg.positional[0], 32u8))
-    if spaced { return join_path_components(comps, " ".clone()) }
-    join_path_components(comps, "::".clone())
+    if spaced { return join_path_components(comps, " ") }
+    join_path_components(comps, "::")
 }
 
 pub fn usage_unknown_error(root: Justfile, comps: Vec<str>, cfg: Config) -> () fails { JustError } {
@@ -776,15 +776,15 @@ pub fn usage_unknown_error(root: Justfile, comps: Vec<str>, cfg: Config) -> () f
                 },
                 .None => (),
             }
-            let full = join_path_components(append_path(cur_path, comp.clone()), "::".clone())
+            let full = join_path_components(append_path(cur_path, comp), "::")
             fail err_runtime("optional module `$full` is absent")
         }
-        let display = usage_display_path(comps.clone(), cfg.clone())
+        let display = usage_display_path(comps, cfg)
         let cands: Vec<str> = Vec.new()
         for mi in 0..cur.modules.len() {
             if cur.modules[mi].loaded is .Some(_) { cands.push(cur.modules[mi].name.clone()) }
         }
-        let sug = find_suggestion(comp.clone(), cands)
+        let sug = find_suggestion(comp, cands)
         let msg = "justfile does not contain submodule `$display`"
         match sug {
             .Some(s) => {
@@ -812,7 +812,7 @@ pub fn usage_unknown_error(root: Justfile, comps: Vec<str>, cfg: Config) -> () f
     let best_name = ""
     let best_is_alias = false
     for i in 0..cands.len() {
-        let d = edit_distance(last.clone(), cands[i], 3u64)
+        let d = edit_distance(last, cands[i], 3u64)
         if d < 3u64 {
             match best {
                 .None => { best = .Some(d); best_name = cands[i].clone(); best_is_alias = cand_alias[i] },
@@ -824,10 +824,10 @@ pub fn usage_unknown_error(root: Justfile, comps: Vec<str>, cfg: Config) -> () f
     match best {
         .Some(_) => {
             msg.push("\nDid you mean `")
-            msg.push(best_name.clone())
+            msg.push(best_name)
             msg.push("`")
             if best_is_alias {
-                match find_alias_named(cur, best_name.clone()) {
+                match find_alias_named(cur, best_name) {
                     .Some(a) => {
                         match resolve_recipe_target(root, Vec.new(), a.target, 0u64) {
                             .Some((_mp, r2)) => {
@@ -867,7 +867,7 @@ pub fn usage_header_error(root: Justfile, module_path: Vec<str>, r: Recipe) -> s
     out.push_str("just")
     out.push_byte(32u8)
     if module_path.len() > 0u64 {
-        out.push_str(join_path_components(module_path, "::".clone()))
+        out.push_str(join_path_components(module_path, "::"))
         out.push_str("::")
     }
     out.push_str(r.name)
@@ -884,7 +884,7 @@ pub fn usage_header_error(root: Justfile, module_path: Vec<str>, r: Recipe) -> s
 
 pub fn usage_short_header(root: Justfile, module_path: Vec<str>, r: Recipe) -> str {
     let _ = root
-    usage_header_from_display(module_path, r, " ".clone())
+    usage_header_from_display(module_path, r, " ")
 }
 
 pub fn usage_param_text(p: Param, long: bool) -> str {
@@ -953,7 +953,7 @@ pub fn eval_scan(cur: Justfile, root: Justfile, cur_path: Vec<str>, comps: Vec<s
             let sub = eval_scan(child, root, append_path(cur_path, c), comps, i + 1u64, cfg)?
             return sub
         }
-        let full = join_path_components(append_path(cur_path, c), "::".clone())
+        let full = join_path_components(append_path(cur_path, c), "::")
         fail err_runtime("optional module `$full` is absent")
     }
     let ai = find_alias_index(cur, c)
@@ -1080,7 +1080,7 @@ pub fn evaluate_text(
     cfg: Config,
 ) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {
     let comps = module_path_from_positional(cfg)?
-    let original = join_path_components(comps, " ".clone())
+    let original = join_path_components(comps, " ")
     validate_module_path(comps, original)?
     let result = eval_scan(root, root, Vec.new(), comps, 0u64, cfg)?
     let idx = find_module(modules, result.path)
@@ -1182,33 +1182,33 @@ pub fn init_justfile(cfg: Config) -> () needs { std.sys.Fs, std.sys.Env, std.sys
     let inv = if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { cwd()? }
     let path = ""
     if cfg.justfile is .Some(j) {
-        path = path_normalize(path_join(inv.clone(), j))
+        path = path_normalize(path_join(inv, j))
     } else {
         let names: Vec<str> = match cfg.justfile_names {
             .Some(ns) => ns.clone(),
-            .None => { let n: Vec<str> = Vec.new(); n.push("justfile".clone()); n },
+            .None => { let n: Vec<str> = Vec.new(); n.push("justfile"); n },
         }
-        let name = if names.len() > 0u64 { names[0].clone() } else { "justfile".clone() }
+        let name = if names.len() > 0u64 { names[0].clone() } else { "justfile" }
             let ceil: Option<str> = match cfg.ceiling {
-            .Some(c) => .Some(path_normalize(path_join(inv.clone(), c.clone()))),
+            .Some(c) => .Some(path_normalize(path_join(inv, c))),
             .None => .None,
         }
         let root = if cfg.search_directory is .Some(s) {
-            let sd = path_normalize(path_join(inv.clone(), s.clone()))
-            project_root_ceiling(sd, ceil.clone())?
+            let sd = path_normalize(path_join(inv, s))
+            project_root_ceiling(sd, ceil)?
         } else if cfg.working_directory is .Some(w) {
-            path_normalize(path_join(inv.clone(), w.clone()))
+            path_normalize(path_join(inv, w))
         } else {
-            project_root_ceiling(path_normalize(inv.clone()), ceil.clone())?
+            project_root_ceiling(path_normalize(inv), ceil)?
         }
         path = path_join(root, name)
     }
-    if fs_is_file(path.clone()) {
+    if fs_is_file(path) {
         fail err_runtime("justfile `$path` already exists")
     }
     let content = "# https://just.systems\n\ndefault:\n    echo 'Hello, world!'\n"
     try {
-        std.sys.write_text(path.clone(), content)?
+        std.sys.write_text(path, content)?
     } catch {
         std.sys.IoError { kind, .. } => fail err_runtime("failed to write justfile to `$path`: ${io_kind_os_error(kind)}"),
     }
@@ -1223,10 +1223,10 @@ pub fn project_root(start: str) -> str needs { std.sys.Fs } fails { JustError } 
 }
 
 pub fn project_root_ceiling(start: str, ceiling: Option<str>) -> str needs { std.sys.Fs } fails { JustError } {
-    let orig = path_normalize(start.clone())
+    let orig = path_normalize(start)
     let dir = orig.clone()
     loop {
-        let entries = try { fs_list_names(dir.clone())? } catch { e => return orig.clone() }
+        let entries = try { fs_list_names(dir)? } catch { e => return orig.clone() }
         for e in entries {
             if e == ".git" || e == ".hg" || e == ".svn" || e == ".bzr" || e == "_darcs" {
                 return dir
@@ -1235,7 +1235,7 @@ pub fn project_root_ceiling(start: str, ceiling: Option<str>) -> str needs { std
         if ceiling is .Some(c) {
             if dir == c { return orig.clone() }
         }
-        let parent = path_dirname(dir.clone())
+        let parent = path_dirname(dir)
         if parent == dir { return orig.clone() }
         dir = parent
     }

@@ -8,13 +8,13 @@ pub fn completion_flags_text() -> str {
 }
 
 pub fn comp_add(mut out: Vec<str>, name: str, doc: Option<str>, current: str) {
-    if !startswith(name.clone(), current.clone()) { return }
+    if !startswith(name, current) { return }
     let line = name.clone()
     match doc {
         .Some(d) => {
             if d.len() > 0u64 {
                 line.push("\t")
-                line.push(replace_all(d.clone(), "\n".clone(), " ".clone()))
+                line.push(replace_all(d, "\n", " "))
             }
         },
         .None => (),
@@ -39,21 +39,21 @@ pub fn comp_visible_alias(a: Alias, cfg: Config) -> bool {
 }
 
 pub fn comp_recipe_doc_for_alias(root: Justfile, base: Vec<str>, a: Alias) -> Option<str> {
-    match resolve_recipe_target(root.clone(), base.clone(), a.target.clone(), 0u64) {
+    match resolve_recipe_target(root, base, a.target, 0u64) {
         .Some((mp, r)) => recipe_doc(r),
         .None => .None,
     }
 }
 
 pub fn comp_module_doc_for_alias(root: Justfile, base: Vec<str>, a: Alias) -> Option<str> {
-    match resolve_module_path(root.clone(), base.clone(), a.target.clone(), 0u64) {
+    match resolve_module_path(root, base, a.target, 0u64) {
         .Some(mp) => {
             if mp.len() == 0u64 { return .None }
             let cur_path: Vec<str> = Vec.new()
             let cur = root.clone()
             let last_doc: Option<str> = .None
             for comp in mp {
-                let decl = match find_module_decl(cur.clone(), comp.clone()) { .Some(m) => m, .None => return .None }
+                let decl = match find_module_decl(cur, comp) { .Some(m) => m, .None => return .None }
                 last_doc = decl.doc.clone()
                 match decl.loaded {
                     .Some(child) => { cur_path.push(comp.clone()); cur = child.clone() },
@@ -70,20 +70,20 @@ pub fn comp_collect_recipes(root: Justfile, jf: Justfile, base: Vec<str>, cfg: C
     let rs = jf.recipes.clone()
     sort_recipes_by_name(mut rs)
     for r in rs {
-        if !comp_visible_recipe(r.clone(), cfg.clone()) { continue }
+        if !comp_visible_recipe(r, cfg) { continue }
         let p: Vec<str> = Vec.new()
-        for b in base.clone() { p.push(b.clone()) }
+        for b in base { p.push(b.clone()) }
         p.push(r.name.clone())
-        comp_add(mut out, join_path_components(p, "::".clone()), recipe_doc(r.clone()), current.clone())
+        comp_add(mut out, join_path_components(p, "::"), recipe_doc(r), current)
     }
     let mods: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        if comp_visible_module(m.clone(), cfg.clone()) { mods.push(m.clone()) }
+    for m in jf.modules {
+        if comp_visible_module(m, cfg) { mods.push(m.clone()) }
     }
     sort_modules_by_name(mut mods)
     for m in mods {
         match m.loaded {
-            .Some(child) => comp_collect_recipes(root.clone(), child, append_path(base.clone(), m.name.clone()), cfg.clone(), current.clone(), mut out),
+            .Some(child) => comp_collect_recipes(root, child, append_path(base, m.name), cfg, current, mut out),
             .None => (),
         }
     }
@@ -93,7 +93,7 @@ pub fn comp_collect_recipe_aliases(root: Justfile, jf: Justfile, base: Vec<str>,
     let als = jf.aliases.clone()
     // Sort by name for deterministic output.
     let sorted: Vec<Alias> = Vec.new()
-    for a in als.clone() { sorted.push(a.clone()) }
+    for a in als { sorted.push(a.clone()) }
     let i = 1u64
     while i < sorted.len() {
         let key = sorted[i].clone()
@@ -106,21 +106,21 @@ pub fn comp_collect_recipe_aliases(root: Justfile, jf: Justfile, base: Vec<str>,
         i += 1u64
     }
     for a in sorted {
-        if !comp_visible_alias(a.clone(), cfg.clone()) { continue }
-        if resolve_recipe_target(root.clone(), base.clone(), a.target.clone(), 0u64) is .None { continue }
+        if !comp_visible_alias(a, cfg) { continue }
+        if resolve_recipe_target(root, base, a.target, 0u64) is .None { continue }
         let p: Vec<str> = Vec.new()
-        for b in base.clone() { p.push(b.clone()) }
+        for b in base { p.push(b.clone()) }
         p.push(a.name.clone())
-        comp_add(mut out, join_path_components(p, "::".clone()), comp_recipe_doc_for_alias(root.clone(), base.clone(), a.clone()), current.clone())
+        comp_add(mut out, join_path_components(p, "::"), comp_recipe_doc_for_alias(root, base, a), current)
     }
     let mods: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        if comp_visible_module(m.clone(), cfg.clone()) { mods.push(m.clone()) }
+    for m in jf.modules {
+        if comp_visible_module(m, cfg) { mods.push(m.clone()) }
     }
     sort_modules_by_name(mut mods)
     for m in mods {
         match m.loaded {
-            .Some(child) => comp_collect_recipe_aliases(root.clone(), child, append_path(base.clone(), m.name.clone()), cfg.clone(), current.clone(), mut out),
+            .Some(child) => comp_collect_recipe_aliases(root, child, append_path(base, m.name), cfg, current, mut out),
             .None => (),
         }
     }
@@ -128,27 +128,27 @@ pub fn comp_collect_recipe_aliases(root: Justfile, jf: Justfile, base: Vec<str>,
 
 pub fn comp_candidate_recipes(root: Justfile, jf: Justfile, cfg: Config, current: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    comp_collect_recipes(root.clone(), jf.clone(), Vec.new(), cfg.clone(), current.clone(), mut out)
+    comp_collect_recipes(root, jf, Vec.new(), cfg, current, mut out)
     if cfg.complete_aliases {
-        comp_collect_recipe_aliases(root.clone(), jf.clone(), Vec.new(), cfg.clone(), current.clone(), mut out)
+        comp_collect_recipe_aliases(root, jf, Vec.new(), cfg, current, mut out)
     }
     out
 }
 
 pub fn comp_collect_modules(jf: Justfile, base: Vec<str>, cfg: Config, current: str, mut out: Vec<str>) {
     let mods: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        if comp_visible_module(m.clone(), cfg.clone()) { mods.push(m.clone()) }
+    for m in jf.modules {
+        if comp_visible_module(m, cfg) { mods.push(m.clone()) }
     }
     sort_modules_by_name(mut mods)
     for m in mods {
         let p: Vec<str> = Vec.new()
-        for b in base.clone() { p.push(b.clone()) }
+        for b in base { p.push(b.clone()) }
         p.push(m.name.clone())
-        let path = join_path_components(p.clone(), "::".clone())
-        comp_add(mut out, path, m.doc.clone(), current.clone())
+        let path = join_path_components(p, "::")
+        comp_add(mut out, path, m.doc, current)
         match m.loaded {
-            .Some(child) => comp_collect_modules(child, p, cfg.clone(), current.clone(), mut out),
+            .Some(child) => comp_collect_modules(child, p, cfg, current, mut out),
             .None => (),
         }
     }
@@ -156,7 +156,7 @@ pub fn comp_collect_modules(jf: Justfile, base: Vec<str>, cfg: Config, current: 
 
 pub fn comp_collect_module_aliases(root: Justfile, jf: Justfile, base: Vec<str>, cfg: Config, current: str, mut out: Vec<str>) {
     let sorted: Vec<Alias> = Vec.new()
-    for a in jf.aliases.clone() { sorted.push(a.clone()) }
+    for a in jf.aliases { sorted.push(a.clone()) }
     let i = 1u64
     while i < sorted.len() {
         let key = sorted[i].clone()
@@ -169,22 +169,22 @@ pub fn comp_collect_module_aliases(root: Justfile, jf: Justfile, base: Vec<str>,
         i += 1u64
     }
     for a in sorted {
-        if !comp_visible_alias(a.clone(), cfg.clone()) { continue }
-        if resolve_recipe_target(root.clone(), base.clone(), a.target.clone(), 0u64) is .Some(_) { continue }
-        if resolve_module_path(root.clone(), base.clone(), a.target.clone(), 0u64) is .None { continue }
+        if !comp_visible_alias(a, cfg) { continue }
+        if resolve_recipe_target(root, base, a.target, 0u64) is .Some(_) { continue }
+        if resolve_module_path(root, base, a.target, 0u64) is .None { continue }
         let p: Vec<str> = Vec.new()
-        for b in base.clone() { p.push(b.clone()) }
+        for b in base { p.push(b.clone()) }
         p.push(a.name.clone())
-        comp_add(mut out, join_path_components(p, "::".clone()), comp_module_doc_for_alias(root.clone(), base.clone(), a.clone()), current.clone())
+        comp_add(mut out, join_path_components(p, "::"), comp_module_doc_for_alias(root, base, a), current)
     }
     let mods: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        if comp_visible_module(m.clone(), cfg.clone()) { mods.push(m.clone()) }
+    for m in jf.modules {
+        if comp_visible_module(m, cfg) { mods.push(m.clone()) }
     }
     sort_modules_by_name(mut mods)
     for m in mods {
         match m.loaded {
-            .Some(child) => comp_collect_module_aliases(root.clone(), child, append_path(base.clone(), m.name.clone()), cfg.clone(), current.clone(), mut out),
+            .Some(child) => comp_collect_module_aliases(root, child, append_path(base, m.name), cfg, current, mut out),
             .None => (),
         }
     }
@@ -192,31 +192,31 @@ pub fn comp_collect_module_aliases(root: Justfile, jf: Justfile, base: Vec<str>,
 
 pub fn comp_candidate_modules(root: Justfile, jf: Justfile, cfg: Config, current: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    comp_collect_modules(jf.clone(), Vec.new(), cfg.clone(), current.clone(), mut out)
+    comp_collect_modules(jf, Vec.new(), cfg, current, mut out)
     if cfg.complete_aliases {
-        comp_collect_module_aliases(root.clone(), jf.clone(), Vec.new(), cfg.clone(), current.clone(), mut out)
+        comp_collect_module_aliases(root, jf, Vec.new(), cfg, current, mut out)
     }
     out
 }
 
 pub fn comp_recipe_or_module_walk(root: Justfile, jf: Justfile, base: Vec<str>, is_root: bool, doc: Option<str>, cfg: Config, current: str, mut out: Vec<str>) {
     if !is_root {
-        let path = join_path_components(base.clone(), "::".clone())
-        comp_add(mut out, path, doc.clone(), current.clone())
+        let path = join_path_components(base, "::")
+        comp_add(mut out, path, doc, current)
     }
     let rs = jf.recipes.clone()
     sort_recipes_by_name(mut rs)
     for r in rs {
-        if !comp_visible_recipe(r.clone(), cfg.clone()) { continue }
+        if !comp_visible_recipe(r, cfg) { continue }
         let p: Vec<str> = Vec.new()
-        for b in base.clone() { p.push(b.clone()) }
+        for b in base { p.push(b.clone()) }
         p.push(r.name.clone())
-        comp_add(mut out, join_path_components(p, "::".clone()), recipe_doc(r.clone()), current.clone())
+        comp_add(mut out, join_path_components(p, "::"), recipe_doc(r), current)
     }
     if cfg.complete_aliases {
         // Recipe aliases first, then module aliases (sorted by name).
         let sorted: Vec<Alias> = Vec.new()
-        for a in jf.aliases.clone() { sorted.push(a.clone()) }
+        for a in jf.aliases { sorted.push(a.clone()) }
         let i = 1u64
         while i < sorted.len() {
             let key = sorted[i].clone()
@@ -228,32 +228,32 @@ pub fn comp_recipe_or_module_walk(root: Justfile, jf: Justfile, base: Vec<str>, 
             sorted[j] = key
             i += 1u64
         }
-        for a in sorted.clone() {
-            if !comp_visible_alias(a.clone(), cfg.clone()) { continue }
-            if resolve_recipe_target(root.clone(), base.clone(), a.target.clone(), 0u64) is .None { continue }
+        for a in sorted {
+            if !comp_visible_alias(a, cfg) { continue }
+            if resolve_recipe_target(root, base, a.target, 0u64) is .None { continue }
             let p: Vec<str> = Vec.new()
-            for b in base.clone() { p.push(b.clone()) }
+            for b in base { p.push(b.clone()) }
             p.push(a.name.clone())
-            comp_add(mut out, join_path_components(p, "::".clone()), comp_recipe_doc_for_alias(root.clone(), base.clone(), a.clone()), current.clone())
+            comp_add(mut out, join_path_components(p, "::"), comp_recipe_doc_for_alias(root, base, a), current)
         }
         for a in sorted {
-            if !comp_visible_alias(a.clone(), cfg.clone()) { continue }
-            if resolve_recipe_target(root.clone(), base.clone(), a.target.clone(), 0u64) is .Some(_) { continue }
-            if resolve_module_path(root.clone(), base.clone(), a.target.clone(), 0u64) is .None { continue }
+            if !comp_visible_alias(a, cfg) { continue }
+            if resolve_recipe_target(root, base, a.target, 0u64) is .Some(_) { continue }
+            if resolve_module_path(root, base, a.target, 0u64) is .None { continue }
             let p: Vec<str> = Vec.new()
-            for b in base.clone() { p.push(b.clone()) }
+            for b in base { p.push(b.clone()) }
             p.push(a.name.clone())
-            comp_add(mut out, join_path_components(p, "::".clone()), comp_module_doc_for_alias(root.clone(), base.clone(), a.clone()), current.clone())
+            comp_add(mut out, join_path_components(p, "::"), comp_module_doc_for_alias(root, base, a), current)
         }
     }
     let mods: Vec<Module> = Vec.new()
-    for m in jf.modules.clone() {
-        if comp_visible_module(m.clone(), cfg.clone()) { mods.push(m.clone()) }
+    for m in jf.modules {
+        if comp_visible_module(m, cfg) { mods.push(m.clone()) }
     }
     sort_modules_by_name(mut mods)
     for m in mods {
         match m.loaded {
-            .Some(child) => comp_recipe_or_module_walk(root.clone(), child, append_path(base.clone(), m.name.clone()), false, m.doc.clone(), cfg.clone(), current.clone(), mut out),
+            .Some(child) => comp_recipe_or_module_walk(root, child, append_path(base, m.name), false, m.doc, cfg, current, mut out),
             .None => (),
         }
     }
@@ -261,23 +261,23 @@ pub fn comp_recipe_or_module_walk(root: Justfile, jf: Justfile, base: Vec<str>, 
 
 pub fn comp_candidate_recipes_and_modules(root: Justfile, jf: Justfile, cfg: Config, current: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    comp_recipe_or_module_walk(root.clone(), jf.clone(), Vec.new(), true, .None, cfg.clone(), current.clone(), mut out)
+    comp_recipe_or_module_walk(root, jf, Vec.new(), true, .None, cfg, current, mut out)
     out
 }
 
 pub fn comp_paths(current: str, files_only: bool) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = Vec.new()
-    let entries = try { fs_list_names(".".clone())? } catch { e => Vec.new() }
+    let entries = try { fs_list_names(".")? } catch { e => Vec.new() }
     entries.sort()
-    if !files_only && startswith(".".clone(), current.clone()) {
-        out.push(".".clone())
+    if !files_only && startswith(".", current) {
+        out.push(".")
     }
     for name in entries {
         if name.len() == 0u64 || name.byte(0u64) == 46u8 { continue }
-        let is_dir = fs_is_dir(path_join(".".clone(), name.clone()))
+        let is_dir = fs_is_dir(path_join(".", name))
         let display = name.clone()
         if is_dir { display.push("/") }
-        if startswith(display.clone(), current.clone()) {
+        if startswith(display, current) {
             out.push(display.clone())
         }
     }
@@ -285,7 +285,7 @@ pub fn comp_paths(current: str, files_only: bool) -> Vec<str> needs { std.sys.Fs
 }
 
 pub fn comp_candidate_argument(root: Justfile, jf: Justfile, cfg: Config, current: str) -> Vec<str> needs { std.sys.Fs } {
-    let out: Vec<str> = comp_candidate_recipes(root.clone(), jf.clone(), cfg.clone(), current.clone())
+    let out: Vec<str> = comp_candidate_recipes(root, jf, cfg, current)
     let assigns: Vec<Assignment> = jf.assignments.clone()
     // sort assignments by name
     let sorted: Vec<Assignment> = Vec.new()
@@ -303,19 +303,19 @@ pub fn comp_candidate_argument(root: Justfile, jf: Justfile, cfg: Config, curren
     }
     for a in sorted {
         if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
-        if startswith(a.name.clone(), current.clone()) {
+        if startswith(a.name, current) {
             let s = a.name.clone()
             s.push("=")
             out.push(s)
         }
     }
-    for p in comp_paths(current.clone(), false) { out.push(p.clone()) }
+    for p in comp_paths(current, false) { out.push(p.clone()) }
     let flag_lines = completion_flags_text().split("\n")
     for line in flag_lines {
         if line.len() == 0u64 { continue }
-        let tab = str_index_of(line.clone(), "\t".clone())
+        let tab = str_index_of(line, "\t")
         let name = match tab { .Some(t) => line[0u64..t].clone(), .None => line.clone() }
-        if startswith(name, current.clone()) { out.push(line.clone()) }
+        if startswith(name, current) { out.push(line.clone()) }
     }
     out
 }
@@ -323,7 +323,7 @@ pub fn comp_candidate_argument(root: Justfile, jf: Justfile, cfg: Config, curren
 pub fn comp_candidate_variables(jf: Justfile, cfg: Config, current: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     let sorted: Vec<Assignment> = Vec.new()
-    for a in jf.assignments.clone() { sorted.push(a.clone()) }
+    for a in jf.assignments { sorted.push(a.clone()) }
     let i = 1u64
     while i < sorted.len() {
         let key = sorted[i].clone()
@@ -337,17 +337,17 @@ pub fn comp_candidate_variables(jf: Justfile, cfg: Config, current: str) -> Vec<
     }
     for a in sorted {
         if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
-        if startswith(a.name.clone(), current.clone()) { out.push(a.name.clone()) }
+        if startswith(a.name, current) { out.push(a.name.clone()) }
     }
     out
 }
 
 pub fn comp_candidate_groups(jf: Justfile, cfg: Config, current: str) -> Vec<str> {
     let out: Vec<str> = Vec.new()
-    for r in jf.recipes.clone() {
+    for r in jf.recipes {
         if !cfg.include_private && r.private { continue }
-        for g in recipe_groups(r.clone()) {
-            if startswith(g.clone(), current.clone()) && !name_in_list(out.clone(), g.clone()) {
+        for g in recipe_groups(r) {
+            if startswith(g, current) && !name_in_list(out, g) {
                 out.push(g.clone())
             }
         }
@@ -364,7 +364,7 @@ pub fn is_completion_multi_option(w: str) -> bool {
 }
 
 pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
-    let sh = ascii_lower(shell.clone())
+    let sh = ascii_lower(shell)
     if !(sh == "bash" || sh == "elvish" || sh == "fish" || sh == "powershell" || sh == "zsh") {
         write_stderr("error: unknown shell `$shell`, expected one of `bash`, `elvish`, `fish`, `powershell`, `zsh`")
         return 2u8
@@ -376,7 +376,7 @@ pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sy
     match std.sys.Env.var("_CLAP_COMPLETE_INDEX") {
         .Some(v) => {
             if needs_index {
-                let parsed: Option<u64> = try { .Some(std.text.parse_u64(v.clone())?) } catch { e => .None }
+                let parsed: Option<u64> = try { .Some(std.text.parse_u64(v)?) } catch { e => .None }
                 match parsed {
                     .Some(k) => {
                         cur_idx = 1u64 + k
@@ -421,12 +421,12 @@ pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sy
         if w == "--complete-aliases" { cfg.complete_aliases = true; i += 1u64; continue }
         if w == "--set" {
             let rem = before.len() - (i + 1u64)
-            if rem == 0u64 { active = "set".clone(); opt_values = 0u64; i += 1u64 }
-            else if rem == 1u64 { active = "set2".clone(); opt_values = 1u64; i += 2u64 }
+            if rem == 0u64 { active = "set"; opt_values = 0u64; i += 1u64 }
+            else if rem == 1u64 { active = "set2"; opt_values = 1u64; i += 2u64 }
             else { i += 3u64 }
             continue
         }
-        if is_completion_multi_option(w.clone()) {
+        if is_completion_multi_option(w) {
             let j = i + 1u64
             while j < before.len() && before[j].byte(0u64) != 45u8 { j += 1u64 }
             if j == before.len() {
@@ -438,10 +438,10 @@ pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sy
             }
             continue
         }
-        if startswith(w.clone(), "--".clone()) {
-            if contains_byte(w.clone(), 61u8) {
-                if startswith(w.clone(), "--justfile=".clone()) { cfg.justfile = .Some(w[11u64..w.len()].clone()) }
-                else if startswith(w.clone(), "--working-directory=".clone()) { cfg.working_directory = .Some(w[20u64..w.len()].clone()) }
+        if startswith(w, "--") {
+            if contains_byte(w, 61u8) {
+                if startswith(w, "--justfile=") { cfg.justfile = .Some(w[11u64..w.len()].clone()) }
+                else if startswith(w, "--working-directory=") { cfg.working_directory = .Some(w[20u64..w.len()].clone()) }
                 i += 1u64
                 continue
             }
@@ -457,7 +457,7 @@ pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sy
                 }
                 continue
             }
-            if is_completion_value_option(w.clone()) {
+            if is_completion_value_option(w) {
                 if i + 1u64 < before.len() { i += 2u64 }
                 else { active = w.clone(); opt_values = 0u64; i += 1u64 }
                 continue
@@ -487,50 +487,50 @@ pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sy
     }
     let out: Vec<str> = Vec.new()
     if active == "set" {
-        for x in comp_candidate_variables(root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+        for x in comp_candidate_variables(root.clone(), cfg.clone(), current) { out.push(x.clone()) }
     } else if active == "set2" {
         // Second value of --set: treat as arbitrary value with no completions.
     } else if active == "--group" {
-        for x in comp_candidate_groups(root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+        for x in comp_candidate_groups(root.clone(), cfg.clone(), current) { out.push(x.clone()) }
     } else if active == "--show" {
-        for x in comp_candidate_recipes(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+        for x in comp_candidate_recipes(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
         if opt_values >= 1u64 {
-            for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+            for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
         }
     } else if active == "--list" {
-        for x in comp_candidate_modules(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
-        for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+        for x in comp_candidate_modules(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
+        for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
     } else if active == "--usage" || active == "--clean" {
-        for x in comp_candidate_recipes_and_modules(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
-        for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+        for x in comp_candidate_recipes_and_modules(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
+        for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
     } else if active == "--fmt-files" {
-        for x in comp_paths(current.clone(), true) { out.push(x.clone()) }
+        for x in comp_paths(current, true) { out.push(x.clone()) }
         if opt_values >= 1u64 {
-            for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+            for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
         }
     } else if active == "--justfile" || active == "--working-directory" || active == "--tempdir" {
-        for x in comp_paths(current.clone(), false) { out.push(x.clone()) }
+        for x in comp_paths(current, false) { out.push(x.clone()) }
     } else if active.len() > 0u64 && active != "--group" {
         // Other value options: no justfile-specific completions.
     } else {
-        for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current.clone()) { out.push(x.clone()) }
+        for x in comp_candidate_argument(root.clone(), root.clone(), cfg.clone(), current) { out.push(x.clone()) }
     }
     let text = ""
     for line in out {
         if sh == "bash" || sh == "elvish" {
-            let tab = str_index_of(line.clone(), "\t".clone())
+            let tab = str_index_of(line, "\t")
             match tab {
                 .Some(t) => {
                     text.push(line[0u64..t].clone())
                     text.push("\n")
                 },
                 .None => {
-                    text.push(line.clone())
+                    text.push(line)
                     text.push("\n")
                 },
             }
         } else if sh == "zsh" {
-            let tab = str_index_of(line.clone(), "\t".clone())
+            let tab = str_index_of(line, "\t")
             match tab {
                 .Some(t) => {
                     text.push(line[0u64..t].clone())
@@ -539,12 +539,12 @@ pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sy
                     text.push("\n")
                 },
                 .None => {
-                    text.push(line.clone())
+                    text.push(line)
                     text.push("\n")
                 },
             }
         } else {
-            text.push(line.clone())
+            text.push(line)
             text.push("\n")
         }
     }

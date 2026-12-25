@@ -67,7 +67,7 @@ pub fn blank_justfile(path: str, text: str, directory: str, module_path: Vec<str
 pub fn Parser.error(p: Parser, tok: Token, message: str) -> JustError {
     let len = if tok.length == 0u64 { 1u64 } else { tok.length }
     let lt = source_line(p.text, tok.line + 1u64)
-    err_compile(message, p.path.clone(), tok.line + 1u64, tok.col + 1u64, len, lt)
+    err_compile(message, p.path, tok.line + 1u64, tok.col + 1u64, len, lt)
 }
 
 pub fn Parser.error_span(p: Parser, line: u64, col: u64, length: u64, message: str) -> JustError {
@@ -87,47 +87,47 @@ pub fn Parser.expect_skip(mut p: Parser, kind: TokKind, expected: str) -> () fai
 
 pub fn tok_desc(tok: Token) -> str {
     match tok.kind {
-        .AmpersandAmpersand => "'&&'".clone(),
-        .Star => "'*'".clone(),
-        .At => "'@'".clone(),
-        .Backtick => "backtick".clone(),
-        .Bang => "'!'".clone(),
-        .BangEquals => "'!='".clone(),
-        .BangTilde => "'!~'".clone(),
-        .BarBar => "'||'".clone(),
-        .BraceL => "'{'".clone(),
-        .BraceR => "'}'".clone(),
-        .BracketL => "'['".clone(),
-        .BracketR => "']'".clone(),
-        .ByteOrderMark => "byte order mark".clone(),
-        .Colon => "':'".clone(),
-        .ColonColon => "'::'".clone(),
-        .ColonEquals => "':='".clone(),
-        .Comma => "','".clone(),
-        .Comment => "comment".clone(),
-        .Dedent => "dedent".clone(),
-        .Dollar => "'$'".clone(),
-        .Eof => "end of file".clone(),
-        .Eol => "end of line".clone(),
-        .Equals => "'='".clone(),
-        .EqualsEquals => "'=='".clone(),
-        .EqualsTilde => "'=~'".clone(),
-        .FormatContinue => "format string continue".clone(),
-        .FormatEnd => "format string end".clone(),
-        .FormatStart => "format string".clone(),
-        .Identifier => "identifier".clone(),
-        .Indent => "indent".clone(),
-        .InterpEnd => "'}}'".clone(),
-        .InterpStart => "'{{'".clone(),
-        .ParenL => "'('".clone(),
-        .ParenR => "')'".clone(),
-        .Plus => "'+'".clone(),
-        .PlusPlus => "'++'".clone(),
-        .Question => "?".clone(),
-        .Slash => "'/'".clone(),
-        .StringTok => "string".clone(),
-        .Text => "command text".clone(),
-        .Whitespace => "whitespace".clone(),
+        .AmpersandAmpersand => "'&&'",
+        .Star => "'*'",
+        .At => "'@'",
+        .Backtick => "backtick",
+        .Bang => "'!'",
+        .BangEquals => "'!='",
+        .BangTilde => "'!~'",
+        .BarBar => "'||'",
+        .BraceL => "'{'",
+        .BraceR => "'}'",
+        .BracketL => "'['",
+        .BracketR => "']'",
+        .ByteOrderMark => "byte order mark",
+        .Colon => "':'",
+        .ColonColon => "'::'",
+        .ColonEquals => "':='",
+        .Comma => "','",
+        .Comment => "comment",
+        .Dedent => "dedent",
+        .Dollar => "'$'",
+        .Eof => "end of file",
+        .Eol => "end of line",
+        .Equals => "'='",
+        .EqualsEquals => "'=='",
+        .EqualsTilde => "'=~'",
+        .FormatContinue => "format string continue",
+        .FormatEnd => "format string end",
+        .FormatStart => "format string",
+        .Identifier => "identifier",
+        .Indent => "indent",
+        .InterpEnd => "'}}'",
+        .InterpStart => "'{{'",
+        .ParenL => "'('",
+        .ParenR => "')'",
+        .Plus => "'+'",
+        .PlusPlus => "'++'",
+        .Question => "?",
+        .Slash => "'/'",
+        .StringTok => "string",
+        .Text => "command text",
+        .Whitespace => "whitespace",
     }
 }
 
@@ -136,7 +136,7 @@ pub fn token_kind_word(tok: Token) -> str {
 }
 
 pub fn Parser.unexpected(p: Parser, tok: Token, expected: str) -> JustError {
-    p.error(tok, "expected $expected, but found ${tok_desc(tok.clone())}")
+    p.error(tok, "expected $expected, but found ${tok_desc(tok)}")
 }
 
 /// Index of the nth significant (non-whitespace) token starting from p.pos, or -1.
@@ -334,7 +334,7 @@ pub fn Parser.parse_items(mut p: Parser, move jf: Justfile, inline: bool) -> Jus
             }
             if pk == .Eol || pk == .Comment || pk == .Dedent {
                 let lt = source_line(p.text, attrs[0].line + 1u64)
-                let msg = if attrs.len() == 1u64 { "extraneous attribute".clone() } else { "extraneous attributes".clone() }
+                let msg = if attrs.len() == 1u64 { "extraneous attribute" } else { "extraneous attributes" }
                 fail err_compile(msg, p.path, attrs[0].line + 1u64, 1u64, 1u64, lt)
             }
         }
@@ -590,9 +590,9 @@ pub fn Parser.parse_attribute_line(mut p: Parser, mut attrs: Vec<Attr>) -> () fa
 pub fn Parser.parse_alias(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>, top: bool) -> () fails { JustError } {
     let _ = p.advance() // alias
     let name_tok = p.expect(.Identifier, "identifier")?
-    for a in attrs.clone() {
-        if a.name != "private" && !is_platform_enabler(a.name.clone()) {
-            fail p.error(name_tok.clone(), "alias `${name_tok.text}` has invalid attribute `${a.name}`")
+    for a in attrs {
+        if a.name != "private" && !is_platform_enabler(a.name) {
+            fail p.error(name_tok, "alias `${name_tok.text}` has invalid attribute `${a.name}`")
         }
     }
     let _ = p.expect(.ColonEquals, "`:=`")?
@@ -625,9 +625,9 @@ pub fn Parser.parse_alias(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>
 pub fn Parser.parse_assignment(mut p: Parser, mut jf: Justfile, attr_public: bool, move attrs: Vec<Attr>, export: bool, eager: bool) -> () fails { JustError } {
     let _ = attr_public
     let name_tok = p.expect(.Identifier, "identifier")?
-    for a in attrs.clone() {
-        if a.name != "private" && !is_platform_enabler(a.name.clone()) {
-            fail p.error(name_tok.clone(), "assignment `${name_tok.text}` has invalid attribute `${a.name}`")
+    for a in attrs {
+        if a.name != "private" && !is_platform_enabler(a.name) {
+            fail p.error(name_tok, "assignment `${name_tok.text}` has invalid attribute `${a.name}`")
         }
     }
     let _ = p.expect(.ColonEquals, "`:=`")?
@@ -635,7 +635,7 @@ pub fn Parser.parse_assignment(mut p: Parser, mut jf: Justfile, attr_public: boo
     let _ = p.accept(.Comment)
     if p.peek_kind() != .Eol && p.peek_kind() != .Eof && p.peek_kind() != .Comment {
         let t = p.peek_tok()
-        let fd = token_kind_word(t.clone())
+        let fd = token_kind_word(t)
         let msg = "expected '&&', '!=', '!~', '||', comment, end of file, end of line, '==', '=~', '(', '+', '++', or '/', but found $fd"
         let is_cond = value is .Conditional { .. }
         let is_cmp = value is .Comparison { .. }
@@ -678,7 +678,7 @@ pub fn Parser.parse_function(mut p: Parser, mut jf: Justfile, move attrs: Vec<At
         // duplicate parameter check
         for existing in params {
             if existing == pt.text {
-                fail p.error(pt.clone(), "function `${name_tok.text}` has duplicate parameter `${pt.text}`")
+                fail p.error(pt, "function `${name_tok.text}` has duplicate parameter `${pt.text}`")
             }
         }
         params.push(pt.text.clone())
@@ -695,7 +695,7 @@ pub fn Parser.parse_function(mut p: Parser, mut jf: Justfile, move attrs: Vec<At
 }
 
 pub fn Parser.parse_import(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>) -> () fails { JustError } {
-    let kw = p.advance() // import
+    let _kw = p.advance() // import
     let optional = p.accept(.Question) is .Some(_)
     let glob = false
     match p.accept_ident("glob") {
@@ -717,7 +717,7 @@ pub fn Parser.parse_import(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr
     if glob && shell_expanded {
         fail p.error(st, "glob patterns cannot be shell-expanded strings")
     }
-    let path = p.cook_string(st.clone())?
+    let path = p.cook_string(st)?
     let _ = p.accept(.Comment)
     let order = jf.order_counter
     jf.order_counter += 1u64
@@ -730,22 +730,22 @@ pub fn Parser.parse_module(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr
     let optional = p.accept(.Question) is .Some(_)
     let name_tok = p.expect(.Identifier, "identifier")?
     let name = name_tok.text.clone()
-    let private = name.byte(0u64) == 95u8 || has_attr(attrs.clone(), "private")
+    let private = name.byte(0u64) == 95u8 || has_attr(attrs, "private")
     let order = jf.order_counter
     jf.order_counter += 1u64
     // Inline module: `mod name::`
     let cc = p.accept(.ColonColon)
     if cc is .Some(_) {
-        p.feature("unstable_inline", name_tok.clone())
+        p.feature("unstable_inline", name_tok)
         let _ = p.accept(.Comment)
         // Skip newlines before an indented body.
         while p.peek_kind() == .Eol { let _ = p.advance() }
-        let child = blank_justfile(p.path.clone(), p.text.clone(), path_dirname(p.path.clone()), append_path(p.module_path.clone(), name.clone()))
+        let child = blank_justfile(p.path, p.text, path_dirname(p.path), append_path(p.module_path, name))
         if p.peek_kind() == .Indent {
             let _ = p.advance()
             p.recursion += 1u64
             if p.recursion > 256u64 {
-                fail p.error(name_tok.clone(), "parsing recursion depth exceeded")
+                fail p.error(name_tok, "parsing recursion depth exceeded")
             }
             child = p.parse_items(move child, true)?
             p.recursion -= 1u64
@@ -819,18 +819,18 @@ pub fn known_setting(name: str) -> bool {
 pub fn Parser.parse_set(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>) -> () fails { JustError } {
     let _ = p.advance() // set
     let name_tok = p.expect(.Identifier, "identifier")?
-    for a in attrs.clone() {
-        if !is_platform_enabler(a.name.clone()) {
-            let lt = source_line(p.text.clone(), name_tok.line + 1u64)
+    for a in attrs {
+        if !is_platform_enabler(a.name) {
+            let lt = source_line(p.text, name_tok.line + 1u64)
             let msg = "setting `${name_tok.text}` has invalid attribute `${a.name}`"
-            fail err_compile(msg, p.path.clone(), name_tok.line + 1u64, name_tok.col + 1u64, name_tok.text.len(), lt)
+            fail err_compile(msg, p.path, name_tok.line + 1u64, name_tok.col + 1u64, name_tok.text.len(), lt)
         }
     }
     let name = name_tok.text.clone()
-    if !known_setting(name.clone()) {
-        fail p.error(name_tok.clone(), "unknown setting `$name`")
+    if !known_setting(name) {
+        fail p.error(name_tok, "unknown setting `$name`")
     }
-    let is_bool = bool_setting(name.clone())
+    let is_bool = bool_setting(name)
     let args: Vec<Expr> = Vec.new()
     let bool_value = true
     let arg_line = name_tok.line
@@ -844,7 +844,7 @@ pub fn Parser.parse_set(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>) 
             } else if v.text == "false" {
                 bool_value = false
             } else {
-                fail p.error(v.clone(), "expected keyword `true` or `false` but found identifier `${v.text}`")
+                fail p.error(v, "expected keyword `true` or `false` but found identifier `${v.text}`")
             }
         }
     } else {
@@ -1416,36 +1416,36 @@ pub fn Parser.parse_value(mut p: Parser) -> Expr fails { JustError } {
 
 pub fn Parser.parse_format_string(mut p: Parser, st: Token) -> Expr fails { JustError } {
     if st.kind == .StringTok {
-        let cooked = p.cook_string(st.clone())?
+        let cooked = p.cook_string(st)?
         let cooked2 = replace_all(cooked, "{{{{", "{{")
         let raw = "f"
-        raw.push(st.text.clone())
+        raw.push(st.text)
         let parts: Vec<FormatPart> = Vec.new()
         parts.push(FormatPart { text: cooked2, expr: .None })
         return .FormatString { parts, indented: false, raw }
     }
     let text = st.text.clone()
     let dq = p.text.byte(st.offset) == 34u8
-    let triple_double = startswith(text.clone(), "\"\"\"")
-    let triple_single = startswith(text.clone(), "'''")
+    let triple_double = startswith(text, "\"\"\"")
+    let triple_single = startswith(text, "'''")
     let indented = triple_double || triple_single
     let dlen = if indented { 3u64 } else { 1u64 }
     let start_raw = text[dlen..text.len() - 2u64].clone()
     let parts: Vec<FormatPart> = Vec.new()
-    let seg0 = clean_format_segment(p, st.clone(), start_raw, dq)?
+    let seg0 = clean_format_segment(p, st, start_raw, dq)?
     parts.push(FormatPart { text: seg0, expr: .None })
     let last_off = st.offset + st.length
     while true {
         let expr = p.parse_expression()?
         let t = p.peek_tok()
         if t.kind != .FormatContinue && t.kind != .FormatEnd {
-            let msg = "expected '&&', '!=', '!~', '||', '==', '=~', format string continue, format string end, '(', '+', '++', or '/', but found ${token_kind_word(t.clone())}"
+            let msg = "expected '&&', '!=', '!~', '||', '==', '=~', format string continue, format string end, '(', '+', '++', or '/', but found ${token_kind_word(t)}"
             fail p.error(t, msg)
         }
         let tok = p.advance()
         let tail = if tok.kind == .FormatContinue { 2u64 } else { dlen }
         let rawseg = tok.text[2u64..tok.text.len() - tail].clone()
-        let seg = clean_format_segment(p, tok.clone(), rawseg, dq)?
+        let seg = clean_format_segment(p, tok, rawseg, dq)?
         parts.push(FormatPart { text: seg, expr: .Some(expr) })
         last_off = tok.offset + tok.length
         if tok.kind == .FormatEnd { break }
@@ -1468,7 +1468,7 @@ pub fn extract_first_assignment_expr(a: Assignment) -> Expr {
 }
 
 pub fn strip_backtick(raw: str) -> str {
-    if startswith(raw.clone(), "```") {
+    if startswith(raw, "```") {
         let inner = raw[3u64..raw.len() - 3u64].clone()
         return unindent(inner)
     }
@@ -1523,7 +1523,7 @@ pub fn cook_escapes(p: Parser, tok: Token, move text: str) -> str fails { JustEr
         }
         i += 1u64
         if i >= text.len() {
-            fail p.error(tok.clone(), "unterminated escape sequence")
+            fail p.error(tok, "unterminated escape sequence")
         }
         let c = text.byte(i)
         if c == 110u8 { out.push("\n"); i += 1u64 }
@@ -1543,33 +1543,34 @@ pub fn cook_escapes(p: Parser, tok: Token, move text: str) -> str fails { JustEr
         else if c == 117u8 { // \u{XXXX}
             i += 1u64
             if i >= text.len() || text.byte(i) != 123u8 {
-                let ch = if i < text.len() { text[i..i + 1u64].clone() } else { "".clone() }
-                fail p.error(tok.clone(), "expected unicode escape sequence delimiter `{` but found `$ch`")
+                let ch = if i < text.len() { text[i..i + 1u64].clone() } else { "" }
+                fail p.error(tok, "expected unicode escape sequence delimiter `{` but found `$ch`")
             }
             i += 1u64
-            let hex = ""
+            let hstart = i
             while i < text.len() && text.byte(i) != 125u8 {
                 let hb = text.byte(i)
                 if !((hb >= 48u8 && hb <= 57u8) || (hb >= 65u8 && hb <= 70u8) || (hb >= 97u8 && hb <= 102u8)) {
                     let hc = text[i..i + 1u64].clone()
-                    fail p.error(tok.clone(), "expected hex digit [0-9A-Fa-f] but found `$hc`")
-                }
-                hex.push_byte(hb)
-                if hex.len() > 6u64 {
-                    fail p.error(tok.clone(), "unicode escape sequence starting with `\\u{${hex}` longer than six hex digits")
+                    fail p.error(tok, "expected hex digit [0-9A-Fa-f] but found `$hc`")
                 }
                 i += 1u64
+                if i - hstart > 6u64 {
+                    let hex = text[hstart..i].clone()
+                    fail p.error(tok, "unicode escape sequence starting with `\\u{${hex}` longer than six hex digits")
+                }
             }
+            let hex = text[hstart..i].clone()
             if hex.len() == 0u64 {
-                fail p.error(tok.clone(), "unicode escape sequences must not be empty")
+                fail p.error(tok, "unicode escape sequences must not be empty")
             }
             if i >= text.len() {
-                fail p.error(tok.clone(), "unterminated unicode escape sequence")
+                fail p.error(tok, "unterminated unicode escape sequence")
             }
             i += 1u64
-            let cp = parse_hex(hex.clone())
+            let cp = parse_hex(hex)
             if cp > 1114111u64 || (cp >= 55296u64 && cp <= 57343u64) {
-                fail p.error(tok.clone(), "unicode escape sequence value `$hex` greater than maximum valid code point `10FFFF`")
+                fail p.error(tok, "unicode escape sequence value `$hex` greater than maximum valid code point `10FFFF`")
             }
             out.push(std.text.from_scalar(cp.to_u32()))
         } else {
@@ -1578,9 +1579,9 @@ pub fn cook_escapes(p: Parser, tok: Token, move text: str) -> str fails { JustEr
                 std.text.push_byte(mut s, c)
                 s
             } else {
-                "non-ASCII".clone()
+                "non-ASCII"
             }
-            fail p.error(tok.clone(), "`\\$ch` is not a valid escape sequence")
+            fail p.error(tok, "`\\$ch` is not a valid escape sequence")
         }
     }
     out

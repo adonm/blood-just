@@ -27,7 +27,7 @@ pub fn empty_scope() -> Scope {
 }
 
 pub fn current_exe() -> str needs { std.sys.Process } {
-    try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "just".clone() }
+    try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "just" }
 }
 
 pub fn make_extra(
@@ -73,7 +73,7 @@ pub fn setting_error(
     let lt = if item.source_path == jf.path {
         source_line(jf.text, item.line + 1u64)
     } else {
-        let t = try { fs_read_text(item.source_path)? } catch { e => "".clone() }
+        let t = try { fs_read_text(item.source_path)? } catch { e => "" }
         source_line(t, item.line + 1u64)
     }
     err_compile(message, item.source_path, item.line + 1u64, item.col + 1u64, item.name.len(), lt)
@@ -109,7 +109,7 @@ pub fn feature_function_name(kind: str) -> str {
     if kind == "fn_show" { return "show" }
     if kind == "fn_split" { return "split" }
     if kind == "fn_which" { return "which" }
-    "".clone()
+    ""
 }
 
 pub fn feature_shadowed(jf: Justfile, kind: str) -> bool {
@@ -409,7 +409,7 @@ pub fn apply_bool_setting(mut s: Settings, name: str, value: bool) {
 
 pub fn setting_arg_text(jf: Justfile, item: SettingItem) -> str needs { std.sys.Fs } {
     if item.source_path == jf.path { return source_line(jf.text, item.arg_line + 1u64) }
-    let t = try { fs_read_text(item.source_path)? } catch { e => "".clone() }
+    let t = try { fs_read_text(item.source_path)? } catch { e => "" }
     source_line(t, item.arg_line + 1u64)
 }
 
@@ -449,7 +449,7 @@ pub fn feature_message(kind: str) -> str {
 
 pub fn line_text_for(path: str, line0: u64, jf: Justfile) -> str needs { std.sys.Fs } {
     if path == jf.path { return source_line(jf.text, line0 + 1u64) }
-    let t = try { fs_read_text(path)? } catch { e => "".clone() }
+    let t = try { fs_read_text(path)? } catch { e => "" }
     source_line(t, line0 + 1u64)
 }
 
