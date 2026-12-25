@@ -35,6 +35,26 @@ def make_large(directory, count=300):
         f.write('\n'.join(lines))
 
 
+def make_aliases(directory, count=200):
+    lines = [f'r{i}:' for i in range(count)]
+    lines += [f'alias a{i} := r{i}' for i in range(count)]
+    with open(os.path.join(directory, 'justfile'), 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def make_chain(directory, count=400):
+    lines = ['r0:', '  @true']
+    for i in range(1, count):
+        lines += [f'r{i}: r{i - 1}', '  @true']
+    with open(os.path.join(directory, 'justfile'), 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def make_comments(directory, count=6400):
+    with open(os.path.join(directory, 'justfile'), 'w') as f:
+        f.write('# comment line\n' * count)
+
+
 def time_cmd(binary, args, cwd, reps):
     for _ in range(2):
         subprocess.run([binary] + args, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -60,17 +80,27 @@ def main():
     try:
         small = os.path.join(root, 'small'); os.makedirs(small)
         large = os.path.join(root, 'large'); os.makedirs(large)
+        aliases = os.path.join(root, 'aliases'); os.makedirs(aliases)
+        chain = os.path.join(root, 'chain'); os.makedirs(chain)
+        comments = os.path.join(root, 'comments'); os.makedirs(comments)
         with open(os.path.join(small, 'justfile'), 'w') as f:
             f.write(SMALL)
         make_large(large)
+        make_aliases(aliases)
+        make_chain(chain)
+        make_comments(comments)
         workloads = [
             ('version', small, ['--version'], 25),
             ('list small', small, ['--list'], 25),
             ('evaluate small', small, ['--evaluate', 'y'], 25),
             ('dry-run small', small, ['--dry-run', 'build'], 25),
             ('list large (300)', large, ['--list'], 12),
+            ('variables large (300)', large, ['--variables'], 12),
             ('dump large (300)', large, ['--dump'], 10),
             ('json large (300)', large, ['--dump', '--dump-format', 'json'], 10),
+            ('list alias (200)', aliases, ['--list'], 12),
+            ('list chain (400)', chain, ['--list'], 12),
+            ('fmt check (6400 lines)', comments, ['--fmt', '--check'], 12),
         ]
         print(f"blood-just: {blood} ({os.path.getsize(blood):,} bytes)")
         print(f"upstream:   {upstream} ({os.path.getsize(upstream):,} bytes)\n")

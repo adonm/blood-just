@@ -14,12 +14,24 @@ is checked by shape/length rather than literal value.
 Run:
 
 ```sh
-scripts/differential_test.py \
-  --blood /tmp/opencode/blood-just-final \
-  --just /tmp/opencode/just/target/release/just
+scripts/differential_test.py --blood ./blood-just --just just
 ```
 
-## Corpus and observed status
+## Current status
+
+All 183 targeted cases (749 invocations) pass, as do the seeded randomized
+runs used during the conformance pass:
+
+- `--cases 300 --seed 1`: 483 cases, 3336 invocations — all matched
+- `--cases 200 --seed 2`: 383 cases, 2475 invocations — all matched
+- `--cases 500 --seed 3`: 683 cases, 5175 invocations — all matched
+- `--cases 300 --seed 4`: 483 cases, 3435 invocations — all matched
+
+The sections below are the historical baseline findings that drove the
+conformance fixes. They are kept as minimized repro documentation; the
+harness no longer reports mismatches against current `main`.
+
+## Baseline corpus and observed status (before fixes)
 
 183 targeted cases plus seeded randomized cases:
 
@@ -38,10 +50,10 @@ produced identical case/mismatch counts.
 
 All mismatches observed in both seeds were minimized into the targeted suite
 and map to the discrepancies below. No unexplained mismatch was left in the
-classification passes. Most random-case mismatch volume comes from the
+classification passes. Most random-case mismatch volume came from the
 systematic formatter-diff/`--fmt` path issue, JSON key ordering, attribute
 ordering, and list comment alignment; ordinary recipe execution and module
-imports matched. The harness is intentionally red against the current binary.
+imports matched.
 
 Targeted cases that pass include dotenv loading/parsing/precedence, settings
 conflict checks, imported/glob modules in ordinary use, option parsing,
