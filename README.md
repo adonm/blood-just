@@ -1,199 +1,129 @@
 # blood-just
 
-A pure-[Blood](https://github.com/anomalyco/blood) implementation of
-[`just`](https://github.com/casey/just) 1.60.0: a command runner with
-justfile recipes, `[parallel]` dependencies and `--jobs`, POSIX signal
-handling and `[continue]`, expressions, modules, dotenv support,
-formatting, JSON dumping, completion, and recipe caching.
+A pure-[Blood](https://github.com/anomalyco/blood) drop-in implementation of
+[`just`](https://github.com/casey/just) **1.60.0**: recipes, `[parallel]`
+dependencies and `--jobs`, POSIX signal supervision and `[continue]`,
+expressions, modules, dotenv, formatting, JSON dumping, shell completions,
+man page, changelog, and recipe caching.
 
-This repository contains zero `unsafe` code, zero custom FFI, and zero
-Python or Rust test harnesses—all source, tests, fuzzers, and benchmarks
-are written in Blood.
+Zero `unsafe`, zero custom FFI, zero Python or Rust tooling—all source,
+tests, fuzzers, and benchmarks are written in Blood.
 
-## Status
+![blood-just vs upstream just 1.60.0 benchmarks and binary size](docs/benchmarks.svg)
 
-- Pure-Blood test suite (`blood test`): **329 test targets passing**
-  (2,900+ invocations covering unit tests, 183 targeted differential cases /
-  749 invocations, seeded randomized justfile fuzzers, 2,041 migrated
-  upstream integration test invocations, all 36 multi-step cache tests,
-  all 5 `[parallel]`/`--jobs` concurrency tests, and all 13 Linux POSIX
-  signal/`[continue]`/forwarding tests). Runs standalone in-process by
-  default, or against a compiled binary via `JUST_BIN`.
-- Live differential mode: setting `UPSTREAM_JUST=/path/to/just` runs the
-  differential suite and seeded fuzzer side-by-side against upstream `just`
-  1.60 and asserts byte-for-byte parity on exit status, stdout, and stderr.
-- Upstream integration suite (external checkout): **1960 passed, 1 failed,
-  18 ignored** in ~0.62s (the single failure is `test_just_executable_function`
-  comparing `just_executable()` against Cargo's `CARGO_BIN_EXE_just`), plus
-  **17/17** non-hanging `--ignored` tests passing (`parallel::*` 5/5 and
-  `signals::*` 12/12; `signals::forwarding` hangs identically on upstream
-  `just` on Fedora where `/bin/sh` is `bash` and passes byte-for-byte in
-  `signals_tests.blood` with `exec`).
-
-## Repository layout
-
-| Path | Purpose |
-|---|---|
-| `src/main.blood`, `types.blood`, `util.blood` | CLI entry point, AST/config types, path/FS/OS helpers |
-| `src/cli/` | Option parsing, validation, static and dynamic shell completions |
-| `src/parse/` | Lexer, parser, module/import/glob loader, attributes |
-| `src/analyze/` | Settings evaluation, static validation, assignment DAG, `.env` parser |
-| `src/eval/` | Expression evaluator, stdlib-backed builtins, Unicode string helpers, SemVer |
-| `src/exec/` | Process execution, `[parallel]`/`--jobs` recipe runner, POSIX signal supervisor (`SignalBus`), recipe caching |
-| `src/output/` | Listing, `--show`/`--usage`/`--evaluate`, formatter, Patience/Myers diff, JSON, Markdown, compressed `--changelog`/`--man` |
-| `src/tests/` | Pure-Blood unit, differential (`diff/`), seeded fuzzer (`fuzz_tests.blood`), migrated upstream integration (`integration/`), and microbenchmark (`bench_tests.blood`) suites |
-| `vendor/regex/` | Vendored pure-Blood regex engine |
-| `scripts/bench.blood` | Pure-Blood subprocess benchmark comparing `blood-just` vs upstream `just` |
-| `scripts/build-release.sh` | Self-contained full-LTO + PGO + LLD release build script (with plain fallback) |
-| `justfile` | Dogfooded recipes for checking, testing, benchmarking, packaging, and drop-in install/uninstall |
-| `thorn.js`, `thorn.lock` | Reproducible offline Thorn recipe emitting `bin/just`, `bin/blood-just`, `just.1`, and shell completions |
-| `.github/workflows/` | Multi-platform CI (`linux-x86_64`, `linux-arm64`, `macos-arm64`) and drop-in GitHub Releases |
-
-## Drop-in Installation
-
-### From source (recommended on hosts with Blood)
-
-```sh
-scripts/build-release.sh /tmp/blood-just
-/tmp/blood-just install              # installs into ~/.local (or pass a custom prefix, e.g. `install /usr/local`)
-```
-
-This installs `~/.local/bin/just`, a `blood-just` symlink, `just.1` man page,
-and completions for `bash`, `zsh`, `fish`, and `elvish`. Remove with
-`just uninstall`.
-
-### Via Thorn (reproducible offline build)
-
-```sh
-out=$(thorn build)
-ls "$out/bin" "$out/share/man/man1"
-```
-
-The Thorn output tree contains `bin/just`, `bin/blood-just -> just`,
-`share/man/man1/just.1`, and `bash`/`zsh`/`fish`/`elvish` completion scripts.
+## Install
 
 ### From GitHub Releases / mise
 
-Tagged releases publish `blood-just-<tag>-<target>.tar.gz` archives
-(`linux-x86_64`, `linux-arm64`, `macos-arm64`) with `just`, `just.1`,
-completions, and `SHA256SUMS.txt`:
+Tagged releases ship drop-in tarballs (`linux-x86_64`, `linux-arm64`,
+`macos-arm64`) containing `just`, `just.1`, shell completions, and
+`SHA256SUMS.txt`:
 
 ```sh
 mise use -g github:adonm/blood-just
 ```
 
-## Building
+Or extract a release archive directly onto your `PATH`.
 
-Requires Blood 0.0.22 or later. The regex engine is vendored under
-`vendor/regex` so builds require no network access.
-
-```sh
-scripts/build-release.sh blood-just
-```
-
-`scripts/build-release.sh` runs an instrumented full-LTO build, collects a
-deterministic PGO profile, and links the final `--opt z --strip-blame`
-binary with PGO, LLD ICF, function merging, non-PIE layout, and section-note
-stripping. If Clang, `ld.lld`, or `llvm-profdata` is unavailable, it falls
-back to `blood build --strip-blame --opt z`.
-
-Pass `--db` to keep the Blood store outside the tree (default:
-`${XDG_CACHE_HOME:-$HOME/.cache}/blood-just/store-main`; override via
-`BLOOD_JUST_DB`):
+### From source (requires Blood 0.0.22+)
 
 ```sh
-blood --db "$HOME/.cache/blood-just/store-main" check --all-errors
-blood --db "$HOME/.cache/blood-just/store-main" build --opt z --strip-blame -o blood-just
+scripts/build-release.sh /tmp/blood-just
+/tmp/blood-just install              # installs into ~/.local (pass a custom prefix as arg 1)
 ```
 
-### Reproducible build with Thorn
+Installs `bin/just`, a `bin/blood-just` symlink, `share/man/man1/just.1`,
+and completions for `bash`, `zsh`, `fish`, and `elvish`. Remove with
+`just uninstall`.
 
-On Linux x86-64, `thorn.js` pins Blood 0.0.22 and a minimal Clang 19/LLD
-seed with verified hashes in `thorn.lock`:
+### Reproducible offline build (Thorn)
+
+On Linux x86-64, [`thorn.js`](thorn.js) pins Blood 0.0.22 and Clang 19/LLD
+with verified hashes in [`thorn.lock`](thorn.lock):
 
 ```sh
 out=$(thorn build)
-cp "$out/bin/blood-just" ./blood-just
-./blood-just --version
+"$out/bin/just" --version
 ```
 
-### Binary size
+The output tree contains `bin/just`, `bin/blood-just -> just`,
+`share/man/man1/just.1`, and `bash`/`zsh`/`fish`/`elvish` completions.
 
-Measured on Linux x86-64 with Blood 0.0.22:
+## Conformance
 
-| Binary | Size | Exact bytes |
-|---|---:|---:|
-| `blood-just` release (full LTO + PGO + LLD, stripped) | 2.34 MB | 2,343,672 |
-| `blood-just` reproducible Thorn build (Clang 19 + LTO/PGO) | 2.65 MB | 2,651,256 |
-| upstream `just` 1.60 release (stripped) | 6.23 MB | 6,233,184 |
-| upstream `just` 1.60 release | 6.88 MB | 6,882,592 |
+| Suite | Result | Notes |
+|---|---:|---|
+| Native Blood suite (`blood test src/tests/`) | **329 / 329** | Unit, 183 diff cases (749 invocations), seeded fuzzers, 2,041 upstream integration invocations, 36 multi-step cache, 5 `[parallel]`/`--jobs`, 13 POSIX signal tests |
+| Compiled binary suite (`JUST_BIN=... blood test`) | **329 / 329** | Exercises live OS signal delivery/forwarding and multi-process `[parallel]` |
+| Live differential vs upstream (`UPSTREAM_JUST=...`) | **186 / 186** | Byte-for-byte exit code, stdout, and stderr parity on diff suite + seeded fuzzers |
+| External upstream Rust suite (`cargo test --test integration`) | **1960 / 1961** + **17 / 17** ignored | Sole failure is `test_just_executable_function` expecting Cargo's `CARGO_BIN_EXE_just`; `signals::forwarding` hangs identically on upstream `just` where `/bin/sh` is `bash` and passes byte-for-byte in `signals_tests.blood` with `exec` |
 
-The host release binary is **62% smaller** than a stripped upstream release
-(**66% smaller** than unstripped) while including `[parallel]` task
-scheduling, POSIX signal handling, completions, man page, changelog, and
-stdlib SIMD-accelerated SHA-256 and BLAKE3.
+## Architecture
 
-## Testing & Benchmarks
+![blood-just pure-Blood architecture](docs/architecture.svg)
 
-Run the full native Blood test suite (no pre-built binary or external tools
-required):
+| Path | Role |
+|---|---|
+| `src/main.blood`, `types.blood`, `util.blood` | CLI dispatch, signal supervisor entry, AST/config types, OS helpers |
+| `src/cli/` | Argument/env parsing, validation, static & dynamic (`JUST_COMPLETE`) completions |
+| `src/parse/` | Lexer, parser, attributes, module/import/glob loader |
+| `src/analyze/` | Settings, static validation, assignment DAG, `.env` parser |
+| `src/eval/` | Expression evaluator, stdlib-backed builtins (`sha256`, `blake3`, `uuid`), SemVer |
+| `src/exec/` | Process execution, `[parallel]`/`--jobs` runner, `SignalBus`, recipe `[cache]` |
+| `src/output/` | `--list`/`--show`/`--usage`/`--evaluate`, formatter, Patience/Myers diff, JSON, Markdown, DEFLATE `--man`/`--changelog` |
+| `src/tests/` | In-process/binary test harness, diff suite, fuzzers, migrated upstream tests, `blood bench` |
+| `vendor/regex/` | Vendored pure-Blood regex engine (offline builds) |
+| `justfile`, `scripts/` | Dogfooded tasks, full-LTO+PGO release builder, pure-Blood benchmark runner |
 
-```sh
-blood --db "$HOME/.cache/blood-just/store-main" test src/tests/
-```
+## Performance & Binary Size
 
-Run against a compiled binary or live-diff against upstream `just`:
+Measured on Linux x86-64 (warm cache, median subprocess wall time via
+`scripts/bench.blood`):
 
-```sh
-JUST_BIN=./blood-just blood --db "$HOME/.cache/blood-just/store-main" test src/tests/
-UPSTREAM_JUST=/path/to/just JUST_BIN=./blood-just \
-  blood --db "$HOME/.cache/blood-just/store-main" test src/tests/diff/ src/tests/fuzz_tests.blood
-```
-
-Run native microbenchmarks (`blood bench`) or end-to-end subprocess
-benchmarks (`scripts/bench.blood`):
-
-```sh
-blood --db "$HOME/.cache/blood-just/store-main" bench
-blood --db "$HOME/.cache/blood-just/store-main" run --release scripts/bench.blood -- \
-  --blood ./blood-just --just /path/to/just
-```
-
-## Performance
-
-Measured against upstream `just` 1.60 on the same host via
-`scripts/bench.blood` (warm cache, median subprocess wall time):
-
-| Workload | `blood-just` | upstream `just` | Ratio |
+| Workload | `blood-just` | upstream `just` 1.60 | Speedup |
 |---|---:|---:|---:|
-| `--version` | 0.47 ms | 0.87 ms | 0.54x |
-| `--list` small justfile | 0.64 ms | 1.46 ms | 0.43x |
-| `--evaluate` small | 0.65 ms | 1.34 ms | 0.48x |
-| `--dry-run` small | 0.81 ms | 1.31 ms | 0.62x |
-| `--list` 300 recipes | 1.45 ms | 4.04 ms | 0.36x |
-| `--variables` 300 recipes | 1.39 ms | 3.26 ms | 0.43x |
-| `--dump` 300 recipes | 2.02 ms | 4.08 ms | 0.50x |
-| `--dump --dump-format json` 300 recipes | 1.54 ms | 3.45 ms | 0.45x |
-| `--list` 200 recipes + 200 aliases | 1.04 ms | 2.43 ms | 0.43x |
-| `--list` 400-recipe dependency chain | 1.27 ms | 3.22 ms | 0.39x |
-| `--fmt --check` 6400 lines | 1.58 ms | 5.47 ms | 0.29x |
+| `--version` | 0.46 ms | 0.87 ms | 1.9× |
+| `--list` (small) | 0.63 ms | 1.49 ms | 2.4× |
+| `--evaluate` (small) | 0.63 ms | 1.32 ms | 2.1× |
+| `--dry-run` (small) | 0.71 ms | 1.35 ms | 1.9× |
+| `--list` (300 recipes) | 1.36 ms | 4.08 ms | 3.0× |
+| `--variables` (300 recipes) | 1.29 ms | 3.33 ms | 2.6× |
+| `--dump` (300 recipes) | 1.95 ms | 4.08 ms | 2.1× |
+| `--dump --dump-format json` (300 recipes) | 1.38 ms | 3.56 ms | 2.6× |
+| `--list` (200 recipes + 200 aliases) | 0.91 ms | 2.45 ms | 2.7× |
+| `--list` (400-recipe dep chain) | 1.18 ms | 3.17 ms | 2.7× |
+| `--fmt --check` (6,400 lines) | 1.48 ms | 5.83 ms | 3.9× |
 
-In-process microbenchmarks (`blood bench`, 300-recipe justfile):
+In-process microbenchmarks (`blood bench`, 300-recipe justfile): `bench_lex_large`
+82.8 µs, `bench_parse_large` 187.3 µs, `bench_list_large` 52.2 µs,
+`bench_json_large` 75.2 µs, `bench_format_large` 287.6 µs, `bench_semver_match`
+40.1 ns.
 
-| Benchmark | Median | Peak RSS |
+| Binary (Linux x86-64) | Size | Exact bytes |
 |---|---:|---:|
-| `bench_lex_large` | 81.6 µs | 3.1 MiB |
-| `bench_parse_large` | 184.0 µs | 4.2 MiB |
-| `bench_list_large` | 52.2 µs | 3.4 MiB |
-| `bench_json_large` | 74.9 µs | 3.5 MiB |
-| `bench_format_large` | 291.5 µs | 3.4 MiB |
-| `bench_semver_match` | 57.0 ns | 2.3 MiB |
+| `blood-just` release (full LTO + PGO + LLD) | **2.34 MB** | 2,343,544 |
+| `blood-just` reproducible Thorn build (Clang 19) | **2.65 MB** | 2,651,640 |
+| upstream `just` 1.60 (stripped) | 6.23 MB | 6,233,184 |
+| upstream `just` 1.60 (unstripped) | 6.88 MB | 6,882,592 |
+
+## Development
+
+```sh
+just check                                       # type-check all sources and tests
+just test                                        # run all 329 tests in-process
+just test-bin ~/.local/bin/just                  # run all 329 tests against a built binary
+just diff /path/to/upstream/just ~/.local/bin/just   # live diff + fuzzer vs upstream
+just bench /path/to/upstream/just ~/.local/bin/just  # reproduce benchmark table
+just microbench                                  # run `blood bench` microbenchmarks
+```
+
+To keep the Blood store outside the tree when invoking `blood` directly, pass
+`--db "${XDG_CACHE_HOME:-$HOME/.cache}/blood-just/store-main"`.
 
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+Licensed under the Apache License, Version 2.0 ([LICENSE](LICENSE)).
 
-This is a clean-room-style pure-Blood reimplementation of the behavior of
-[casey/just](https://github.com/casey/just). Upstream `just` and its
-embedded changelog/completion scripts/man page are distributed under
-CC0-1.0; the original project is by Casey Rodarmor and contributors.
+Clean-room pure-Blood reimplementation of [casey/just](https://github.com/casey/just).
+Upstream `just` and its embedded changelog, completion scripts, and man page are
+distributed under CC0-1.0 by Casey Rodarmor and contributors.

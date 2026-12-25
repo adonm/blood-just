@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 326" width="880" height="326" role="img" aria-label="blood-just pure-Blood architecture diagram">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f141c"/>
+      <stop offset="100%" stop-color="#0b0f15"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#f97316"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6e7681"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#f97316"/>
+    </marker>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { fill: #f0f6fc; font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
+      .sub { fill: #8b949e; font-size: 12px; }
+      .card-title { fill: #f0f6fc; font-size: 13px; font-weight: 700; }
+      .card-path { fill: #fb923c; font-size: 10.5px; font-weight: 600; }
+      .card-body { fill: #9ca3af; font-size: 11px; }
+      .pill-text { fill: #e6edf3; font-size: 10.5px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <!-- Frame -->
+  <rect x="0.5" y="0.5" width="879" height="325" rx="14" fill="url(#bg)" stroke="#21262d" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="28" y="34" class="font title">Pure-Blood Architecture</text>
+  <text x="28" y="53" class="font sub">Zero unsafe · Zero custom FFI · Zero external runtime · 100% Blood source, tests &amp; benchmarks</text>
+
+  <!-- Top-right stat pills -->
+  <rect x="652" y="20" width="94" height="22" rx="11" fill="#161b22" stroke="#30363d"/>
+  <text x="699" y="35" class="mono pill-text" text-anchor="middle">329 tests</text>
+  <rect x="754" y="20" width="98" height="22" rx="11" fill="#161b22" stroke="#30363d"/>
+  <text x="803" y="35" class="mono pill-text" text-anchor="middle">just 1.60.0</text>
+
+  <!-- Stage 1: CLI & Parse -->
+  <rect x="28" y="76" width="184" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="38" y="76" width="164" height="3" rx="1.5" fill="url(#accent)"/>
+  <text x="42" y="100" class="font card-title">1. CLI &amp; Parse</text>
+  <text x="42" y="116" class="mono card-path">src/cli/ · src/parse/</text>
+  <text x="42" y="136" class="font card-body">Flags, env &amp; completions</text>
+  <text x="42" y="152" class="font card-body">Lexer, parser &amp; attributes</text>
+  <text x="42" y="168" class="font card-body">Modules, imports &amp; globs</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="214" y1="126" x2="238" y2="126" stroke="#6e7681" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Stage 2: Analyze & Eval -->
+  <rect x="242" y="76" width="184" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="252" y="76" width="164" height="3" rx="1.5" fill="url(#accent)"/>
+  <text x="256" y="100" class="font card-title">2. Analyze &amp; Eval</text>
+  <text x="256" y="116" class="mono card-path">src/analyze/ · src/eval/</text>
+  <text x="256" y="136" class="font card-body">Validation &amp; assignment DAG</text>
+  <text x="256" y="152" class="font card-body">Dotenv, SemVer &amp; regex</text>
+  <text x="256" y="168" class="font card-body">Stdlib SHA-256 / BLAKE3</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="428" y1="126" x2="452" y2="126" stroke="#6e7681" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Stage 3: Execute -->
+  <rect x="456" y="76" width="184" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="466" y="76" width="164" height="3" rx="1.5" fill="url(#accent)"/>
+  <text x="470" y="100" class="font card-title">3. Execute</text>
+  <text x="470" y="116" class="mono card-path">src/exec/</text>
+  <text x="470" y="136" class="font card-body">[parallel] via PoolTasks</text>
+  <text x="470" y="152" class="font card-body">--jobs Semaphore &amp; Ran</text>
+  <text x="470" y="168" class="font card-body">Shebang, [script] &amp; [cache]</text>
+
+  <!-- Arrow 3->4 -->
+  <line x1="642" y1="126" x2="666" y2="126" stroke="#6e7681" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Stage 4: Output -->
+  <rect x="670" y="76" width="182" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="680" y="76" width="162" height="3" rx="1.5" fill="url(#accent)"/>
+  <text x="684" y="100" class="font card-title">4. Output</text>
+  <text x="684" y="116" class="mono card-path">src/output/</text>
+  <text x="684" y="136" class="font card-body">--list, --show, --usage, JSON</text>
+  <text x="684" y="152" class="font card-body">Formatter &amp; Patience diff</text>
+  <text x="684" y="168" class="font card-body">DEFLATE man &amp; changelog</text>
+
+  <!-- Vertical connector from Stage 3 to Signal Supervisor -->
+  <line x1="548" y1="176" x2="548" y2="202" stroke="#f97316" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrowAccent)"/>
+  <line x1="334" y1="176" x2="334" y2="202" stroke="#6e7681" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrow)"/>
+
+  <!-- Bottom Left: Test & Capability Isolation -->
+  <rect x="28" y="206" width="398" height="96" rx="10" fill="#131922" stroke="#30363d"/>
+  <text x="44" y="229" class="font card-title">Capability-Isolated Verification</text>
+  <text x="44" y="245" class="mono card-path">src/tests/ · scripts/bench.blood</text>
+  <text x="44" y="266" class="font card-body">• In-process harness via Env.Test, Stdio.Capture &amp; Signals.Test</text>
+  <text x="44" y="284" class="font card-body">• Live binary (JUST_BIN) &amp; upstream diff/fuzzer (UPSTREAM_JUST)</text>
+
+  <!-- Bottom Right: Signal & Concurrency Runtime -->
+  <rect x="456" y="206" width="396" height="96" rx="10" fill="#131922" stroke="#f97316" stroke-opacity="0.55"/>
+  <text x="472" y="229" class="font card-title">Event-Driven Signal Supervisor</text>
+  <text x="472" y="245" class="mono card-path">src/exec/signals.blood · SignalBus.Live</text>
+  <text x="472" y="266" class="font card-body">• Main-thread Signals + IoSlot + wait_any (zero polling)</text>
+  <text x="472" y="284" class="font card-body">• Tracks parallel PIDs, forwards SIGTERM, honors [continue]</text>
+</svg>

@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="880" height="540" role="img" aria-label="blood-just vs upstream just 1.60.0 benchmark and binary size comparison">
+  <defs>
+    <linearGradient id="bloodBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#f97316"/>
+    </linearGradient>
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0f141c"/>
+      <stop offset="100%" stop-color="#0b0f15"/>
+    </linearGradient>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { fill: #f0f6fc; font-size: 18px; font-weight: 700; letter-spacing: -0.2px; }
+      .subtitle { fill: #8b949e; font-size: 12px; font-weight: 400; }
+      .section { fill: #c9d1d9; font-size: 11px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase; }
+      .label { fill: #e6edf3; font-size: 12.5px; font-weight: 500; }
+      .val-blood { fill: #fb923c; font-size: 11.5px; font-weight: 600; }
+      .val-up { fill: #8b949e; font-size: 11.5px; font-weight: 500; }
+      .axis { fill: #6e7681; font-size: 10.5px; }
+      .badge-text { fill: #3fb950; font-size: 11px; font-weight: 700; }
+      .legend { fill: #c9d1d9; font-size: 12px; font-weight: 500; }
+    </style>
+  </defs>
+
+  <!-- Card frame -->
+  <rect x="0.5" y="0.5" width="879" height="539" rx="14" fill="url(#cardBg)" stroke="#21262d" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="28" y="36" class="font title">blood-just vs upstream just 1.60.0</text>
+  <text x="28" y="55" class="font subtitle">Warm-cache median subprocess wall time (ms) · Linux x86-64 · lower is faster</text>
+
+  <!-- Legend -->
+  <rect x="612" y="24" width="12" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="630" y="34" class="font legend">blood-just</text>
+  <rect x="714" y="24" width="12" height="12" rx="3" fill="#484f58"/>
+  <text x="732" y="34" class="font legend">upstream just 1.60</text>
+
+  <!-- Gridlines (x=220..688, scale 78px/ms, 0..6 ms) -->
+  <g stroke="#21262d" stroke-width="1">
+    <line x1="220" y1="76" x2="220" y2="394"/>
+    <line x1="298" y1="76" x2="298" y2="394" stroke-dasharray="3,4"/>
+    <line x1="376" y1="76" x2="376" y2="394" stroke-dasharray="3,4"/>
+    <line x1="454" y1="76" x2="454" y2="394" stroke-dasharray="3,4"/>
+    <line x1="532" y1="76" x2="532" y2="394" stroke-dasharray="3,4"/>
+    <line x1="610" y1="76" x2="610" y2="394" stroke-dasharray="3,4"/>
+    <line x1="688" y1="76" x2="688" y2="394" stroke-dasharray="3,4"/>
+  </g>
+  <g class="mono axis" text-anchor="middle">
+    <text x="220" y="410">0 ms</text>
+    <text x="298" y="410">1 ms</text>
+    <text x="376" y="410">2 ms</text>
+    <text x="454" y="410">3 ms</text>
+    <text x="532" y="410">4 ms</text>
+    <text x="610" y="410">5 ms</text>
+    <text x="688" y="410">6 ms</text>
+  </g>
+
+  <!-- Row 1: version (0.46 vs 0.87 ms, 1.9x) -->
+  <text x="206" y="99" class="mono label" text-anchor="end">--version</text>
+  <rect x="220" y="82" width="35.9" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="263" y="92" class="mono val-blood">0.46 ms</text>
+  <rect x="220" y="97" width="67.9" height="11" rx="3" fill="#484f58"/>
+  <text x="295" y="106" class="mono val-up">0.87 ms</text>
+  <rect x="768" y="84" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="99" class="mono badge-text" text-anchor="middle">1.9× faster</text>
+
+  <!-- Row 2: list small (0.63 vs 1.49 ms, 2.4x) -->
+  <text x="206" y="139" class="mono label" text-anchor="end">--list (small)</text>
+  <rect x="220" y="122" width="49.1" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="277" y="132" class="mono val-blood">0.63 ms</text>
+  <rect x="220" y="137" width="116.2" height="11" rx="3" fill="#484f58"/>
+  <text x="344" y="146" class="mono val-up">1.49 ms</text>
+  <rect x="768" y="124" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="139" class="mono badge-text" text-anchor="middle">2.4× faster</text>
+
+  <!-- Row 3: evaluate small (0.63 vs 1.32 ms, 2.1x) -->
+  <text x="206" y="179" class="mono label" text-anchor="end">--evaluate (small)</text>
+  <rect x="220" y="162" width="49.1" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="277" y="172" class="mono val-blood">0.63 ms</text>
+  <rect x="220" y="177" width="103.0" height="11" rx="3" fill="#484f58"/>
+  <text x="331" y="186" class="mono val-up">1.32 ms</text>
+  <rect x="768" y="164" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="179" class="mono badge-text" text-anchor="middle">2.1× faster</text>
+
+  <!-- Row 4: dry-run small (0.71 vs 1.35 ms, 1.9x) -->
+  <text x="206" y="219" class="mono label" text-anchor="end">--dry-run (small)</text>
+  <rect x="220" y="202" width="55.4" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="283" y="212" class="mono val-blood">0.71 ms</text>
+  <rect x="220" y="217" width="105.3" height="11" rx="3" fill="#484f58"/>
+  <text x="333" y="226" class="mono val-up">1.35 ms</text>
+  <rect x="768" y="204" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="219" class="mono badge-text" text-anchor="middle">1.9× faster</text>
+
+  <!-- Row 5: list large 300 (1.36 vs 4.08 ms, 3.0x) -->
+  <text x="206" y="259" class="mono label" text-anchor="end">--list (300 recipes)</text>
+  <rect x="220" y="242" width="106.1" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="334" y="252" class="mono val-blood">1.36 ms</text>
+  <rect x="220" y="257" width="318.2" height="11" rx="3" fill="#484f58"/>
+  <text x="546" y="266" class="mono val-up">4.08 ms</text>
+  <rect x="768" y="244" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="259" class="mono badge-text" text-anchor="middle">3.0× faster</text>
+
+  <!-- Row 6: dump large 300 (1.95 vs 4.08 ms, 2.1x) -->
+  <text x="206" y="299" class="mono label" text-anchor="end">--dump (300 recipes)</text>
+  <rect x="220" y="282" width="152.1" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="380" y="292" class="mono val-blood">1.95 ms</text>
+  <rect x="220" y="297" width="318.2" height="11" rx="3" fill="#484f58"/>
+  <text x="546" y="306" class="mono val-up">4.08 ms</text>
+  <rect x="768" y="284" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="299" class="mono badge-text" text-anchor="middle">2.1× faster</text>
+
+  <!-- Row 7: json large 300 (1.38 vs 3.56 ms, 2.6x) -->
+  <text x="206" y="339" class="mono label" text-anchor="end">--json (300 recipes)</text>
+  <rect x="220" y="322" width="107.6" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="336" y="332" class="mono val-blood">1.38 ms</text>
+  <rect x="220" y="337" width="277.7" height="11" rx="3" fill="#484f58"/>
+  <text x="506" y="346" class="mono val-up">3.56 ms</text>
+  <rect x="768" y="324" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="339" class="mono badge-text" text-anchor="middle">2.6× faster</text>
+
+  <!-- Row 8: fmt check 6400 lines (1.48 vs 5.83 ms, 3.9x) -->
+  <text x="206" y="379" class="mono label" text-anchor="end">--fmt --check (6400 L)</text>
+  <rect x="220" y="362" width="115.4" height="12" rx="3" fill="url(#bloodBar)"/>
+  <text x="343" y="372" class="mono val-blood">1.48 ms</text>
+  <rect x="220" y="377" width="454.7" height="11" rx="3" fill="#484f58"/>
+  <text x="683" y="386" class="mono val-up">5.83 ms</text>
+  <rect x="768" y="364" width="84" height="22" rx="11" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="810" y="379" class="mono badge-text" text-anchor="middle">3.9× faster</text>
+
+  <!-- Divider -->
+  <line x1="28" y1="430" x2="852" y2="430" stroke="#21262d" stroke-width="1"/>
+
+  <!-- Binary Size Strip (scale 54px/MB, x=220..598 for 0..7 MB) -->
+  <text x="28" y="454" class="font section">Binary Size (Linux x86-64 · includes completions, man page &amp; changelog)</text>
+
+  <text x="206" y="482" class="font label" text-anchor="end">blood-just (LTO + PGO)</text>
+  <rect x="220" y="470" width="126.4" height="14" rx="3" fill="url(#bloodBar)"/>
+  <text x="354" y="481" class="mono val-blood">2.34 MB</text>
+
+  <text x="206" y="507" class="font label" text-anchor="end">upstream just (stripped)</text>
+  <rect x="220" y="495" width="336.4" height="14" rx="3" fill="#484f58"/>
+  <text x="564" y="506" class="mono val-up">6.23 MB (6.88 MB raw)</text>
+
+  <rect x="752" y="479" width="100" height="24" rx="12" fill="#132a1d" stroke="#238636" stroke-width="1"/>
+  <text x="802" y="495" class="mono badge-text" text-anchor="middle">62% smaller</text>
+</svg>
