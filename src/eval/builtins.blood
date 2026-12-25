@@ -740,7 +740,7 @@ priv fn builtin_misc(
         if shell_takes_name(shell.program) { cmd_args.push(command.clone()) }
         for a in rest { cmd_args.push(a.clone()) }
         let prog = shell.program.clone()
-        let res = run_capture(shell.program, cmd_args, st.ex.working_dir, env, st.cfg.quiet)
+        let res = run_capture_io(shell.program, cmd_args, st.ex.working_dir, env, st.cfg.quiet, st.cfg.capture_child_io)
         if res.io_error { fail err_runtime("shell command failed: could not execute `$prog`: ${res.spawn_error}") }
         if res.signal != 0i32 { fail err_runtime("shell was terminated by signal ${res.signal}") }
         if !res.ok { fail err_runtime("shell command failed: process exited with status code ${res.code}") }

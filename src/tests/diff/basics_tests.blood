@@ -1,0 +1,295 @@
+/// Migrated differential conformance tests: `basics` (17 cases).
+namespace just
+
+test "diff/basics/default-recipe" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "default:\n  echo hello\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hello\n", want_stderr: "echo hello\n" },
+            DiffInv { args: ["--dry-run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo hello\n" },
+            DiffInv { args: ["--quiet"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["-q"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--verbose"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hello\n", want_stderr: "===> running recipe `default`...\necho hello\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/default-recipe", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/recipe-order-and-list" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "alpha:\n  @echo A\n\nbeta x:\n  @echo {{x}}\n\ngamma: alpha\n  @echo G\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    alpha\n    beta x\n    gamma\n", want_stderr: "" },
+            DiffInv { args: ["--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "alpha beta gamma\n", want_stderr: "" },
+            DiffInv { args: ["--usage"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage:\n    just alpha\n\n    just beta x\n      x\n\n    just gamma\n", want_stderr: "" },
+            DiffInv { args: ["--variables"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n", want_stderr: "" },
+            DiffInv { args: ["--groups"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Recipe groups:\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--unsorted"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    alpha\n    beta x\n    gamma\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--list-heading", "Recipes:"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Recipes:    alpha\n    beta x\n    gamma\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--list-prefix", ">> "], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n>> alpha\n>> beta x\n>> gamma\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--no-aliases"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    alpha\n    beta x\n    gamma\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/recipe-order-and-list", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/no-recipes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "# just a comment\nx := '1'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile contains no recipes\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n", want_stderr: "" },
+            DiffInv { args: ["--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n", want_stderr: "justfile contains no recipes\n" },
+            DiffInv { args: ["--usage"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "module contains no recipes\n" },
+            DiffInv { args: ["--variables"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x\n", want_stderr: "" },
+            DiffInv { args: ["--groups"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Recipe groups:\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"1\"\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "# just a comment\nx := '1'\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/no-recipes", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/no-justfile" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "sub/.keep", content: "", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: [], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: ["--justfile", "missing.just", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: failed to read justfile at `<ROOT>/missing.just`: No such file or directory (os error 2)\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/no-justfile", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/unknown-recipe-errors" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "hello:\n  @echo hi\nhelloooooo:\n  @echo long\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["hell"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `hell`\nDid you mean `hello`?\n" },
+            DiffInv { args: ["--show", "hell"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `hell`\nDid you mean `hello`?\n" },
+            DiffInv { args: ["--show", "helloooooo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "helloooooo:\n    @echo long\n", want_stderr: "" },
+            DiffInv { args: ["hello", "--unexpected"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `--unexpected`\n" },
+            DiffInv { args: ["hello", "extra"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `extra`\n" },
+            DiffInv { args: ["nonexistent-xyz"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `nonexistent-xyz`\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/unknown-recipe-errors", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/exit-statuses" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "fail:\n  @exit 7\nok:\n  @exit 0\nline:\n  @false\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["fail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 7i32, want_stdout: "", want_stderr: "error: recipe `fail` failed on line 2 with exit code 7\n" },
+            DiffInv { args: ["ok"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["line"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `line` failed on line 6 with exit code 1\n" },
+            DiffInv { args: ["--quiet", "fail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 7i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--no-exit-message", "fail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: unexpected argument '--no-exit-message' found\n\n  tip: to pass '--no-exit-message' as a value, use '-- --no-exit-message'\n\nUsage: just [OPTIONS] [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/exit-statuses", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/stdin-justfile" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--justfile", "-", "--list"], cwd: ".", env: [], stdin: "foo:\n  @echo FOO\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    foo\n", want_stderr: "" },
+            DiffInv { args: ["--justfile", "-", "foo"], cwd: ".", env: [], stdin: "foo:\n  @echo FOO\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "FOO\n", want_stderr: "" },
+            DiffInv { args: ["--justfile", "-", "--dump"], cwd: ".", env: [], stdin: "x := 'a' + 'b'\nfoo:\n  @echo {{x}}\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := 'a' + 'b'\nfoo:\n    @echo {{ x }}\n", want_stderr: "" },
+            DiffInv { args: ["--justfile", "-", "--evaluate"], cwd: ".", env: [], stdin: "x := 'a'\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"a\"\n", want_stderr: "" },
+            DiffInv { args: ["--justfile", "-", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/stdin-justfile", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/justfile-search" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "root:\n  @echo root\n", executable: false },
+            TestFile { path: "sub/Justfile", content: "sub:\n  @echo sub\n", executable: false },
+            TestFile { path: "sub/deep/justfile", content: "deep:\n  @echo deep\n", executable: false },
+            TestFile { path: "other.just", content: "other:\n  @echo other\n", executable: false },
+            TestFile { path: "custom.named", content: "custom:\n  @echo custom\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "sub\n", want_stderr: "" },
+            DiffInv { args: [], cwd: "sub/deep", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "deep\n", want_stderr: "" },
+            DiffInv { args: ["--justfile", "other.just", "other"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "other\n", want_stderr: "" },
+            DiffInv { args: ["--justfile-name", "custom.named", "custom"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "custom\n", want_stderr: "" },
+            DiffInv { args: ["--justfile-name", "nope", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: ["--working-directory", "sub", "sub"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "sub\n", want_stderr: "" },
+            DiffInv { args: ["--ceiling", "sub", "--list"], cwd: "sub/deep", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    deep\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/justfile-search", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/host-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := arch()\no := os()\nf := os_family()\nn := num_cpus()\nv := just_version()\np := if just_pid() != '' { 'pid' } else { 'no-pid' }\ne := if just_executable() != '' { 'exe' } else { 'no-exe' }\ndefault:\n  @echo {{a}} {{o}} {{f}} {{v}} {{p}} {{e}}\n  @echo {{n}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x86_64 linux unix 1.60.0 pid exe\n16\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"x86_64\"\ne := \"exe\"\nf := \"unix\"\nn := \"16\"\no := \"linux\"\np := \"pid\"\nv := \"1.60.0\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/host-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/path-context-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := justfile()\nb := justfile_directory()\nc := invocation_directory()\nd := module_directory()\ne := source_directory()\nf := module_file()\ng := source_file()\nh := module_path()\ni := recipe_name()\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}|{{i}}'\n", executable: false },
+            TestFile { path: "sub/.keep", content: "", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `recipe_name()` can only be used within a recipe\n  ——▶ justfile:10:6\n   │\n10 │ i := recipe_name()\n   │      ^^^^^^^^^^^\n" },
+            DiffInv { args: [], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `recipe_name()` can only be used within a recipe\n  ——▶ justfile:10:6\n   │\n10 │ i := recipe_name()\n   │      ^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `recipe_name()` can only be used within a recipe\n  ——▶ justfile:10:6\n   │\n10 │ i := recipe_name()\n   │      ^^^^^^^^^^^\n" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{\"a\":{\"eager\":false,\"export\":false,\"name\":\"a\",\"private\":false,\"value\":[\"call\",\"justfile\"]},\"b\":{\"eager\":false,\"export\":false,\"name\":\"b\",\"private\":false,\"value\":[\"call\",\"justfile_directory\"]},\"c\":{\"eager\":false,\"export\":false,\"name\":\"c\",\"private\":false,\"value\":[\"call\",\"invocation_directory\"]},\"d\":{\"eager\":false,\"export\":false,\"name\":\"d\",\"private\":false,\"value\":[\"call\",\"module_directory\"]},\"e\":{\"eager\":false,\"export\":false,\"name\":\"e\",\"private\":false,\"value\":[\"call\",\"source_directory\"]},\"f\":{\"eager\":false,\"export\":false,\"name\":\"f\",\"private\":false,\"value\":[\"call\",\"module_file\"]},\"g\":{\"eager\":false,\"export\":false,\"name\":\"g\",\"private\":false,\"value\":[\"call\",\"source_file\"]},\"h\":{\"eager\":false,\"export\":false,\"name\":\"h\",\"private\":false,\"value\":[\"call\",\"module_path\"]},\"i\":{\"eager\":false,\"export\":false,\"name\":\"i\",\"private\":false,\"value\":[\"call\",\"recipe_name\"]}},\"first\":\"default\",\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{},\"aliases\":{},\"recipes\":{\"default\":{\"attributes\":[],\"body\":[[\"@echo '\",[[\"variable\",\"a\"]],\"|\",[[\"variable\",\"b\"]],\"|\",[[\"variable\",\"c\"]],\"|\",[[\"variable\",\"d\"]],\"|\",[[\"variable\",\"e\"]],\"|\",[[\"variable\",\"f\"]],\"|\",[[\"variable\",\"g\"]],\"|\",[[\"variable\",\"h\"]],\"|\",[[\"variable\",\"i\"]],\"'\"]],\"dependencies\":[],\"doc\":null,\"name\":\"default\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":false,\"namepath\":\"default\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/path-context-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/env-and-which-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "tool", content: "#!/bin/sh\necho tool\n", executable: true },
+            TestFile { path: "justfile", content: "\na := env('SET_VAR')\nb := env_var_or_default('UNSET_VAR', 'fallback')\nc := env('SET_VAR', 'fallback')\nd := which('sh')\ne := which('definitely-not-a-real-binary-xyz')\nf := which('./tool')\nr := require('sh')\ndefault:\n  @echo \"{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{r}}\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `which()` function requires `set lists`\n ——▶ justfile:5:6\n  │\n5 │ d := which('sh')\n  │      ^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `which()` function requires `set lists`\n ——▶ justfile:5:6\n  │\n5 │ d := which('sh')\n  │      ^^^^^\n" },
+            DiffInv { args: [], cwd: ".", env: [("SET_VAR", "value")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `which()` function requires `set lists`\n ——▶ justfile:5:6\n  │\n5 │ d := which('sh')\n  │      ^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [("SET_VAR", "value")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `which()` function requires `set lists`\n ——▶ justfile:5:6\n  │\n5 │ d := which('sh')\n  │      ^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/env-and-which-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/env-missing-errors" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "a := env_var('DEFINITELY_UNSET_XYZ')\ndefault:\n  @echo {{a}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: environment variable `DEFINITELY_UNSET_XYZ` not present\n ——▶ justfile:1:6\n  │\n1 │ a := env_var('DEFINITELY_UNSET_XYZ')\n  │      ^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: environment variable `DEFINITELY_UNSET_XYZ` not present\n ——▶ justfile:1:6\n  │\n1 │ a := env_var('DEFINITELY_UNSET_XYZ')\n  │      ^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [("DEFINITELY_UNSET_XYZ", "")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/env-missing-errors", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/datetime-uuid-choose-shapes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nd1 := len(datetime('%Y-%m-%d'))\nd2 := len(datetime_utc('%Y-%m-%d'))\nd3 := datetime_utc('%Y')\nu := len(uuid())\nc1 := len(choose('5', 'abc'))\nc2 := len(choose('0', 'abc'))\nc3 := if choose('8', 'xyz') =~ '^[xyz]{8}$$' { 'shape' } else { 'bad' }\ndefault:\n  @echo {{d1}} {{d2}} {{d3}} {{u}} {{c1}} {{c2}} {{c3}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "1 1 2026 1 1 1 shape\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "c1 := \"1\"\nc2 := \"1\"\nc3 := \"shape\"\nd1 := \"1\"\nd2 := \"1\"\nd3 := \"2026\"\nu  := \"1\"\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: true, norm_bin: false, want_rc: 0i32, want_stdout: "c1 := \"1\"\nc2 := \"1\"\nc3 := \"shape\"\nd1 := \"1\"\nd2 := \"1\"\nd3 := \"2026\"\nu  := \"1\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/datetime-uuid-choose-shapes", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/datetime-values-normalized" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := datetime_utc('%Y-%m-%dT%H:%M:%SZ')\nb := datetime('%Y-%m-%d %H:%M:%S')\nc := datetime_utc('%Y%m%d')\ndefault:\n  @echo {{a}}\n  @echo {{b}}\n  @echo len={{len(c)}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: true, norm_bin: false, want_rc: 0i32, want_stdout: "<DATE>T<TIME>Z\n<DATE> <TIME>\nlen=1\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "basics/datetime-values-normalized", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/color-style" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\ndefault:\n  @echo {{ style('red', 'x') }}\n  @echo {{ style(['bold', 'blue'], 'y') }}\n  @echo {{ style('underline') }}z\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: list literals require `set lists`\n ——▶ justfile:4:18\n  │\n4 │   @echo {{ style(['bold', 'blue'], 'y') }}\n  │                  ^\n" },
+            DiffInv { args: ["--color", "always"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "\u{1b}[1;31merror\u{1b}[0m: \u{1b}[1mlist literals require `set lists`\u{1b}[0m\n \u{1b}[1;34m——▶\u{1b}[0m justfile:4:18\n  \u{1b}[1;34m│\u{1b}[0m\n\u{1b}[1;34m4 │\u{1b}[0m   @echo {{ style(['bold', 'blue'], 'y') }}\n  \u{1b}[1;34m│\u{1b}[0m                  \u{1b}[1;31m^\u{1b}[0m\n" },
+            DiffInv { args: ["--color", "never"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: list literals require `set lists`\n ——▶ justfile:4:18\n  │\n4 │   @echo {{ style(['bold', 'blue'], 'y') }}\n  │                  ^\n" },
+            DiffInv { args: ["--color", "always", "--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "\u{1b}[1;31merror\u{1b}[0m: \u{1b}[1mlist literals require `set lists`\u{1b}[0m\n \u{1b}[1;34m——▶\u{1b}[0m justfile:4:18\n  \u{1b}[1;34m│\u{1b}[0m\n\u{1b}[1;34m4 │\u{1b}[0m   @echo {{ style(['bold', 'blue'], 'y') }}\n  \u{1b}[1;34m│\u{1b}[0m                  \u{1b}[1;31m^\u{1b}[0m\n" },
+            DiffInv { args: ["--color", "always", "--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "\u{1b}[1;31merror\u{1b}[0m: \u{1b}[1mlist literals require `set lists`\u{1b}[0m\n \u{1b}[1;34m——▶\u{1b}[0m justfile:4:18\n  \u{1b}[1;34m│\u{1b}[0m\n\u{1b}[1;34m4 │\u{1b}[0m   @echo {{ style(['bold', 'blue'], 'y') }}\n  \u{1b}[1;34m│\u{1b}[0m                  \u{1b}[1;31m^\u{1b}[0m\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/color-style", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/constants" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := HEX + HEXLOWER + HEXUPPER\nb := PATH_SEP + PATH_VAR_SEP\nc := if BOLD != '' && NORMAL != '' && CLEAR != '' { 'constants' } else { 'missing' }\ndefault:\n  @echo {{a}} {{b}} {{c}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: logical operators require `set lists`\n ——▶ justfile:4:20\n  │\n4 │ c := if BOLD != '' && NORMAL != '' && CLEAR != '' { 'constants' } else { 'missing' }\n  │                    ^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: logical operators require `set lists`\n ——▶ justfile:4:20\n  │\n4 │ c := if BOLD != '' && NORMAL != '' && CLEAR != '' { 'constants' } else { 'missing' }\n  │                    ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/constants", files, symlinks, invs })?
+    }
+}
+
+test "diff/basics/help-and-version" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--version"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "just 1.60.0\n", want_stderr: "" },
+            DiffInv { args: ["-V"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "just 1.60.0\n", want_stderr: "" },
+            DiffInv { args: ["--help"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "🤖 Just a command runner - https://just.systems\n\nUsage: just [OPTIONS] [ARGUMENTS]...\n\nArguments:\n  [ARGUMENTS]...  Overrides and recipe(s) to run, defaulting to the first recipe in the justfile\n\nOptions:\n      --alias-style <ALIAS_STYLE>\n          Set list command alias display style [env: JUST_ALIAS_STYLE=] [default: right] [possible\n          values: left, right, separate]\n      --allow-missing\n          Ignore missing recipe and module errors [env: JUST_ALLOW_MISSING=]\n      --ceiling <CEILING>\n          Do not ascend above <CEILING> directory when searching for a justfile. [env:\n          JUST_CEILING=]\n      --check\n          Run `--fmt` or `--fmt-files` in 'check' mode. Exits with 0 if justfile is formatted\n          correctly. Exits with 1 and prints a diff if formatting is required.\n      --chooser <CHOOSER>\n          Override binary invoked by `--choose` [env: JUST_CHOOSER=]\n      --clear-shell-args\n          Clear shell arguments\n      --color <COLOR>\n          Print colorful output [env: JUST_COLOR=] [default: auto] [possible values: always, auto,\n          never]\n      --command-color <COMMAND_COLOR>\n          Echo recipe lines in <COMMAND-COLOR> [env: JUST_COMMAND_COLOR=] [possible values: black,\n          blue, cyan, green, purple, red, yellow]\n      --complete-aliases\n          Auto-complete recipe aliases [env: JUST_COMPLETE_ALIASES=]\n      --cygpath <CYGPATH>\n          Use binary at <CYGPATH> to convert between unix and Windows paths [env: JUST_CYGPATH=]\n          [default: cygpath]\n      --default-list\n          List recipes when no arguments are provided [env: JUST_DEFAULT_LIST=]\n      --dotenv-command <COMMAND>\n          Run <COMMAND> and load its output as an environment file [env: JUST_DOTENV_COMMAND=]\n  -F, --dotenv-filename <DOTENV_FILENAME>\n          Search for an environment file named <DOTENV-FILENAME> instead of `.env`\n  -E, --dotenv-path <DOTENV_PATH>\n          Load <DOTENV-PATH> as an environment file instead of searching for one\n  -n, --dry-run\n          Print what just would do without doing it [env: JUST_DRY_RUN=]\n      --dump-format <FORMAT>\n          Dump justfile as <FORMAT> [env: JUST_DUMP_FORMAT=] [default: just] [possible values: json,\n          just]\n      --evaluate-format <FORMAT>\n          Print evaluated variables in <FORMAT> [env: JUST_EVALUATE_FORMAT=] [default: just]\n          [possible values: just, shell]\n      --explain\n          Print recipe doc comment before running it [env: JUST_EXPLAIN=]\n      --global-fallback-justfile <JUSTFILE>\n          Use <JUSTFILE> if no justfile is found [env: JUST_GLOBAL_FALLBACK_JUSTFILE=]\n  -g, --global-justfile\n          Use global justfile\n      --group <GROUP>\n          Only list recipes in <GROUP> [env: JUST_GROUP=]\n      --highlight\n          Highlight echoed recipe lines in bold [env: JUST_HIGHLIGHT=]\n      --include-private\n          Include private recipes, aliases, and modules in listings [env: JUST_INCLUDE_PRIVATE=]\n      --indentation <INDENTATION>\n          Indent recipes bodies with <INDENTATION> [env: JUST_INDENTATION=]\n      --jobs <N>\n          Run at most <N> recipes simultaneously with the [parallel] attribute [env: JUST_JOBS=]\n  -f, --justfile <JUSTFILE>\n          Use <JUSTFILE> as justfile or `-` to read from standard input [env: JUST_JUSTFILE=]\n      --justfile-name <NAME>\n          Search for justfile named <NAME>, accepts multiple `,`-separated values and may be\n          repeated [env: JUST_JUSTFILE_NAME=]\n      --list-heading <TEXT>\n          Print <TEXT> before list [env: JUST_LIST_HEADING=] [default: \"Available recipes:\\n\"]\n      --list-prefix <TEXT>\n          Print <TEXT> before each list item [env: JUST_LIST_PREFIX=] [default: \"    \"]\n      --list-submodules\n          List recipes in submodules [env: JUST_LIST_SUBMODULES=]\n      --no-aliases\n          Don't show aliases in list [env: JUST_NO_ALIASES=]\n      --no-cache\n          Bypass recipe cache [env: JUST_NO_CACHE=]\n      --no-deps\n          Don't run recipe dependencies [env: JUST_NO_DEPS=]\n      --no-dotenv\n          Don't load `.env` file [env: JUST_NO_DOTENV=]\n      --no-highlight\n          Don't highlight echoed recipe lines in bold [env: JUST_NO_HIGHLIGHT=]\n      --one\n          Forbid multiple recipes from being invoked on the command line [env: JUST_ONE=]\n  -q, --quiet\n          Suppress all output [env: JUST_QUIET=]\n      --set <VARIABLE> <VALUE>\n          Override <VARIABLE> with <VALUE>\n      --shell <SHELL>\n          Invoke <SHELL> to run recipes\n      --shell-arg <SHELL_ARG>\n          Invoke shell with <SHELL-ARG> as an argument\n      --shell-command\n          Invoke <COMMAND> with the shell used to run recipe lines and backticks\n      --tempdir <TEMPDIR>\n          Save temporary files to <TEMPDIR>. [env: JUST_TEMPDIR=]\n      --time\n          Print recipe execution time [env: JUST_TIME=]\n      --timestamp\n          Print recipe command timestamps [env: JUST_TIMESTAMP=]\n      --timestamp-format <TIMESTAMP_FORMAT>\n          Timestamp format string [env: JUST_TIMESTAMP_FORMAT=] [default: %H:%M:%S]\n  -u, --unsorted\n          Return list and summary entries in source order [env: JUST_UNSORTED=]\n      --unstable\n          Enable unstable features [env: JUST_UNSTABLE=]\n  -v, --verbose...\n          Use verbose output [env: JUST_VERBOSE=]\n  -d, --working-directory <WORKING_DIRECTORY>\n          Use <WORKING-DIRECTORY> as working directory [env: JUST_WORKING_DIRECTORY=]\n      --yes\n          Automatically confirm all recipes. [env: JUST_YES=]\n  -h, --help\n          Print help\n  -V, --version\n          Print version\n\nCommands:\n      --changelog                 Print changelog\n      --choose                    Select one or more recipes to run using a binary chooser. If\n                                  `--chooser` is not passed the chooser defaults to the value of\n                                  $$JUST_CHOOSER, falling back to `fzf`\n      --clean [<RECIPE_PATH>...]  Clear recipe cache, optionally restricted to recipes whose path\n                                  begins with <RECIPE_PATH>\n  -c, --command <COMMAND>...      Run an arbitrary command with the working directory, `.env`,\n                                  overrides, and exports set\n      --completions <SHELL>       Print shell completion script for <SHELL> [possible values: bash,\n                                  elvish, fish, nushell, powershell, zsh]\n      --dump                      Print justfile\n  -e, --edit                      Edit justfile with editor given by $$VISUAL or $$EDITOR, falling\n                                  back to `vim`\n      --evaluate                  Evaluate and print all variables. If a variable name is given as\n                                  an argument, only print that variable's value.\n      --fmt                       Format and overwrite justfile\n      --fmt-files <FILE>...       Format and overwrite <FILE>\n      --groups                    List recipe groups\n      --init                      Initialize new justfile in project root\n      --json                      Print justfile as JSON\n  -l, --list [<MODULE>...]        List available recipes in <MODULE> or root if omitted\n      --man                       Print man page\n  -s, --show <RECIPE_PATH>...     Show recipe at <RECIPE_PATH>\n      --summary                   List names of available recipes\n      --usage [<PATH>...]         Print usage information for recipe at <PATH> or all recipes in\n                                  module at <PATH>, defaulting to all recipes in the root justfile\n      --variables                 List names of variables\n", want_stderr: "" },
+            DiffInv { args: ["-h"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "🤖 Just a command runner - https://just.systems\n\nUsage: just [OPTIONS] [ARGUMENTS]...\n\nArguments:\n  [ARGUMENTS]...  Overrides and recipe(s) to run, defaulting to the first recipe in the justfile\n\nOptions:\n      --alias-style <ALIAS_STYLE>\n          Set list command alias display style [env: JUST_ALIAS_STYLE=] [default: right] [possible\n          values: left, right, separate]\n      --allow-missing\n          Ignore missing recipe and module errors [env: JUST_ALLOW_MISSING=]\n      --ceiling <CEILING>\n          Do not ascend above <CEILING> directory when searching for a justfile. [env:\n          JUST_CEILING=]\n      --check\n          Run `--fmt` or `--fmt-files` in 'check' mode. Exits with 0 if justfile is formatted\n          correctly. Exits with 1 and prints a diff if formatting is required.\n      --chooser <CHOOSER>\n          Override binary invoked by `--choose` [env: JUST_CHOOSER=]\n      --clear-shell-args\n          Clear shell arguments\n      --color <COLOR>\n          Print colorful output [env: JUST_COLOR=] [default: auto] [possible values: always, auto,\n          never]\n      --command-color <COMMAND_COLOR>\n          Echo recipe lines in <COMMAND-COLOR> [env: JUST_COMMAND_COLOR=] [possible values: black,\n          blue, cyan, green, purple, red, yellow]\n      --complete-aliases\n          Auto-complete recipe aliases [env: JUST_COMPLETE_ALIASES=]\n      --cygpath <CYGPATH>\n          Use binary at <CYGPATH> to convert between unix and Windows paths [env: JUST_CYGPATH=]\n          [default: cygpath]\n      --default-list\n          List recipes when no arguments are provided [env: JUST_DEFAULT_LIST=]\n      --dotenv-command <COMMAND>\n          Run <COMMAND> and load its output as an environment file [env: JUST_DOTENV_COMMAND=]\n  -F, --dotenv-filename <DOTENV_FILENAME>\n          Search for an environment file named <DOTENV-FILENAME> instead of `.env`\n  -E, --dotenv-path <DOTENV_PATH>\n          Load <DOTENV-PATH> as an environment file instead of searching for one\n  -n, --dry-run\n          Print what just would do without doing it [env: JUST_DRY_RUN=]\n      --dump-format <FORMAT>\n          Dump justfile as <FORMAT> [env: JUST_DUMP_FORMAT=] [default: just] [possible values: json,\n          just]\n      --evaluate-format <FORMAT>\n          Print evaluated variables in <FORMAT> [env: JUST_EVALUATE_FORMAT=] [default: just]\n          [possible values: just, shell]\n      --explain\n          Print recipe doc comment before running it [env: JUST_EXPLAIN=]\n      --global-fallback-justfile <JUSTFILE>\n          Use <JUSTFILE> if no justfile is found [env: JUST_GLOBAL_FALLBACK_JUSTFILE=]\n  -g, --global-justfile\n          Use global justfile\n      --group <GROUP>\n          Only list recipes in <GROUP> [env: JUST_GROUP=]\n      --highlight\n          Highlight echoed recipe lines in bold [env: JUST_HIGHLIGHT=]\n      --include-private\n          Include private recipes, aliases, and modules in listings [env: JUST_INCLUDE_PRIVATE=]\n      --indentation <INDENTATION>\n          Indent recipes bodies with <INDENTATION> [env: JUST_INDENTATION=]\n      --jobs <N>\n          Run at most <N> recipes simultaneously with the [parallel] attribute [env: JUST_JOBS=]\n  -f, --justfile <JUSTFILE>\n          Use <JUSTFILE> as justfile or `-` to read from standard input [env: JUST_JUSTFILE=]\n      --justfile-name <NAME>\n          Search for justfile named <NAME>, accepts multiple `,`-separated values and may be\n          repeated [env: JUST_JUSTFILE_NAME=]\n      --list-heading <TEXT>\n          Print <TEXT> before list [env: JUST_LIST_HEADING=] [default: \"Available recipes:\\n\"]\n      --list-prefix <TEXT>\n          Print <TEXT> before each list item [env: JUST_LIST_PREFIX=] [default: \"    \"]\n      --list-submodules\n          List recipes in submodules [env: JUST_LIST_SUBMODULES=]\n      --no-aliases\n          Don't show aliases in list [env: JUST_NO_ALIASES=]\n      --no-cache\n          Bypass recipe cache [env: JUST_NO_CACHE=]\n      --no-deps\n          Don't run recipe dependencies [env: JUST_NO_DEPS=]\n      --no-dotenv\n          Don't load `.env` file [env: JUST_NO_DOTENV=]\n      --no-highlight\n          Don't highlight echoed recipe lines in bold [env: JUST_NO_HIGHLIGHT=]\n      --one\n          Forbid multiple recipes from being invoked on the command line [env: JUST_ONE=]\n  -q, --quiet\n          Suppress all output [env: JUST_QUIET=]\n      --set <VARIABLE> <VALUE>\n          Override <VARIABLE> with <VALUE>\n      --shell <SHELL>\n          Invoke <SHELL> to run recipes\n      --shell-arg <SHELL_ARG>\n          Invoke shell with <SHELL-ARG> as an argument\n      --shell-command\n          Invoke <COMMAND> with the shell used to run recipe lines and backticks\n      --tempdir <TEMPDIR>\n          Save temporary files to <TEMPDIR>. [env: JUST_TEMPDIR=]\n      --time\n          Print recipe execution time [env: JUST_TIME=]\n      --timestamp\n          Print recipe command timestamps [env: JUST_TIMESTAMP=]\n      --timestamp-format <TIMESTAMP_FORMAT>\n          Timestamp format string [env: JUST_TIMESTAMP_FORMAT=] [default: %H:%M:%S]\n  -u, --unsorted\n          Return list and summary entries in source order [env: JUST_UNSORTED=]\n      --unstable\n          Enable unstable features [env: JUST_UNSTABLE=]\n  -v, --verbose...\n          Use verbose output [env: JUST_VERBOSE=]\n  -d, --working-directory <WORKING_DIRECTORY>\n          Use <WORKING-DIRECTORY> as working directory [env: JUST_WORKING_DIRECTORY=]\n      --yes\n          Automatically confirm all recipes. [env: JUST_YES=]\n  -h, --help\n          Print help\n  -V, --version\n          Print version\n\nCommands:\n      --changelog                 Print changelog\n      --choose                    Select one or more recipes to run using a binary chooser. If\n                                  `--chooser` is not passed the chooser defaults to the value of\n                                  $$JUST_CHOOSER, falling back to `fzf`\n      --clean [<RECIPE_PATH>...]  Clear recipe cache, optionally restricted to recipes whose path\n                                  begins with <RECIPE_PATH>\n  -c, --command <COMMAND>...      Run an arbitrary command with the working directory, `.env`,\n                                  overrides, and exports set\n      --completions <SHELL>       Print shell completion script for <SHELL> [possible values: bash,\n                                  elvish, fish, nushell, powershell, zsh]\n      --dump                      Print justfile\n  -e, --edit                      Edit justfile with editor given by $$VISUAL or $$EDITOR, falling\n                                  back to `vim`\n      --evaluate                  Evaluate and print all variables. If a variable name is given as\n                                  an argument, only print that variable's value.\n      --fmt                       Format and overwrite justfile\n      --fmt-files <FILE>...       Format and overwrite <FILE>\n      --groups                    List recipe groups\n      --init                      Initialize new justfile in project root\n      --json                      Print justfile as JSON\n  -l, --list [<MODULE>...]        List available recipes in <MODULE> or root if omitted\n      --man                       Print man page\n  -s, --show <RECIPE_PATH>...     Show recipe at <RECIPE_PATH>\n      --summary                   List names of available recipes\n      --usage [<PATH>...]         Print usage information for recipe at <PATH> or all recipes in\n                                  module at <PATH>, defaulting to all recipes in the root justfile\n      --variables                 List names of variables\n", want_stderr: "" },
+            DiffInv { args: ["--unexpected-option"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: unexpected argument '--unexpected-option' found\n\n  tip: to pass '--unexpected-option' as a value, use '-- --unexpected-option'\n\nUsage: just [OPTIONS] [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--jobs", "0", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value '0' for '--jobs <N>': number would be zero for non-zero type\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--jobs", "abc", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value 'abc' for '--jobs <N>': invalid digit found in string\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--completions"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: a value is required for '--completions <SHELL>' but none was supplied\n  [possible values: bash, elvish, fish, nushell, powershell, zsh]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--evaluate", "a", "b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `--evaluate` used with unexpected argument: `b`\n" },
+        ]
+        run_diff_case(DiffCase { name: "basics/help-and-version", files, symlinks, invs })?
+    }
+}

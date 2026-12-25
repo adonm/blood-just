@@ -1,0 +1,577 @@
+/// Migrated differential conformance tests: `expressions` (40 cases).
+namespace just
+
+test "diff/expressions/operators-strings-conditionals" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := 'foo' + 'bar'\nb := 'foo' + ''\nc := '' + 'bar'\nd := 'ab' == 'a' + 'b'\ne := 'ab' != 'cd'\nf := if 'a' == 'a' { 'then' } else { 'else' }\ng := if 'a' != 'a' { 'x' } else { 'y' }\nh := if 'ab' =~ '^a' { 'match' } else { 'no' }\ni := if 'ab' !~ '^b' { 'mismatch' } else { 'no' }\nj := if 'abc' =~ 'b' { 'substr' } else { 'no' }\nk := '!' + 'x'\nl := (('a' + 'b') + 'c')\nm := '/abs' / 'path'\nn := 'a' / 'b' / 'c'\no := ('a' / ('b' / 'c'))\np := if 'a' != 'b' { 'not' } else { 'bad' }\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}|{{i}}|{{j}}|{{k}}|{{l}}|{{m}}|{{n}}|{{o}}|{{p}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: comparison operators require `set lists`\n ——▶ justfile:5:11\n  │\n5 │ d := 'ab' == 'a' + 'b'\n  │           ^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: comparison operators require `set lists`\n ——▶ justfile:5:11\n  │\n5 │ d := 'ab' == 'a' + 'b'\n  │           ^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: comparison operators require `set lists`\n ——▶ justfile:5:11\n  │\n5 │ d := 'ab' == 'a' + 'b'\n  │           ^^\n" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: comparison operators require `set lists`\n ——▶ justfile:5:11\n  │\n5 │ d := 'ab' == 'a' + 'b'\n  │           ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/operators-strings-conditionals", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/heredoc-strings-and-escapes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := \"\"\"\n  line1\n    line2\n  \"\"\"\nb := \"\"\"\\\n  joined\n  lines\n  \"\"\"\nc := \"tab\\there\\nnewline\\u{41}\"\nd := 'raw\\nnot-escape'\ne := x\"shell $${NO_SUCH_VAR_XYZ}\"\ndefault:\n  @printf '%s|%s|%s|%s\\n' '{{a}}' '{{b}}' '{{c}}' '{{d}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: shell expansion failed: error looking key 'NO_SUCH_VAR_XYZ' up: environment variable not found\n  ——▶ justfile:12:7\n   │\n12 │ e := x\"shell $${NO_SUCH_VAR_XYZ}\"\n   │       ^^^^^^^^^^^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: shell expansion failed: error looking key 'NO_SUCH_VAR_XYZ' up: environment variable not found\n  ——▶ justfile:12:7\n   │\n12 │ e := x\"shell $${NO_SUCH_VAR_XYZ}\"\n   │       ^^^^^^^^^^^^^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/heredoc-strings-and-escapes", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-operations" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\nset lists\na := []\nb := ['x', 'y']\nc := b ++ ['z']\nd := b + 'z'\ne := b / 'dir'\nf := b && 'rhs'\ng := a || 'fallback'\nh := b || 'ignored'\ni := show(b)\nj := quote(b)\nk := split('a b, c', ',')\nl := split('  a  b ')\nm := join_list(['a', 'b', 'c'], '-')\nn := len(b)\no := append('.c', ['x', 'y'])\np := prepend('pre-', ['x', 'y'])\nq := bool('true')\nr := bool('false')\ns := assert(b, 'fail')\nt := split('abc', '')\nu := if !('a' == 'b') { 'neg' } else { 'bad' }\ndefault:\n  @echo '{{show(a)}}'\n  @echo '{{show(c)}}'\n  @echo '{{show(d)}}'\n  @echo '{{show(e)}}'\n  @echo '{{show(f)}}|{{show(g)}}|{{show(h)}}'\n  @echo '{{i}}|{{j}}'\n  @echo '{{show(k)}}|{{show(l)}}'\n  @echo '{{m}}|{{n}}|{{show(o)}}|{{show(p)}}|{{show(q)}}|{{show(r)}}|{{show(s)}}|{{show(t)}}|{{u}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[]\n[\"x\", \"y\", \"z\"]\n[\"xz\", \"yz\"]\n[\"x/dir\", \"y/dir\"]\n\"rhs\"|\"fallback\"|[\"x\", \"y\"]\n[\"x\", \"y\"]|x y\n[\"a b\", \" c\"]|[\"a\", \"b\"]\na-b-c|2|[\"x.c\", \"y.c\"]|[\"pre-x\", \"pre-y\"]|\"true\"|[]|[\"x\", \"y\"]|[\"a\", \"b\", \"c\"]|neg\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := []\nb := [\"x\", \"y\"]\nc := [\"x\", \"y\", \"z\"]\nd := [\"xz\", \"yz\"]\ne := [\"x/dir\", \"y/dir\"]\nf := \"rhs\"\ng := \"fallback\"\nh := [\"x\", \"y\"]\ni := \"[\\\"x\\\", \\\"y\\\"]\"\nj := [\"'x'\", \"'y'\"]\nk := [\"a b\", \" c\"]\nl := [\"a\", \"b\"]\nm := \"a-b-c\"\nn := \"2\"\no := [\"x.c\", \"y.c\"]\np := [\"pre-x\", \"pre-y\"]\nq := \"true\"\nr := []\ns := [\"x\", \"y\"]\nt := [\"a\", \"b\", \"c\"]\nu := \"neg\"\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset unstable\nset lists\na := []\nb := ['x', 'y']\nc := b ++ ['z']\nd := b + 'z'\ne := b / 'dir'\nf := b && 'rhs'\ng := a || 'fallback'\nh := b || 'ignored'\ni := show(b)\nj := quote(b)\nk := split('a b, c', ',')\nl := split('  a  b ')\nm := join_list(['a', 'b', 'c'], '-')\nn := len(b)\no := append('.c', ['x', 'y'])\np := prepend('pre-', ['x', 'y'])\nq := bool('true')\nr := bool('false')\ns := assert(b, 'fail')\nt := split('abc', '')\nu := if !('a' == 'b') { 'neg' } else { 'bad' }\ndefault:\n    @echo '{{ show(a) }}'\n    @echo '{{ show(c) }}'\n    @echo '{{ show(d) }}'\n    @echo '{{ show(e) }}'\n    @echo '{{ show(f) }}|{{ show(g) }}|{{ show(h) }}'\n    @echo '{{ i }}|{{ j }}'\n    @echo '{{ show(k) }}|{{ show(l) }}'\n    @echo '{{ m }}|{{ n }}|{{ show(o) }}|{{ show(p) }}|{{ show(q) }}|{{ show(r) }}|{{ show(s) }}|{{ show(t) }}|{{ u }}'\n", want_stderr: "" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{\"a\":{\"eager\":false,\"export\":false,\"name\":\"a\",\"private\":false,\"value\":[\"list\"]},\"b\":{\"eager\":false,\"export\":false,\"name\":\"b\",\"private\":false,\"value\":[\"list\",\"x\",\"y\"]},\"c\":{\"eager\":false,\"export\":false,\"name\":\"c\",\"private\":false,\"value\":[\"list-concatenate\",[\"variable\",\"b\"],[\"list\",\"z\"]]},\"d\":{\"eager\":false,\"export\":false,\"name\":\"d\",\"private\":false,\"value\":[\"concatenate\",[\"variable\",\"b\"],\"z\"]},\"e\":{\"eager\":false,\"export\":false,\"name\":\"e\",\"private\":false,\"value\":[\"join\",[\"variable\",\"b\"],\"dir\"]},\"f\":{\"eager\":false,\"export\":false,\"name\":\"f\",\"private\":false,\"value\":[\"and\",[\"variable\",\"b\"],\"rhs\"]},\"g\":{\"eager\":false,\"export\":false,\"name\":\"g\",\"private\":false,\"value\":[\"or\",[\"variable\",\"a\"],\"fallback\"]},\"h\":{\"eager\":false,\"export\":false,\"name\":\"h\",\"private\":false,\"value\":[\"or\",[\"variable\",\"b\"],\"ignored\"]},\"i\":{\"eager\":false,\"export\":false,\"name\":\"i\",\"private\":false,\"value\":[\"call\",\"show\",[\"variable\",\"b\"]]},\"j\":{\"eager\":false,\"export\":false,\"name\":\"j\",\"private\":false,\"value\":[\"call\",\"quote\",[\"variable\",\"b\"]]},\"k\":{\"eager\":false,\"export\":false,\"name\":\"k\",\"private\":false,\"value\":[\"call\",\"split\",\"a b, c\",\",\"]},\"l\":{\"eager\":false,\"export\":false,\"name\":\"l\",\"private\":false,\"value\":[\"call\",\"split\",\"  a  b \"]},\"m\":{\"eager\":false,\"export\":false,\"name\":\"m\",\"private\":false,\"value\":[\"call\",\"join_list\",[\"list\",\"a\",\"b\",\"c\"],\"-\"]},\"n\":{\"eager\":false,\"export\":false,\"name\":\"n\",\"private\":false,\"value\":[\"call\",\"len\",[\"variable\",\"b\"]]},\"o\":{\"eager\":false,\"export\":false,\"name\":\"o\",\"private\":false,\"value\":[\"call\",\"append\",\".c\",[\"list\",\"x\",\"y\"]]},\"p\":{\"eager\":false,\"export\":false,\"name\":\"p\",\"private\":false,\"value\":[\"call\",\"prepend\",\"pre-\",[\"list\",\"x\",\"y\"]]},\"q\":{\"eager\":false,\"export\":false,\"name\":\"q\",\"private\":false,\"value\":[\"call\",\"bool\",\"true\"]},\"r\":{\"eager\":false,\"export\":false,\"name\":\"r\",\"private\":false,\"value\":[\"call\",\"bool\",\"false\"]},\"s\":{\"eager\":false,\"export\":false,\"name\":\"s\",\"private\":false,\"value\":[\"assert\",[\"variable\",\"b\"],\"fail\"]},\"t\":{\"eager\":false,\"export\":false,\"name\":\"t\",\"private\":false,\"value\":[\"call\",\"split\",\"abc\",\"\"]},\"u\":{\"eager\":false,\"export\":false,\"name\":\"u\",\"private\":false,\"value\":[\"if\",[\"not\",[\"==\",\"a\",\"b\"]],\"neg\",\"bad\"]}},\"first\":\"default\",\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{},\"aliases\":{},\"recipes\":{\"default\":{\"attributes\":[],\"body\":[[\"@echo '\",[[\"call\",\"show\",[\"variable\",\"a\"]]],\"'\"],[\"@echo '\",[[\"call\",\"show\",[\"variable\",\"c\"]]],\"'\"],[\"@echo '\",[[\"call\",\"show\",[\"variable\",\"d\"]]],\"'\"],[\"@echo '\",[[\"call\",\"show\",[\"variable\",\"e\"]]],\"'\"],[\"@echo '\",[[\"call\",\"show\",[\"variable\",\"f\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"g\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"h\"]]],\"'\"],[\"@echo '\",[[\"variable\",\"i\"]],\"|\",[[\"variable\",\"j\"]],\"'\"],[\"@echo '\",[[\"call\",\"show\",[\"variable\",\"k\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"l\"]]],\"'\"],[\"@echo '\",[[\"variable\",\"m\"]],\"|\",[[\"variable\",\"n\"]],\"|\",[[\"call\",\"show\",[\"variable\",\"o\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"p\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"q\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"r\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"s\"]]],\"|\",[[\"call\",\"show\",[\"variable\",\"t\"]]],\"|\",[[\"variable\",\"u\"]],\"'\"]],\"dependencies\":[],\"doc\":null,\"name\":\"default\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":false,\"namepath\":\"default\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":true,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":true,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-operations", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-requires-unstable" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set lists\ndefault:\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `lists` setting is currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["--unstable"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hi\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-requires-unstable", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/logical-requires-lists" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := 'foo' && 'bar'\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: logical operators require `set lists`\n ——▶ justfile:1:12\n  │\n1 │ x := 'foo' && 'bar'\n  │            ^^\n" },
+            DiffInv { args: ["--unstable"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: logical operators require `set lists`\n ——▶ justfile:1:12\n  │\n1 │ x := 'foo' && 'bar'\n  │            ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/logical-requires-lists", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-empty-plus" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nset lists\nx := [] + 'x'\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: operator `+` cannot be applied to empty lists\n ——▶ justfile:3:9\n  │\n3 │ x := [] + 'x'\n  │         ^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: operator `+` cannot be applied to empty lists\n ——▶ justfile:3:9\n  │\n3 │ x := [] + 'x'\n  │         ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-empty-plus", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-unequal-plus" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nset lists\nx := ['a', 'b'] + ['c']\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ac bc\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := [\"ac\", \"bc\"]\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-unequal-plus", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-split-list" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nset lists\nx := split(['a'], ',')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"a\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-split-list", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-join-list-sep" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nset lists\nx := join_list(['a'], [','])\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"a\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-join-list-sep", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-bool-invalid" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nset lists\nx := bool('maybe')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `maybe` is not a valid boolean string\n ——▶ justfile:3:6\n  │\n3 │ x := bool('maybe')\n  │      ^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `maybe` is not a valid boolean string\n ——▶ justfile:3:6\n  │\n3 │ x := bool('maybe')\n  │      ^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-bool-invalid", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-bool-multi" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nset lists\nx := bool(['a', 'b'])\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: multi-element lists cannot be converted into booleans\n ——▶ justfile:3:6\n  │\n3 │ x := bool(['a', 'b'])\n  │      ^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: multi-element lists cannot be converted into booleans\n ——▶ justfile:3:6\n  │\n3 │ x := bool(['a', 'b'])\n  │      ^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-bool-multi", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-show-without-lists" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := show('a')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `show()` function requires `set lists`\n ——▶ justfile:1:6\n  │\n1 │ x := show('a')\n  │      ^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `show()` function requires `set lists`\n ——▶ justfile:1:6\n  │\n1 │ x := show('a')\n  │      ^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-show-without-lists", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-join-list-without-lists" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := join_list('a')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `join_list()` function requires `set lists`\n ——▶ justfile:1:6\n  │\n1 │ x := join_list('a')\n  │      ^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `join_list()` function requires `set lists`\n ——▶ justfile:1:6\n  │\n1 │ x := join_list('a')\n  │      ^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-join-list-without-lists", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/lists-error-split-without-lists" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := split('a', ',')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `split()` function requires `set lists`\n ——▶ justfile:1:6\n  │\n1 │ x := split('a', ',')\n  │      ^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: the `split()` function requires `set lists`\n ——▶ justfile:1:6\n  │\n1 │ x := split('a', ',')\n  │      ^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/lists-error-split-without-lists", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/regex-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := replace_regex('foo123bar456', '[0-9]+', 'N')\nb := replace_regex('abc', 'b', 'X')\nc := if 'abc' =~ '^a(b)c$$' { 'match' } else { 'no' }\nd := if 'abc' !~ '^b' { 'mismatch' } else { 'no' }\ne := if 'aaa' =~ '^a{3}$$' { 'quant' } else { 'no' }\nf := if 'a1' =~ '\\d' { 'digit' } else { 'no' }\ng := if 'foo BAR' =~ '(?i)bar' { 'icase' } else { 'no' }\nh := if 'abc' =~ 'a|b' { 'alt' } else { 'no' }\ni := if 'xyz' =~ '[[:alpha:]]' { 'posix' } else { 'no' }\nj := replace_regex('aabb', 'a+', 'A')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}|{{i}}|{{j}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "fooNbarN|aXc|match|mismatch|quant|digit|icase|alt|posix|Abb\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"fooNbarN\"\nb := \"aXc\"\nc := \"match\"\nd := \"mismatch\"\ne := \"quant\"\nf := \"digit\"\ng := \"icase\"\nh := \"alt\"\ni := \"posix\"\nj := \"Abb\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/regex-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/regex-capture-replacement" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := replace_regex('foo123bar456', '([0-9]+)', '[$$1]')\nb := replace_regex('abc', 'b', '$$$$')\nc := replace_regex('a1b2', '(a)(1)(b)(2)', '$$4$$3$$2$$1')\nd := replace_regex('abc', '(?P<x>b)', '<$$x>')\ndefault:\n  @echo {{a}}\n  @echo {{b}}\n  @echo {{c}}\n  @echo {{d}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "foo[123]bar[456]\n", want_stderr: "sh: 1: c: parameter not set\nerror: recipe `default` failed on line 8 with exit code 2\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"foo[123]bar[456]\"\nb := \"a$$c\"\nc := \"2b1a\"\nd := \"a<b>c\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/regex-capture-replacement", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/regex-invalid-unclosed" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "default:\n  echo {{ if '' =~ '(' { 'a' } else { 'b' } }}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: regex parse error:\n    (\n    ^\nerror: unclosed group\n ——▶ justfile:2:17\n  │\n2 │   echo {{ if '' =~ '(' { 'a' } else { 'b' } }}\n  │                 ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/regex-invalid-unclosed", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/regex-invalid-repetition" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := if '' =~ '*' { 'a' } else { 'b' }\ndefault:\n  echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: regex parse error:\n    *\n    ^\nerror: repetition operator missing expression\n ——▶ justfile:1:12\n  │\n1 │ x := if '' =~ '*' { 'a' } else { 'b' }\n  │            ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/regex-invalid-repetition", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/regex-invalid-unopened" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := if '' =~ ')' { 'a' } else { 'b' }\ndefault:\n  echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: regex parse error:\n    )\n    ^\nerror: unopened group\n ——▶ justfile:1:12\n  │\n1 │ x := if '' =~ ')' { 'a' } else { 'b' }\n  │            ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/regex-invalid-unopened", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/regex-invalid-replace" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := replace_regex('abc', '(', 'x')\ndefault:\n  echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: regex parse error:\n    (\n    ^\nerror: unclosed group\n ——▶ justfile:1:6\n  │\n1 │ x := replace_regex('abc', '(', 'x')\n  │      ^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/regex-invalid-replace", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/unicode-evaluate" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := 'café'\n@default:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "café\n", want_stderr: "echo café\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"café\"\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate", "x"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "café", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := 'café'\n@default:\n    @echo {{ x }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/unicode-evaluate", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/unicode-case-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := uppercase('café')\nb := lowercase('CAFÉ')\nc := capitalize('éclair')\nd := snakecase('café au lait')\ne := kebabcase('café au lait')\nf := shoutysnakecase('café')\ng := titlecase('café au lait')\nh := uppercamelcase('café')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "CAFÉ|café|Éclair|café_au_lait|café-au-lait|CAFÉ|Café Au Lait|Café\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"CAFÉ\"\nb := \"café\"\nc := \"Éclair\"\nd := \"café_au_lait\"\ne := \"café-au-lait\"\nf := \"CAFÉ\"\ng := \"Café Au Lait\"\nh := \"Café\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/unicode-case-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/case-conversion-edge-cases" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := shoutysnakecase('UP lower')\nb := snakecase('0123456789abcdef')\nc := kebabcase('XMLHttpRequest')\nd := snakecase('foo123Bar')\ne := titlecase('fooBar_baz')\nf := titlecase('XMLHttpRequest')\ng := uppercamelcase('XMLHttpRequest')\nh := lowercamelcase('XMLHttpRequest')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}|{{h}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "UP_LOWER|0123456789abcdef|xml-http-request|foo123_bar|Foo Bar Baz|Xml Http Request|XmlHttpRequest|xmlHttpRequest\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"UP_LOWER\"\nb := \"0123456789abcdef\"\nc := \"xml-http-request\"\nd := \"foo123_bar\"\ne := \"Foo Bar Baz\"\nf := \"Xml Http Request\"\ng := \"XmlHttpRequest\"\nh := \"xmlHttpRequest\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/case-conversion-edge-cases", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/string-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := trim('  hi  ')\nb := trim_start('  hi  ')\nc := trim_end('  hi  ')\nd := trim_start_match('foobarfoo', 'foo')\ne := trim_start_matches('foofoofoo', 'foo')\nf := trim_end_match('foobarfoo', 'foo')\ng := trim_end_matches('foofoofoo', 'foo')\nh := replace('a-b-a-b', 'a', 'X')\ni := uppercase('aBc-é')\nj := lowercase('aBc-É')\nk := capitalize('hELLO')\nl := snakecase('fooBar_baz-qux 123')\nm := kebabcase('fooBar_baz-qux 123')\nn := shoutysnakecase('fooBar_baz-qux 123')\no := shoutykebabcase('fooBar_baz-qux 123')\np := lowercamelcase('fooBar_baz-qux 123')\nq := uppercamelcase('fooBar_baz-qux 123')\nr := titlecase('fooBar_baz-qux 123')\ns := encode_uri_component('a b/c?d=e&f#g~h_i.j-k')\nt := if semver_matches('1.2.3', '>=1.0.0') == 'true' { 'yes' } else { 'no' }\nu := if trim_end_match('', 'x') == '' { 'ok' } else { 'bad' }\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}'\n  @echo '{{h}}|{{i}}|{{j}}|{{k}}'\n  @echo '{{l}}|{{m}}|{{n}}|{{o}}|{{p}}|{{q}}|{{r}}'\n  @echo '{{s}}|{{t}}|{{u}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hi|hi  |  hi|barfoo||foobar|\nX-b-X-b|ABC-É|abc-é|Hello\nfoo_bar_baz_qux_123|foo-bar-baz-qux-123|FOO_BAR_BAZ_QUX_123|FOO-BAR-BAZ-QUX-123|fooBarBazQux123|FooBarBazQux123|Foo Bar Baz Qux 123\na%20b%2Fc%3Fd%3De%26f%23g~h_i.j-k|yes|ok\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"hi\"\nb := \"hi  \"\nc := \"  hi\"\nd := \"barfoo\"\ne := \"\"\nf := \"foobar\"\ng := \"\"\nh := \"X-b-X-b\"\ni := \"ABC-É\"\nj := \"abc-é\"\nk := \"Hello\"\nl := \"foo_bar_baz_qux_123\"\nm := \"foo-bar-baz-qux-123\"\nn := \"FOO_BAR_BAZ_QUX_123\"\no := \"FOO-BAR-BAZ-QUX-123\"\np := \"fooBarBazQux123\"\nq := \"FooBarBazQux123\"\nr := \"Foo Bar Baz Qux 123\"\ns := \"a%20b%2Fc%3Fd%3De%26f%23g~h_i.j-k\"\nt := \"yes\"\nu := \"ok\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/string-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/hash-and-path-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "data.txt", content: "hello\n", executable: false },
+            TestFile { path: "justfile", content: "\na := sha256('hello')\nb := sha256('')\nc := blake3('hello')\nd := sha256_file('data.txt')\ne := blake3_file('data.txt')\nf := parent_directory('/foo/bar/baz.hello')\ng := file_name('/foo/bar/baz.hello')\nh := file_stem('/foo/bar/baz.hello')\ni := extension('/foo/bar/baz.hello')\nj := without_extension('/foo/bar/baz.hello')\nk := without_extension('a.b.c')\nl := clean('a/./b/../c//d')\nm := join('a', 'b', 'c')\nn := join('/a', '/b')\no := absolute_path('foo/../bar')\np := if path_exists('data.txt') { 'exists' } else { 'missing' }\nq := if path_exists('nope') { 'exists' } else { 'missing' }\nr := read('data.txt')\ns := canonicalize('data.txt')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}'\n  @echo '{{d}}|{{e}}'\n  @echo '{{f}}|{{g}}|{{h}}|{{i}}|{{j}}|{{k}}|{{l}}|{{m}}|{{n}}|{{o}}|{{p}}|{{q}}'\n  @echo '{{s}}'\n  @printf '%s' '{{r}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `if` and `assert` conditions other than comparisons require `set lists`\n  ——▶ justfile:17:9\n   │\n17 │ p := if path_exists('data.txt') { 'exists' } else { 'missing' }\n   │         ^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `if` and `assert` conditions other than comparisons require `set lists`\n  ——▶ justfile:17:9\n   │\n17 │ p := if path_exists('data.txt') { 'exists' } else { 'missing' }\n   │         ^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/hash-and-path-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/misc-functions-and-error" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\nset lists\n\n@dep:\n  @echo \"dep={{is_dependency()}}\"\n\n@main: dep\n  @echo \"main={{recipe_name()}} {{is_dependency()}} jobs={{num_jobs()}} abs={{absolute_path('a/../b')}}\"\n\n@err:\n  @echo {{error('boom message')}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--jobs", "3", "main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "dep=true\nmain=main  jobs=3 abs=<ROOT>/b\n", want_stderr: "echo \"dep=true\"\necho \"main=main  jobs=3 abs=<ROOT>/b\"\n" },
+            DiffInv { args: ["--jobs", "3", "--dry-run", "main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo \"dep=true\"\necho \"main=main  jobs=3 abs=<ROOT>/b\"\n" },
+            DiffInv { args: ["err"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: boom message\n  ——▶ justfile:12:11\n   │\n12 │   @echo {{error('boom message')}}\n   │           ^^^^^\n" },
+            DiffInv { args: ["--unstable", "err"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: boom message\n  ——▶ justfile:12:11\n   │\n12 │   @echo {{error('boom message')}}\n   │           ^^^^^\n" },
+            DiffInv { args: ["--variables"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/misc-functions-and-error", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/path-function-errors" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := file_name('/')\nb := extension('noext')\nc := without_extension('')\nd := parent_directory('/')\ne := read('missing.txt')\nf := canonicalize('missing.txt')\ng := require('not-a-real-binary-xyz')\ndefault:\n  @echo {{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not extract file name from `/`\n ——▶ justfile:2:6\n  │\n2 │ a := file_name('/')\n  │      ^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not extract file name from `/`\n ——▶ justfile:2:6\n  │\n2 │ a := file_name('/')\n  │      ^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not extract extension from `noext`\n ——▶ justfile:3:6\n  │\n3 │ b := extension('noext')\n  │      ^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "c"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not extract parent from ``\n ——▶ justfile:4:6\n  │\n4 │ c := without_extension('')\n  │      ^^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "d"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not extract parent directory from `/`\n ——▶ justfile:5:6\n  │\n5 │ d := parent_directory('/')\n  │      ^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "e"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: I/O error reading `missing.txt`: No such file or directory (os error 2)\n ——▶ justfile:6:6\n  │\n6 │ e := read('missing.txt')\n  │      ^^^^\n" },
+            DiffInv { args: ["--evaluate", "f"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: I/O error canonicalizing `missing.txt`: No such file or directory (os error 2)\n ——▶ justfile:7:6\n  │\n7 │ f := canonicalize('missing.txt')\n  │      ^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "g"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find executable `not-a-real-binary-xyz`\n ——▶ justfile:8:6\n  │\n8 │ g := require('not-a-real-binary-xyz')\n  │      ^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/path-function-errors", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/directory-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := home_directory()\nb := cache_directory()\nc := config_directory()\nd := data_directory()\nf := config_local_directory()\ng := data_local_directory()\nh := executable_directory()\ndefault:\n  @echo '{{a}}'\n  @echo '{{b}}'\n  @echo '{{c}}'\n  @echo '{{d}}'\n  @echo '{{f}}'\n  @echo '{{g}}'\n  @echo '{{h}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "<ROOT>/home\n<ROOT>/home/.cache\n<ROOT>/home/.config\n<ROOT>/home/.local/share\n<ROOT>/home/.config\n<ROOT>/home/.local/share\n<ROOT>/home/.local/bin\n", want_stderr: "" },
+            DiffInv { args: [], cwd: ".", env: [("XDG_CACHE_HOME", "relative-cache")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "<ROOT>/home\n<ROOT>/home/.cache\n<ROOT>/home/.config\n<ROOT>/home/.local/share\n<ROOT>/home/.config\n<ROOT>/home/.local/share\n<ROOT>/home/.local/bin\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [("XDG_CACHE_HOME", "relative-cache")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"<ROOT>/home\"\nb := \"<ROOT>/home/.cache\"\nc := \"<ROOT>/home/.config\"\nd := \"<ROOT>/home/.local/share\"\nf := \"<ROOT>/home/.config\"\ng := \"<ROOT>/home/.local/share\"\nh := \"<ROOT>/home/.local/bin\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/directory-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/directory-function-state-unsupported" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "e := state_directory()\ndefault:\n  @echo {{e}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `state_directory`\n ——▶ justfile:1:6\n  │\n1 │ e := state_directory()\n  │      ^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `state_directory`\n ——▶ justfile:1:6\n  │\n1 │ e := state_directory()\n  │      ^^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/directory-function-state-unsupported", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/semver-matches" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := semver_matches('1.2.3', '>=1.0.0')\nb := semver_matches('1.2.3', '^1.2')\nc := semver_matches('2.0.0', '^1.2')\nd := semver_matches('0.2.5', '^0.2.3')\ne := semver_matches('0.3.0', '^0.2.3')\nf := semver_matches('1.3.0', '~1.2.3')\ng := semver_matches('1.2.9', '~1.2.3')\nh := semver_matches('1.2.3', '1.2.*')\ni := semver_matches('1.3.0', '1.2.*')\nj := semver_matches('1.2.3', '>=1.2.0, <2.0.0')\nk := semver_matches('1.2.3', '*')\nl := semver_matches('1.2.3', '=1.2.3')\nm := semver_matches('1.2.3-alpha', '>=1.0.0')\nn := semver_matches('1.2.3+build', '=1.2.3')\ndefault:\n  @echo {{a}} {{b}} {{c}} {{d}} {{e}} {{f}} {{g}} {{h}}\n  @echo {{i}} {{j}} {{k}} {{l}} {{m}} {{n}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "true true false true false false true true\nfalse true true true false true\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"true\"\nb := \"true\"\nc := \"false\"\nd := \"true\"\ne := \"false\"\nf := \"false\"\ng := \"true\"\nh := \"true\"\ni := \"false\"\nj := \"true\"\nk := \"true\"\nl := \"true\"\nm := \"false\"\nn := \"true\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/semver-matches", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/path-join-empty" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := join('/x', '')\nb := join('x', '')\nc := join('x/', '')\nd := join('', 'x')\ne := join('x', '', 'y')\nf := join('x', '/y')\ng := join('x', 'y/')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}|{{d}}|{{e}}|{{f}}|{{g}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "/x/|x/|x/|x|x/y|/y|x/y/\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"/x/\"\nb := \"x/\"\nc := \"x/\"\nd := \"x\"\ne := \"x/y\"\nf := \"/y\"\ng := \"x/y/\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/path-join-empty", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/semver-empty-requirement" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "p := semver_matches('1.2.3', '')\ndefault:\n  @echo {{p}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid semver requirement: unexpected end of input while parsing major version number\n ——▶ justfile:1:6\n  │\n1 │ p := semver_matches('1.2.3', '')\n  │      ^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid semver requirement: unexpected end of input while parsing major version number\n ——▶ justfile:1:6\n  │\n1 │ p := semver_matches('1.2.3', '')\n  │      ^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/semver-empty-requirement", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/semver-invalid-version" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := semver_matches('1.2', '>=1.0.0')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid semver version: unexpected end of input while parsing minor version number\n ——▶ justfile:1:6\n  │\n1 │ x := semver_matches('1.2', '>=1.0.0')\n  │      ^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/semver-invalid-version", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/semver-invalid-requirement" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := semver_matches('1.2.3', 'not-a-ver')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid semver requirement: unexpected character 'n' while parsing major version number\n ——▶ justfile:1:6\n  │\n1 │ x := semver_matches('1.2.3', 'not-a-ver')\n  │      ^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/semver-invalid-requirement", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/shell-function" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := shell('printf hi')\nb := shell('sh', '-c', 'printf out; printf err >&2')\nc := shell('printf %s\\\\n one two')\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hi||one\ntwo\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a := \"hi\"\nb := \"\"\nc := \"one\\ntwo\"\n", want_stderr: "" },
+            DiffInv { args: ["--dry-run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo 'shell(\"printf hi\")|shell(\"sh\", \"-c\", \"printf out; printf err >&2\")|shell(\"printf %s\\\\\\\\n one two\")'\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/shell-function", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/shell-function-failure" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := shell('exit 3')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: shell command failed: process exited with status code 3\n ——▶ justfile:1:6\n  │\n1 │ x := shell('exit 3')\n  │      ^^^^^\n" },
+            DiffInv { args: ["--dry-run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo shell(\"exit 3\")\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/shell-function-failure", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/backticks" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na := `printf hi`\nb := `printf 'a\\nb\\n'`\nc := `printf %s \"$$EXPORTED\"`\nexport EXPORTED := 'env-value'\ndefault:\n  @echo '{{a}}|{{b}}|{{c}}'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "sh: 1: EXPORTED: parameter not set\nerror: backtick failed with exit code 2\n ——▶ justfile:4:6\n  │\n4 │ c := `printf %s \"$$EXPORTED\"`\n  │      ^^^^^^^^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "sh: 1: EXPORTED: parameter not set\nerror: backtick failed with exit code 2\n ——▶ justfile:4:6\n  │\n4 │ c := `printf %s \"$$EXPORTED\"`\n  │      ^^^^^^^^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--dry-run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo '`printf hi`|`printf 'a\\nb\\n'`|`printf %s \"$$EXPORTED\"`'\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/backticks", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/backtick-failure" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := `exit 3`\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 3i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 3\n ——▶ justfile:1:6\n  │\n1 │ x := `exit 3`\n  │      ^^^^^^^^\n" },
+            DiffInv { args: ["--dry-run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo `exit 3`\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/backtick-failure", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/user-functions" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\ndouble(x) := x + x\ngreet(name, punct) := 'hi ' + name + punct\ncompose(x) := double(x) + greet(x, '!')\ndefault:\n  @echo {{double('ab')}}\n  @echo {{greet('bob', '?')}}\n  @echo {{greet('ann', '?')}}\n  @echo {{compose('z')}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: user-defined functions are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["--unstable"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "abab\nhi bob?\nhi ann?\nzzhi z!\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\ndouble(x) := x + x\ngreet(name, punct) := 'hi ' + name + punct\ncompose(x) := double(x) + greet(x, '!')\ndefault:\n    @echo {{ double('ab') }}\n    @echo {{ greet('bob', '?') }}\n    @echo {{ greet('ann', '?') }}\n    @echo {{ compose('z') }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/user-functions", files, symlinks, invs })?
+    }
+}
+
+test "diff/expressions/user-function-errors" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo(x) := x\nbar() := foo('a', 'b')\ndefault:\n  @echo {{bar()}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--unstable"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: function `foo` called with 2 arguments but takes 1\n ——▶ justfile:2:10\n  │\n2 │ bar() := foo('a', 'b')\n  │          ^^^\n" },
+            DiffInv { args: ["--unstable", "default"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: function `foo` called with 2 arguments but takes 1\n ——▶ justfile:2:10\n  │\n2 │ bar() := foo('a', 'b')\n  │          ^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "expressions/user-function-errors", files, symlinks, invs })?
+    }
+}

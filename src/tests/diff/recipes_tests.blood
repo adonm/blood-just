@@ -1,0 +1,441 @@
+/// Migrated differential conformance tests: `recipes` (23 cases).
+namespace just
+
+test "diff/recipes/parameters" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@welcome name='world':\n  echo hello {{name}}\n\n@all a b='B' c=a:\n  echo {{a}} {{b}} {{c}}\n\n@star *args:\n  @echo star={{quote(args)}}\n\n@plus +args:\n  @echo plus={{quote(args)}}\n\n@exported $$A='default' B='bee':\n  @echo \"$$A-$$B-{{A}}-{{B}}\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["welcome"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hello world\n", want_stderr: "" },
+            DiffInv { args: ["welcome", "bob"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hello bob\n", want_stderr: "" },
+            DiffInv { args: ["welcome", "a", "b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `b`\n" },
+            DiffInv { args: ["all", "x"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x B x\n", want_stderr: "" },
+            DiffInv { args: ["all", "x", "y"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x y x\n", want_stderr: "" },
+            DiffInv { args: ["all", "x", "y", "z"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x y z\n", want_stderr: "" },
+            DiffInv { args: ["all"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `all` got 0 positional arguments but takes at least 1\nusage:\n    just all a [b] [c]\n" },
+            DiffInv { args: ["star"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "star=\n", want_stderr: "echo star=''\n" },
+            DiffInv { args: ["star", "a", "b c"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "star=a b c\n", want_stderr: "echo star='a b c'\n" },
+            DiffInv { args: ["plus"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `plus` got 0 positional arguments but takes at least 1\nusage:\n    just plus args...\n" },
+            DiffInv { args: ["plus", "a", "b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "plus=a b\n", want_stderr: "echo plus='a b'\n" },
+            DiffInv { args: ["exported"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$A-$$B-default-bee\"\nsh: 1: B: parameter not set\nerror: recipe `exported` failed on line 15 with exit code 2\n" },
+            DiffInv { args: ["exported", "override"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$A-$$B-override-bee\"\nsh: 1: B: parameter not set\nerror: recipe `exported` failed on line 15 with exit code 2\n" },
+            DiffInv { args: ["--show", "welcome"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "@welcome name='world':\n    echo hello {{ name }}\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "welcome"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just welcome [name]\n\nArguments:\n  [name] [default: 'world']\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "all"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just all a [b] [c]\n\nArguments:\n  a\n  [b] [default: 'B']\n  [c] [default: a]\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "star"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just star [args...]\n\nArguments:\n  [args...]\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "exported"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just exported [A] [B]\n\nArguments:\n  [A] [default: 'default']\n  [B] [default: 'bee']\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n@welcome name='world':\n    echo hello {{ name }}\n\n@all a b='B' c=a:\n    echo {{ a }} {{ b }} {{ c }}\n\n@star *args:\n    @echo star={{ quote(args) }}\n\n@plus +args:\n    @echo plus={{ quote(args) }}\n\n@exported $$A='default' B='bee':\n    @echo \"$$A-$$B-{{ A }}-{{ B }}\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/parameters", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-names-and-paths" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@foo-bar_baz:\n  @echo dashed\n@other_recipe:\n  @echo other\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo-bar_baz"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "dashed\n", want_stderr: "echo dashed\n" },
+            DiffInv { args: ["other_recipe"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "other\n", want_stderr: "echo other\n" },
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `foo`\n" },
+            DiffInv { args: ["--show", "foo-bar_baz"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "@foo-bar_baz:\n    @echo dashed\n", want_stderr: "" },
+            DiffInv { args: ["--show", "other_recipe"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "@other_recipe:\n    @echo other\n", want_stderr: "" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    foo-bar_baz\n    other_recipe\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-names-and-paths", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/multiple-recipes-command-line" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@foo:\n  @echo foo\n@bar:\n  @echo bar\n@param x='d':\n  @echo param={{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "bar"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo\nbar\n", want_stderr: "echo foo\necho bar\n" },
+            DiffInv { args: ["param", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "param=arg\n", want_stderr: "echo param=arg\n" },
+            DiffInv { args: ["param", "arg", "bar"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "param=arg\nbar\n", want_stderr: "echo param=arg\necho bar\n" },
+            DiffInv { args: ["foo", "--dry-run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `--dry-run`\n" },
+            DiffInv { args: ["foo", "x=1"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `x=1`\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/multiple-recipes-command-line", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/dependencies" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@a: b c\n  @echo a\n@b:\n  @echo b\n@c: b\n  @echo c\n@params x y: (echo-args x y)\n  @echo params\n@echo-args p q:\n  @echo args={{p}},{{q}}\n@expr-dep: (echo-args ('A' + 'B') 'C' / 'D')\n  @echo done\n@fail-dep: fails\n  @echo never\n@fails:\n  @exit 4\n@post: pre && post1 post2\n  @echo post-body\n@pre:\n  @echo pre-body\n@post1:\n  @echo post1\n@post2:\n  @echo post2\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "b\nc\na\n", want_stderr: "echo b\necho c\necho a\n" },
+            DiffInv { args: ["c"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "b\nc\n", want_stderr: "echo b\necho c\n" },
+            DiffInv { args: ["params", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "args=1,2\nparams\n", want_stderr: "echo args=1,2\necho params\n" },
+            DiffInv { args: ["expr-dep"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "args=AB,C/D\ndone\n", want_stderr: "echo args=AB,C/D\necho done\n" },
+            DiffInv { args: ["fail-dep"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 4i32, want_stdout: "", want_stderr: "exit 4\nerror: recipe `fails` failed on line 17 with exit code 4\n" },
+            DiffInv { args: ["--no-deps", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a\n", want_stderr: "echo a\n" },
+            DiffInv { args: ["post"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "pre-body\npost-body\npost1\npost2\n", want_stderr: "echo pre-body\necho post-body\necho post1\necho post2\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n@a: b c\n    @echo a\n@b:\n    @echo b\n@c: b\n    @echo c\n@params x y: (echo-args x y)\n    @echo params\n@echo-args p q:\n    @echo args={{ p }},{{ q }}\n@expr-dep: (echo-args ('A' + 'B') 'C' / 'D')\n    @echo done\n@fail-dep: fails\n    @echo never\n@fails:\n    @exit 4\n@post: pre && post1 post2\n    @echo post-body\n@pre:\n    @echo pre-body\n@post1:\n    @echo post1\n@post2:\n    @echo post2\n", want_stderr: "" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{},\"first\":\"a\",\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{},\"aliases\":{},\"recipes\":{\"a\":{\"attributes\":[],\"body\":[[\"@echo a\"]],\"dependencies\":[{\"arguments\":[],\"recipe\":\"b\",\"star\":null},{\"arguments\":[],\"recipe\":\"c\",\"star\":null}],\"doc\":null,\"name\":\"a\",\"parameters\":[],\"priors\":2,\"private\":false,\"quiet\":true,\"namepath\":\"a\",\"shebang\":false},\"b\":{\"attributes\":[],\"body\":[[\"@echo b\"]],\"dependencies\":[],\"doc\":null,\"name\":\"b\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"b\",\"shebang\":false},\"c\":{\"attributes\":[],\"body\":[[\"@echo c\"]],\"dependencies\":[{\"arguments\":[],\"recipe\":\"b\",\"star\":null}],\"doc\":null,\"name\":\"c\",\"parameters\":[],\"priors\":1,\"private\":false,\"quiet\":true,\"namepath\":\"c\",\"shebang\":false},\"echo-args\":{\"attributes\":[],\"body\":[[\"@echo args=\",[[\"variable\",\"p\"]],\",\",[[\"variable\",\"q\"]]]],\"dependencies\":[],\"doc\":null,\"name\":\"echo-args\",\"parameters\":[{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"p\",\"pattern\":null,\"short\":null,\"value\":null},{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"q\",\"pattern\":null,\"short\":null,\"value\":null}],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"echo-args\",\"shebang\":false},\"expr-dep\":{\"attributes\":[],\"body\":[[\"@echo done\"]],\"dependencies\":[{\"arguments\":[[\"concatenate\",\"A\",\"B\"],[\"join\",\"C\",\"D\"]],\"recipe\":\"echo-args\",\"star\":null}],\"doc\":null,\"name\":\"expr-dep\",\"parameters\":[],\"priors\":1,\"private\":false,\"quiet\":true,\"namepath\":\"expr-dep\",\"shebang\":false},\"fail-dep\":{\"attributes\":[],\"body\":[[\"@echo never\"]],\"dependencies\":[{\"arguments\":[],\"recipe\":\"fails\",\"star\":null}],\"doc\":null,\"name\":\"fail-dep\",\"parameters\":[],\"priors\":1,\"private\":false,\"quiet\":true,\"namepath\":\"fail-dep\",\"shebang\":false},\"fails\":{\"attributes\":[],\"body\":[[\"@exit 4\"]],\"dependencies\":[],\"doc\":null,\"name\":\"fails\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"fails\",\"shebang\":false},\"params\":{\"attributes\":[],\"body\":[[\"@echo params\"]],\"dependencies\":[{\"arguments\":[[\"variable\",\"x\"],[\"variable\",\"y\"]],\"recipe\":\"echo-args\",\"star\":null}],\"doc\":null,\"name\":\"params\",\"parameters\":[{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"x\",\"pattern\":null,\"short\":null,\"value\":null},{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"y\",\"pattern\":null,\"short\":null,\"value\":null}],\"priors\":1,\"private\":false,\"quiet\":true,\"namepath\":\"params\",\"shebang\":false},\"post\":{\"attributes\":[],\"body\":[[\"@echo post-body\"]],\"dependencies\":[{\"arguments\":[],\"recipe\":\"pre\",\"star\":null},{\"arguments\":[],\"recipe\":\"post1\",\"star\":null},{\"arguments\":[],\"recipe\":\"post2\",\"star\":null}],\"doc\":null,\"name\":\"post\",\"parameters\":[],\"priors\":1,\"private\":false,\"quiet\":true,\"namepath\":\"post\",\"shebang\":false},\"post1\":{\"attributes\":[],\"body\":[[\"@echo post1\"]],\"dependencies\":[],\"doc\":null,\"name\":\"post1\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"post1\",\"shebang\":false},\"post2\":{\"attributes\":[],\"body\":[[\"@echo post2\"]],\"dependencies\":[],\"doc\":null,\"name\":\"post2\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"post2\",\"shebang\":false},\"pre\":{\"attributes\":[],\"body\":[[\"@echo pre-body\"]],\"dependencies\":[],\"doc\":null,\"name\":\"pre\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"pre\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/dependencies", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/circular-dependencies" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\na: b\nb: c\nc: a\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `c` has circular dependency `a -> b -> c -> a`\n ——▶ justfile:4:4\n  │\n4 │ c: a\n  │    ^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `c` has circular dependency `a -> b -> c -> a`\n ——▶ justfile:4:4\n  │\n4 │ c: a\n  │    ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/circular-dependencies", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/self-dependency" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo: foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `foo` depends on itself\n ——▶ justfile:1:6\n  │\n1 │ foo: foo\n  │      ^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/self-dependency", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/line-continuations" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@long a='x' b='y':\n  @echo start \\\n    middle \\\n    end {{a}} {{b}}\n\n@deps: \\\n    a \\\n    b\n  @echo deps\n\n@a:\n  @echo A\n@b:\n  @echo B\n\n@paren:\n  @echo {{\n    'a'\n  + 'b'\n  }}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["long"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "start middle end x y\n", want_stderr: "echo start middle end x y\n" },
+            DiffInv { args: ["long", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "start middle end 1 2\n", want_stderr: "echo start middle end 1 2\n" },
+            DiffInv { args: ["deps"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "A\nB\ndeps\n", want_stderr: "echo A\necho B\necho deps\n" },
+            DiffInv { args: ["paren"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ab\n", want_stderr: "echo ab\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n@long a='x' b='y':\n    @echo start \\\n      middle \\\n      end {{ a }} {{ b }}\n\n@deps: a b\n    @echo deps\n\n@a:\n    @echo A\n@b:\n    @echo B\n\n@paren:\n    @echo {{ 'a' + 'b' }}\n", want_stderr: "" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+            DiffInv { args: ["--fmt", "--check"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/line-continuations", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/shebang-recipes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@direct arg:\n  #!/bin/sh\n  echo \"arg={{arg}}\"\n  echo \"base=$${0##*/}\"\n  test -x \"$$0\" && echo executable\n\n@fail:\n  #!/bin/sh\n  echo before\n  exit 5\n\n@env-shebang:\n  #!/usr/bin/env sh\n  echo env-shebang\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["direct", "val"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "arg=val\nbase=direct\nexecutable\n", want_stderr: "#!/bin/sh\necho \"arg=val\"\necho \"base=$${0##*/}\"\ntest -x \"$$0\" && echo executable\n" },
+            DiffInv { args: ["fail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 5i32, want_stdout: "before\n", want_stderr: "#!/bin/sh\necho before\nexit 5\nerror: recipe `fail` failed with exit code 5\n" },
+            DiffInv { args: ["env-shebang"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "env-shebang\n", want_stderr: "#!/usr/bin/env sh\necho env-shebang\n" },
+            DiffInv { args: ["--dry-run", "direct", "val"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "#!/bin/sh\necho \"arg=val\"\necho \"base=$${0##*/}\"\ntest -x \"$$0\" && echo executable\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    direct arg\n    env-shebang\n    fail\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n@direct arg:\n    #!/bin/sh\n    echo \"arg={{ arg }}\"\n    echo \"base=$${0##*/}\"\n    test -x \"$$0\" && echo executable\n\n@fail:\n    #!/bin/sh\n    echo before\n    exit 5\n\n@env-shebang:\n    #!/usr/bin/env sh\n    echo env-shebang\n", want_stderr: "" },
+            DiffInv { args: ["--show", "direct"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "@direct arg:\n    #!/bin/sh\n    echo \"arg={{ arg }}\"\n    echo \"base=$${0##*/}\"\n    test -x \"$$0\" && echo executable\n", want_stderr: "" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+            DiffInv { args: ["--fmt", "--check"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/shebang-recipes", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/script-recipes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n[script('sh')]\n@one:\n  echo script-one\n\n[script('sh', '-eu')]\n@two x:\n  echo \"script-two={{x}}\"\n\nset script-interpreter := ['sh', '-e']\n\n@three:\n  echo script-three\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["one"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "script-one\n", want_stderr: "echo script-one\n" },
+            DiffInv { args: ["two", "hello"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "script-two=hello\n", want_stderr: "echo \"script-two=hello\"\n" },
+            DiffInv { args: ["two"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `two` got 0 positional arguments but takes 1\nusage:\n    just two x\n" },
+            DiffInv { args: ["three"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "script-three\n", want_stderr: "" },
+            DiffInv { args: ["--dry-run", "one"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo script-one\n" },
+            DiffInv { args: ["--show", "one"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[script('sh')]\n@one:\n    echo script-one\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n[script('sh')]\n@one:\n    echo script-one\n\n[script('sh', '-eu')]\n@two x:\n    echo \"script-two={{ x }}\"\n\nset script-interpreter := ['sh', '-e']\n\n@three:\n    echo script-three\n", want_stderr: "" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/script-recipes", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/script-recipe-conflict" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "[script]\nfoo:\n  echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hi\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/script-recipe-conflict", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/quiet-infallible-guards" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset guards\n\n@q:\n  @echo quiet-line\n  echo loud-line\n\n@infail:\n  -@exit 3\n  @echo after-fail\n\n@guarded ok:\n  ?[[ '{{ok}}' == 'yes' ]]\n  @echo proceeded\n\n@badguard:\n  ?exit 2\n  @echo never\n\n@badguard1:\n  ?exit 1\n  @echo after-one\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["q"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "quiet-line\nloud-line\n", want_stderr: "echo quiet-line\n" },
+            DiffInv { args: ["--quiet", "q"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["infail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "after-fail\n", want_stderr: "exit 3\necho after-fail\n" },
+            DiffInv { args: ["guarded", "yes"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "sh: 1: [[: not found\nerror: guard line in recipe `guarded` on line 13 returned reserved exit code 127\n" },
+            DiffInv { args: ["guarded", "no"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "sh: 1: [[: not found\nerror: guard line in recipe `guarded` on line 13 returned reserved exit code 127\n" },
+            DiffInv { args: ["badguard"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: guard line in recipe `badguard` on line 17 returned reserved exit code 2\n" },
+            DiffInv { args: ["badguard1"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset guards\n\n@q:\n    @echo quiet-line\n    echo loud-line\n\n@infail:\n    -@exit 3\n    @echo after-fail\n\n@guarded ok:\n    ?[[ '{{ ok }}' == 'yes' ]]\n    @echo proceeded\n\n@badguard:\n    ?exit 2\n    @echo never\n\n@badguard1:\n    ?exit 1\n    @echo after-one\n", want_stderr: "" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/quiet-infallible-guards", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/guard-without-setting" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "@foo:\n  ?() { echo bar; }; ?\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "sh: 1: Syntax error: Bad function name\nerror: recipe `foo` failed on line 2 with exit code 2\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/guard-without-setting", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-attributes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "sub/.keep", content: "", executable: false },
+            TestFile { path: "justfile", content: "\n[private]\n@secret:\n  @echo secret\n\n[doc('Documented recipe')]\n@documented:\n  @echo documented\n\n[group('alpha')]\n@a1:\n  @echo a1\n\n[linux]\n@lin:\n  @echo linux\n\n[unix]\n@uni:\n  @echo unix\n\n[macos]\n@mac:\n  @echo macos\n\n[windows]\n@win:\n  @echo windows\n\n[no-cd]\n[working-directory('sub')]\n@wd:\n  @pwd\n\n[positional-arguments]\n@pos a b='two':\n  @echo \"$$1-$$2-{{a}}-{{b}}\"\n\n[env('MY_VAR', 'attr-value')]\n@envattr:\n  @echo \"$$MY_VAR\"\n\n[no-exit-message]\n@quietfail:\n  @exit 9\n\n[exit-message]\n@noisyfail:\n  @exit 9\n\n[metadata('a', 'b')]\n@meta:\n  @echo meta\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--list", "--include-private"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--list", "--groups"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: the argument '--list [<MODULE>...]' cannot be used with '--groups'\n\nUsage: just --list [<MODULE>...] [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--groups"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--show", "secret"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--show", "documented"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--show", "wd"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--show", "poss"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["secret"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["documented"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["lin"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["uni"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["mac"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["win"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["wd"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["pos", "one"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["pos", "one", "two"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["envattr"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["quietfail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["noisyfail"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `wd` has both `[no-cd]` and `[working-directory]` attributes\n  ——▶ justfile:32:2\n   │\n32 │ @wd:\n   │  ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-attributes", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/attributes-doc-order" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n# doc before attributes\n[group('g')]\n@ok:\n  @echo ok\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    [g]\n    ok # doc before attributes\n", want_stderr: "" },
+            DiffInv { args: ["--show", "ok"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "# doc before attributes\n[group('g')]\n@ok:\n    @echo ok\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n# doc before attributes\n[group('g')]\n@ok:\n    @echo ok\n", want_stderr: "" },
+            DiffInv { args: ["ok"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ok\n", want_stderr: "echo ok\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/attributes-doc-order", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/attributes-before-doc-comment" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n[group('g')]\n[no-exit-message]\n# doc after attributes\n@bad:\n  @echo bad\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: extraneous attributes\n ——▶ justfile:2:1\n  │\n2 │ [group('g')]\n  │ ^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: extraneous attributes\n ——▶ justfile:2:1\n  │\n2 │ [group('g')]\n  │ ^\n" },
+            DiffInv { args: ["bad"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: extraneous attributes\n ——▶ justfile:2:1\n  │\n2 │ [group('g')]\n  │ ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/attributes-before-doc-comment", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-attributes-options" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\nset lists\n\n[arg('foo', long='foo', short='f', help='foo help', pattern='[a-z]+')]\n[arg('bar', long='bar', flag, help='a flag')]\n[arg('baz', long, multiple, min='1', max='2')]\n[arg('qux', short='q', value='QUX')]\n[arg('rest', long='rest')]\n@opts foo bar baz='default' qux='qdef' *rest:\n  @echo foo={{foo}}\n  @echo bar={{bar}}\n  @echo baz={{show(baz)}}\n  @echo qux={{qux}}\n  @echo rest={{show(rest)}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["opts", "--foo", "abc"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo=abc\nbar=\nbaz=default\nqux=qdef\nrest=[]\n", want_stderr: "echo foo=abc\necho bar=\necho baz=\"default\"\necho qux=qdef\necho rest=[]\n" },
+            DiffInv { args: ["opts", "--foo=abc"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo=abc\nbar=\nbaz=default\nqux=qdef\nrest=[]\n", want_stderr: "echo foo=abc\necho bar=\necho baz=\"default\"\necho qux=qdef\necho rest=[]\n" },
+            DiffInv { args: ["opts", "-f", "abc"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo=abc\nbar=\nbaz=default\nqux=qdef\nrest=[]\n", want_stderr: "echo foo=abc\necho bar=\necho baz=\"default\"\necho qux=qdef\necho rest=[]\n" },
+            DiffInv { args: ["opts", "--foo", "ABC"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: argument `ABC` passed to recipe `opts` parameter `foo` does not match pattern `[a-z]+`\n" },
+            DiffInv { args: ["opts", "--foo", "abc", "--bar"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo=abc\nbar=true\nbaz=default\nqux=qdef\nrest=[]\n", want_stderr: "echo foo=abc\necho bar=true\necho baz=\"default\"\necho qux=qdef\necho rest=[]\n" },
+            DiffInv { args: ["opts", "--foo", "abc", "--bar", "--baz", "one"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo=abc\nbar=true\nbaz=one\nqux=qdef\nrest=[]\n", want_stderr: "echo foo=abc\necho bar=true\necho baz=\"one\"\necho qux=qdef\necho rest=[]\n" },
+            DiffInv { args: ["opts", "--foo", "abc", "--bar", "--baz", "one", "--baz", "two"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo=abc\nbar=true\nbaz=[one, two]\nqux=qdef\nrest=[]\n", want_stderr: "echo foo=abc\necho bar=true\necho baz=[\"one\", \"two\"]\necho qux=qdef\necho rest=[]\n" },
+            DiffInv { args: ["opts", "--foo", "abc", "--bar", "--baz"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `opts` option `--baz` missing value\n" },
+            DiffInv { args: ["opts", "--foo", "abc", "--unknown", "x"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `opts` does not have option `--unknown`\n" },
+            DiffInv { args: ["opts", "positional"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `opts` requires option `--foo`\n" },
+            DiffInv { args: ["opts"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `opts` requires option `--foo`\n" },
+            DiffInv { args: ["opts", "--help"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just opts [OPTIONS]\n\nOptions:\n  -f, --foo foo foo help [pattern: '[a-z]+']\n      --bar a flag\n      --baz baz [default: 'default']\n  -q\n      --rest rest\n", want_stderr: "" },
+            DiffInv { args: ["opts", "-h"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just opts [OPTIONS]\n\nOptions:\n  -f, --foo foo foo help [pattern: '[a-z]+']\n      --bar a flag\n      --baz baz [default: 'default']\n  -q\n      --rest rest\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "opts"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just opts [OPTIONS]\n\nOptions:\n  -f, --foo foo foo help [pattern: '[a-z]+']\n      --bar a flag\n      --baz baz [default: 'default']\n  -q\n      --rest rest\n", want_stderr: "" },
+            DiffInv { args: ["--show", "opts"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[arg('qux', short='q', value='QUX')]\n[arg('baz', long, multiple, min='1', max='2')]\n[arg('rest', long='rest')]\n[arg('foo', long='foo', short='f', pattern='[a-z]+', help='foo help')]\n[arg('bar', long='bar', flag, help='a flag')]\n@opts foo bar baz='default' qux='qdef' *rest:\n    @echo foo={{ foo }}\n    @echo bar={{ bar }}\n    @echo baz={{ show(baz) }}\n    @echo qux={{ qux }}\n    @echo rest={{ show(rest) }}\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset unstable\nset lists\n\n[arg('qux', short='q', value='QUX')]\n[arg('baz', long, multiple, min='1', max='2')]\n[arg('rest', long='rest')]\n[arg('foo', long='foo', short='f', pattern='[a-z]+', help='foo help')]\n[arg('bar', long='bar', flag, help='a flag')]\n@opts foo bar baz='default' qux='qdef' *rest:\n    @echo foo={{ foo }}\n    @echo bar={{ bar }}\n    @echo baz={{ show(baz) }}\n    @echo qux={{ qux }}\n    @echo rest={{ show(rest) }}\n", want_stderr: "" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{},\"first\":\"opts\",\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{},\"aliases\":{},\"recipes\":{\"opts\":{\"attributes\":[{\"arg\":{\"help\":null,\"long\":null,\"max\":null,\"min\":null,\"name\":\"qux\",\"pattern\":null,\"short\":\"q\",\"value\":\"QUX\"}},{\"arg\":{\"help\":null,\"long\":\"baz\",\"max\":2,\"min\":1,\"name\":\"baz\",\"pattern\":null,\"short\":null,\"value\":null}},{\"arg\":{\"help\":null,\"long\":\"rest\",\"max\":null,\"min\":null,\"name\":\"rest\",\"pattern\":null,\"short\":null,\"value\":null}},{\"arg\":{\"help\":\"foo help\",\"long\":\"foo\",\"max\":null,\"min\":null,\"name\":\"foo\",\"pattern\":[\"[a-z]+\"],\"short\":\"f\",\"value\":null}},{\"arg\":{\"help\":\"a flag\",\"long\":\"bar\",\"max\":null,\"min\":null,\"name\":\"bar\",\"pattern\":null,\"short\":null,\"value\":null}}],\"body\":[[\"@echo foo=\",[[\"variable\",\"foo\"]]],[\"@echo bar=\",[[\"variable\",\"bar\"]]],[\"@echo baz=\",[[\"call\",\"show\",[\"variable\",\"baz\"]]]],[\"@echo qux=\",[[\"variable\",\"qux\"]]],[\"@echo rest=\",[[\"call\",\"show\",[\"variable\",\"rest\"]]]]],\"dependencies\":[],\"doc\":null,\"name\":\"opts\",\"parameters\":[{\"default\":null,\"export\":false,\"flag\":false,\"help\":\"foo help\",\"kind\":\"singular\",\"long\":\"foo\",\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"foo\",\"pattern\":[\"[a-z]+\"],\"short\":\"f\",\"value\":null},{\"default\":null,\"export\":false,\"flag\":true,\"help\":\"a flag\",\"kind\":\"singular\",\"long\":\"bar\",\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"bar\",\"pattern\":null,\"short\":null,\"value\":null},{\"default\":\"default\",\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":\"baz\",\"max\":2,\"min\":1,\"multiple\":true,\"name\":\"baz\",\"pattern\":null,\"short\":null,\"value\":null},{\"default\":\"qdef\",\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"qux\",\"pattern\":null,\"short\":\"q\",\"value\":\"QUX\"},{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"star\",\"long\":\"rest\",\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"rest\",\"pattern\":null,\"short\":null,\"value\":null}],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"opts\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":true,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":true,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-attributes-options", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-arg-pattern-errors" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n[arg('bar', pattern='BAR')]\nfoo bar:\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "BAR"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["foo", "bar"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: argument `bar` passed to recipe `foo` parameter `bar` does not match pattern `BAR`\n" },
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `foo` got 0 positional arguments but takes 1\nusage:\n    just foo bar\n" },
+            DiffInv { args: ["foo", "a", "b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: argument `a` passed to recipe `foo` parameter `bar` does not match pattern `BAR`\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-arg-pattern-errors", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-confirm" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n[confirm]\n@dangerous:\n  @echo dangerous\n\n[confirm('Really?')]\n@dangerous2:\n  @echo dangerous2\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["dangerous"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "Run recipe `dangerous`? error: recipe `dangerous` was not confirmed\n" },
+            DiffInv { args: ["dangerous"], cwd: ".", env: [], stdin: "n\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "Run recipe `dangerous`? error: recipe `dangerous` was not confirmed\n" },
+            DiffInv { args: ["dangerous"], cwd: ".", env: [], stdin: "y\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "dangerous\n", want_stderr: "Run recipe `dangerous`? echo dangerous\n" },
+            DiffInv { args: ["dangerous2"], cwd: ".", env: [], stdin: "y\n", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "dangerous2\n", want_stderr: "Really? echo dangerous2\n" },
+            DiffInv { args: ["--yes", "dangerous"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "dangerous\n", want_stderr: "echo dangerous\n" },
+            DiffInv { args: ["--dry-run", "dangerous"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "Run recipe `dangerous`? error: recipe `dangerous` was not confirmed\n" },
+            DiffInv { args: ["--show", "dangerous"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[confirm]\n@dangerous:\n    @echo dangerous\n", want_stderr: "" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    dangerous\n    dangerous2\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n[confirm]\n@dangerous:\n    @echo dangerous\n\n[confirm('Really?')]\n@dangerous2:\n    @echo dangerous2\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-confirm", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/parallel-attribute" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n[parallel]\n@p: a b\n  @echo p\n@a:\n  @sleep 0.02\n@b:\n  @sleep 0.01\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "p\n", want_stderr: "sleep 0.02\nsleep 0.01\necho p\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n[parallel]\n@p: a b\n    @echo p\n@a:\n    @sleep 0.02\n@b:\n    @sleep 0.01\n", want_stderr: "" },
+            DiffInv { args: ["--dry-run", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "sleep 0.02\nsleep 0.01\necho p\n" },
+            DiffInv { args: ["--show", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[parallel]\n@p: a b\n    @echo p\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/parallel-attribute", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/working-directory-setting" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "sub/.keep", content: "", executable: false },
+            TestFile { path: "justfile", content: "\nset working-directory := 'sub'\n\n@where:\n  @pwd\n  @echo {{invocation_directory()}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["where"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "<ROOT>/sub\n<ROOT>\n", want_stderr: "pwd\necho <ROOT>\n" },
+            DiffInv { args: ["where"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "<ROOT>/sub\n<ROOT>/sub\n", want_stderr: "pwd\necho <ROOT>/sub\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset working-directory := 'sub'\n\n@where:\n    @pwd\n    @echo {{ invocation_directory() }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/working-directory-setting", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/no-cd-setting" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "sub/justfile", content: "\nset no-cd\n@where:\n  @pwd\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["where"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "<ROOT>/sub\n", want_stderr: "pwd\n" },
+            DiffInv { args: ["--evaluate"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/no-cd-setting", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-body-escaping" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@string arg:\n  @printf '%s\\n' '{{arg}}'\n  @printf '%s\\n' \"{{arg}}\"\n  @echo '{{{{literal-braces}}}}'\n  @echo {{ \"a\\\\tb\" }}\n  @echo {{ 'single' + \"double\" }}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["string", "it's a \"test\""], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "printf '%s\\n' 'it's a \"test\"'\nsh: 1: Syntax error: Unterminated quoted string\nerror: recipe `string` failed on line 3 with exit code 2\n" },
+            DiffInv { args: ["string", "back\\slash"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "back\\slash\nback\\slash\n{{literal-braces}}}}\natb\nsingledouble\n", want_stderr: "printf '%s\\n' 'back\\slash'\nprintf '%s\\n' \"back\\slash\"\necho '{{literal-braces}}}}'\necho a\\tb\necho singledouble\n" },
+            DiffInv { args: ["string", "$$HOME `date +%Y-%m-%d` ; echo injected"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: true, norm_bin: false, want_rc: 0i32, want_stdout: "$$HOME `date +%Y-%m-%d` ; echo injected\n<ROOT>/home <DATE> ; echo injected\n{{literal-braces}}}}\natb\nsingledouble\n", want_stderr: "printf '%s\\n' '$$HOME `date +%Y-%m-%d` ; echo injected'\nprintf '%s\\n' \"$$HOME `date +%Y-%m-%d` ; echo injected\"\necho '{{literal-braces}}}}'\necho a\\tb\necho singledouble\n" },
+            DiffInv { args: ["--dry-run", "string", "x"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "printf '%s\\n' 'x'\nprintf '%s\\n' \"x\"\necho '{{literal-braces}}}}'\necho a\\tb\necho singledouble\n" },
+            DiffInv { args: ["--show", "string"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "@string arg:\n    @printf '%s\\n' '{{ arg }}'\n    @printf '%s\\n' \"{{ arg }}\"\n    @echo '{{{{literal-braces}}}}'\n    @echo {{ \"a\\\\tb\" }}\n    @echo {{ 'single' + \"double\" }}\n", want_stderr: "" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-body-escaping", files, symlinks, invs })?
+    }
+}
+
+test "diff/recipes/recipe-errors" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@a:\n  @exit 1\n@b:\n  -@exit 1\n  @echo b-continued\n@c:\n  @echo before\n  @false\n  @echo after\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "exit 1\nerror: recipe `a` failed on line 3 with exit code 1\n" },
+            DiffInv { args: ["b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "b-continued\n", want_stderr: "exit 1\necho b-continued\n" },
+            DiffInv { args: ["c"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "before\n", want_stderr: "echo before\nfalse\nerror: recipe `c` failed on line 9 with exit code 1\n" },
+            DiffInv { args: ["--no-deps", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "exit 1\nerror: recipe `a` failed on line 3 with exit code 1\n" },
+            DiffInv { args: ["--quiet", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--verbose", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "===> running recipe `a`...\nexit 1\nerror: recipe `a` failed on line 3 with exit code 1\n" },
+        ]
+        run_diff_case(DiffCase { name: "recipes/recipe-errors", files, symlinks, invs })?
+    }
+}

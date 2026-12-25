@@ -1240,9 +1240,11 @@ pub fn run_recipe(
             .None => (),
         }
     }
+    let body_cfg = cfg.clone()
+    if confirm_attr is .Some(_) && !cfg.yes { body_cfg.skip_child_stdin = true }
     let priors = recipe.priors
     run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, 0u64, priors, next_stack, mut ran)?
-    run_recipe_body(jf, md, cfg, search, recipe, scope, positional, st, next_stack)?
+    run_recipe_body(jf, md, body_cfg, search, recipe, scope, positional, st, next_stack)?
     let total_deps = recipe.deps.len()
     let fresh_ran: Vec<str> = Vec.new()
     run_dependencies(root, modules, cfg, search, jf, recipe, scope, st, recipe.deps, priors, total_deps, next_stack, mut fresh_ran)?
@@ -1459,7 +1461,7 @@ pub fn run_recipe_body(
         }
         if skip_recipes { continue }
         let env = build_child_env(jf, scope, st)
-        let cwd = match wd { .Some(w) => w.clone(), .None => "" }
+        let cwd = match wd { .Some(w) => w.clone(), .None => cfg.invocation_directory.clone() }
         if cfg.quiet {
             // still run; quiet only suppresses command echo
         }
@@ -1470,7 +1472,7 @@ pub fn run_recipe_body(
             cmd_args.push(recipe.name.clone())
             for p in positional { cmd_args.push(p.clone()) }
         }
-        let res = run_inherit(shell.program, cmd_args, cwd, env, cfg.quiet)
+        let res = run_inherit_io(shell.program, cmd_args, cwd, env, cfg.quiet, cfg.capture_child_io, cfg.skip_child_stdin)
         if res.io_error {
             fail err_runtime("recipe `${recipe.name}` could not be run because just could not find the shell `${shell.program}`: ${res.spawn_error}")
         }
@@ -1707,7 +1709,7 @@ pub fn run_script_body(
         return ()
     }
     let wd = recipe_working_directory(recipe, jf, scope, st, cfg)?
-    let cwd = match wd { .Some(w) => w.clone(), .None => "" }
+    let cwd = match wd { .Some(w) => w.clone(), .None => cfg.invocation_directory.clone() }
     if cwd.len() > 0u64 && !fs_is_dir(cwd) {
         let reason = if fs_exists(cwd) { "Not a directory" } else { "No such file or directory" }
         if is_shebang_exec {
@@ -1734,7 +1736,7 @@ pub fn run_script_body(
         program = interpreter[0].clone()
         for i in 1..interpreter.len() { cmd_args.push(interpreter[i].clone()) }
     }
-    let actual_wd = if cwd.len() > 0u64 { cwd.clone() } else { current_directory()? }
+    let actual_wd = if cwd.len() > 0u64 { cwd.clone() } else if cfg.invocation_directory.len() > 0u64 { cfg.invocation_directory.clone() } else { current_directory()? }
     let exec_args: Vec<str> = Vec.new()
     if !is_shebang_exec {
         for ii in 1..interpreter.len() { exec_args.push(interpreter[ii].clone()) }
@@ -1758,7 +1760,7 @@ pub fn run_script_body(
         for p in positional { cmd_args.push(p.clone()) }
     }
     let env = build_child_env(jf, scope, st)
-    let res = run_inherit(program, cmd_args, cwd, env, cfg.quiet)
+    let res = run_inherit_io(program, cmd_args, cwd, env, cfg.quiet, cfg.capture_child_io, cfg.skip_child_stdin)
     if res.io_error {
         fail err_runtime("recipe `${recipe.name}` could not be run: ${res.spawn_error}")
     }

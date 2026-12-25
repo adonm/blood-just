@@ -9,9 +9,13 @@ pub fn main() -> u8 {
 }
 
 pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
+    run_cli_in_dir(args, "", false)
+}
+
+pub fn run_cli_in_dir(args: Vec<str>, cwd_dir: str, capture_io: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
     match std.sys.Env.var("JUST_COMPLETE") {
         .Some(shell) => {
-            return complete_run(shell, args)
+            return complete_run_in_dir(shell, args, cwd_dir)
         },
         .None => (),
     }
@@ -27,6 +31,10 @@ pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Pr
             return 2u8
         },
     }
+    if cwd_dir.len() > 0u64 {
+        cfg.invocation_directory = cwd_dir.clone()
+    }
+    cfg.capture_child_io = capture_io
     let code = try {
         let c2 = cfg.clone()
         execute(move c2)?
@@ -548,7 +556,7 @@ pub fn edit_justfile(search: SearchInfo, cfg: Config) -> () needs { std.sys.Fs, 
         let reason = if fs_exists(wd) { "Not a directory" } else { "No such file or directory" }
         fail err_runtime("editor `$editor` invocation failed: could not access working directory `$wd`: $reason")
     }
-    let res = run_inherit(editor, args, wd, env, cfg.quiet)
+    let res = run_inherit_io(editor, args, wd, env, cfg.quiet, cfg.capture_child_io, cfg.skip_child_stdin)
     if res.io_error {
         let se = res.spawn_error.clone()
         if se == "Permission denied" { se = "Permission denied (os error 13)" }
@@ -592,7 +600,7 @@ pub fn run_arbitrary_command(
         program = binary.clone()
         for a in mut_args { cmd_args.push(a.clone()) }
     }
-    let res = run_inherit(program, cmd_args, search.working_directory, env, cfg.quiet)
+    let res = run_inherit_io(program, cmd_args, search.working_directory, env, cfg.quiet, cfg.capture_child_io, cfg.skip_child_stdin)
     if res.io_error {
         let msg = "failed to invoke `$binary`"
         for a in mut_args { msg.push(" `$a`") }

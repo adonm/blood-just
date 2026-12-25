@@ -402,6 +402,8 @@ pub struct Config {
     command: Vec<str> = [],
     subcommand_args: Vec<str> = [],
     invocation_directory: str = "",
+    capture_child_io: bool = false,
+    skip_child_stdin: bool = false,
 }
 
 @derive(Copy, std.Eq)

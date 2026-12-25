@@ -1,0 +1,267 @@
+/// Seeded randomized differential justfile generator and property tests in pure Blood.
+///
+/// Standalone (`blood test src/tests/fuzz_tests.blood`): verifies generated expression,
+/// recipe, and multi-module project justfiles parse, list, dump, serialize to JSON,
+/// format idempotently (`--fmt` then `--fmt --check`), and run without panics.
+///
+/// Live differential (`UPSTREAM_JUST=/path/to/just blood test --seeds 0:50 src/tests/fuzz_tests.blood`):
+/// runs every generated justfile through both `blood-just` and upstream `just` and asserts
+/// byte-for-byte identical exit status, stdout, and stderr across all invocations.
+namespace just
+
+priv fn fuzz_pick(mut rng: std.rand.Rng, items: Vec<str>) -> str {
+    items[rng.below(items.len())].clone()
+}
+
+priv fn fuzz_lit(s: str) -> str {
+    let out = "'"
+    out.push(s)
+    out.push("'")
+    out
+}
+
+priv fn fuzz_str_atom(mut rng: std.rand.Rng, vars: Vec<str>) -> str {
+    let atoms: Vec<str> = ["alpha", "beta", "gamma", "foo_bar", "a/b/c.txt", "  pad  ", "Hello World", "1.2.3", ""]
+    if vars.len() > 0u64 && rng.below(10u64) < 5u64 {
+        return fuzz_pick(mut rng, vars)
+    }
+    fuzz_lit(fuzz_pick(mut rng, atoms))
+}
+
+priv fn fuzz_cond(mut rng: std.rand.Rng, vars: Vec<str>, depth: u64) -> str {
+    let a = fuzz_str(mut rng, vars, depth)
+    let b = fuzz_str(mut rng, vars, depth)
+    let op = rng.below(4u64)
+    if op == 0u64 { return "$a == $b" }
+    if op == 1u64 { return "$a != $b" }
+    if op == 2u64 {
+        let pats: Vec<str> = ["^[a-z]+", "[0-9]+", "foo|bar", "a.*"]
+        return "$a =~ ${fuzz_lit(fuzz_pick(mut rng, pats))}"
+    }
+    let pats: Vec<str> = ["^[0-9]+$", "zzz"]
+    "$a !~ ${fuzz_lit(fuzz_pick(mut rng, pats))}"
+}
+
+priv fn fuzz_str(mut rng: std.rand.Rng, vars: Vec<str>, depth: u64) -> str {
+    if depth == 0u64 { return fuzz_str_atom(mut rng, vars) }
+    let kind = rng.below(10u64)
+    if kind <= 1u64 { return fuzz_str_atom(mut rng, vars) }
+    if kind == 2u64 {
+        let a = fuzz_str(mut rng, vars, depth - 1u64)
+        let b = fuzz_str(mut rng, vars, depth - 1u64)
+        return "($a + $b)"
+    }
+    if kind == 3u64 {
+        let a = fuzz_str(mut rng, vars, depth - 1u64)
+        let b = fuzz_str(mut rng, vars, depth - 1u64)
+        return "($a / $b)"
+    }
+    if kind == 4u64 {
+        let c = fuzz_cond(mut rng, vars, depth - 1u64)
+        let t = fuzz_str(mut rng, vars, depth - 1u64)
+        let e = fuzz_str(mut rng, vars, depth - 1u64)
+        return "(if $c { $t } else { $e })"
+    }
+    if kind == 5u64 {
+        let fns: Vec<str> = ["uppercase", "lowercase", "capitalize", "kebabcase", "snakecase", "uppercamelcase", "lowercamelcase", "titlecase", "trim", "trim_start", "trim_end", "quote", "clean", "sha256", "blake3", "encode_uri_component"]
+        let f = fuzz_pick(mut rng, fns)
+        let a = fuzz_str(mut rng, vars, depth - 1u64)
+        return "$f($a)"
+    }
+    if kind == 6u64 {
+        let a = fuzz_str(mut rng, vars, depth - 1u64)
+        let from = fuzz_lit(fuzz_pick(mut rng, ["a", "e", " ", "_"]))
+        let to = fuzz_lit(fuzz_pick(mut rng, ["X", "-", ""]))
+        return "replace($a, $from, $to)"
+    }
+    if kind == 7u64 {
+        let a = fuzz_str(mut rng, vars, depth - 1u64)
+        let b = fuzz_str(mut rng, vars, depth - 1u64)
+        return "join($a, $b)"
+    }
+    if kind == 8u64 {
+        let a = fuzz_str(mut rng, vars, depth - 1u64)
+        let aff = fuzz_lit(fuzz_pick(mut rng, ["-", ".txt", "pre_"]))
+        let f = if rng.below(2u64) == 0u64 { "append" } else { "prepend" }
+        return "$f($aff, $a)"
+    }
+    let a = fuzz_str(mut rng, vars, depth - 1u64)
+    "trim_start_match($a, 'a')"
+}
+
+priv fn fuzz_gen_expr_justfile(mut rng: std.rand.Rng) -> str {
+    let lines: Vec<str> = []
+    if rng.below(2u64) == 0u64 { lines.push("set unstable") }
+    let vars: Vec<str> = []
+    let count = 3u64 + rng.below(5u64)
+    for i in 0..count {
+        let v = "v${u64_str(i)}"
+        let expr = fuzz_str(mut rng, vars, 2u64)
+        lines.push("$v := $expr")
+        vars.push(v)
+    }
+    lines.push("")
+    lines.push("@show:")
+    for v in vars {
+        lines.push("  @printf '%s=%s\\n' '$v' '{{$v}}'")
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+priv fn fuzz_gen_recipe_justfile(mut rng: std.rand.Rng) -> str {
+    let lines: Vec<str> = []
+    if rng.below(2u64) == 0u64 { lines.push("set export") }
+    if rng.below(2u64) == 0u64 { lines.push("set positional-arguments") }
+    lines.push("base := 'val'")
+    lines.push("")
+    let rcount = 3u64 + rng.below(4u64)
+    for i in 0..rcount {
+        let name = "r${u64_str(i)}"
+        if rng.below(2u64) == 0u64 { lines.push("# doc for $name") }
+        if rng.below(3u64) == 0u64 { lines.push("[group('g${u64_str(i % 2u64)}')]") }
+        let hdr = "@$name"
+        let has_arg = i > 0u64 && rng.below(2u64) == 0u64
+        if has_arg {
+            hdr.push(" a='def'")
+        }
+        hdr.push(":")
+        if i > 0u64 && rng.below(2u64) == 0u64 {
+            hdr.push(" r0")
+        }
+        lines.push(hdr)
+        if has_arg {
+            lines.push("  @echo $name {{a}} {{base}}")
+        } else {
+            lines.push("  @echo $name {{base}}")
+        }
+        lines.push("")
+    }
+    lines.push("alias a0 := r0")
+    "${std.text.join(lines, "\n")}\n"
+}
+
+priv fn fuzz_gen_project(mut rng: std.rand.Rng) -> Vec<TestFile> {
+    let sub_jf = "sub_var := 'from_sub'\n\n# sub recipe\n@ping arg='ok':\n  @echo sub:{{sub_var}}:{{arg}}\n"
+    let imp_jf = "imp_var := 'from_imp'\n\n@helper:\n  @echo imp:{{imp_var}}\n"
+    let root_lines: Vec<str> = [
+        "import 'imp.just'",
+        "mod sub",
+        "root_var := imp_var + '_root'",
+        "",
+        "# run all",
+        "@all: helper",
+        "  @echo root:{{root_var}}",
+        "",
+        "alias p := sub::ping",
+    ]
+    if rng.below(2u64) == 0u64 {
+        root_lines.push("")
+        root_lines.push("[group('ops')]")
+        root_lines.push("@extra x='1':")
+        root_lines.push("  @echo extra:{{x}}")
+    }
+    [
+        TestFile { path: "justfile", content: "${std.text.join(root_lines, "\n")}\n", executable: false },
+        TestFile { path: "imp.just", content: imp_jf, executable: false },
+        TestFile { path: "sub.just", content: sub_jf, executable: false },
+    ]
+}
+
+priv fn fuzz_check_project(name: str, files: Vec<TestFile>, inv_args: Vec<Vec<str>>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.test.Asserts } fails { std.sys.IoError } {
+    let td = std.r#test.TempDir.with_prefix("bjust-fuzz")?
+    defer { std.r#test.TempDir.close_quiet(move td) }
+    let root = std.r#test.TempDir.path(td)
+    let resolved_root = try { std.sys.Fs.resolve(root)? } catch { std.sys.IoError { .. } => root.clone() }
+    let work_b = path_join(resolved_root, "blood")
+    test_populate_fixture(work_b, files, [])?
+
+    let upstream_bin = std.sys.Env.var("UPSTREAM_JUST") ?? ""
+    let work_u = path_join(resolved_root, "upstream")
+    if upstream_bin.len() > 0u64 {
+        test_populate_fixture(work_u, files, [])?
+    }
+    let host_path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
+
+    for idx in 0..inv_args.len() {
+        let args = inv_args[idx]
+        let got = test_run_just(work_b, args, ".", [], "")?
+        let got_out = replace_all(got.stdout, work_b, "<ROOT>")
+        let got_err = replace_all(got.stderr, work_b, "<ROOT>")
+
+        if upstream_bin.len() > 0u64 {
+            std.sys.Fs.make_dir_all(path_join(work_u, "home"))?
+            std.sys.Fs.make_dir_all(path_join(work_u, "tmp"))?
+            let u_env = test_base_env_pairs(work_u, host_path, [])
+            let up = test_run_binary(upstream_bin, args, work_u, u_env, "")?
+            let up_out = replace_all(up.stdout, work_u, "<ROOT>")
+            let up_err = replace_all(up.stderr, work_u, "<ROOT>")
+            std.test.assert_eq("$name[$idx] rc vs upstream", got.rc, up.rc)
+            std.test.assert_eq("$name[$idx] stdout vs upstream", got_out, up_out)
+            std.test.assert_eq("$name[$idx] stderr vs upstream", got_err, up_err)
+        } else {
+            // Standalone invariants: valid generated justfiles must succeed (except --fmt --check which may exit 1)
+            if !(args.len() >= 2u64 && args[0] == "--fmt" && args[1] == "--check") {
+                std.test.assert_eq("$name[$idx] rc", got.rc, 0i32)
+            }
+        }
+    }
+    // Format idempotence check in standalone mode
+    if upstream_bin.len() == 0u64 {
+        let r_fmt = test_run_just(work_b, ["--fmt", "--unstable"], ".", [], "")?
+        std.test.assert_eq("$name fmt rc", r_fmt.rc, 0i32)
+        let r_chk = test_run_just(work_b, ["--fmt", "--check", "--unstable"], ".", [], "")?
+        std.test.assert_eq("$name fmt idempotent rc", r_chk.rc, 0i32)
+    }
+}
+
+test "fuzz/random-expr" (seed: u64) {
+    provide { std.sys.Host } {
+        let rng = std.rand.seeded(seed ^ 0x11111111u64)
+        let jf = fuzz_gen_expr_justfile(mut rng)
+        let files: Vec<TestFile> = [TestFile { path: "justfile", content: jf, executable: false }]
+        let invs: Vec<Vec<str>> = [
+            ["--unstable", "--list"],
+            ["--unstable", "--evaluate"],
+            ["--unstable", "--dump"],
+            ["--unstable", "--dump", "--dump-format", "json"],
+            ["--unstable", "show"],
+        ]
+        fuzz_check_project("fuzz/expr/$seed", files, invs)?
+    }
+}
+
+test "fuzz/random-recipe" (seed: u64) {
+    provide { std.sys.Host } {
+        let rng = std.rand.seeded(seed ^ 0x22222222u64)
+        let jf = fuzz_gen_recipe_justfile(mut rng)
+        let files: Vec<TestFile> = [TestFile { path: "justfile", content: jf, executable: false }]
+        let invs: Vec<Vec<str>> = [
+            ["--list"],
+            ["--summary"],
+            ["--groups"],
+            ["--dump"],
+            ["--dump", "--dump-format", "json"],
+            ["--fmt", "--check"],
+            ["r0"],
+            ["a0"],
+        ]
+        fuzz_check_project("fuzz/recipe/$seed", files, invs)?
+    }
+}
+
+test "fuzz/random-project" (seed: u64) {
+    provide { std.sys.Host } {
+        let rng = std.rand.seeded(seed ^ 0x33333333u64)
+        let files = fuzz_gen_project(mut rng)
+        let invs: Vec<Vec<str>> = [
+            ["--list", "--list-submodules"],
+            ["--summary"],
+            ["--dump"],
+            ["--dump", "--dump-format", "json"],
+            ["all"],
+            ["p", "hi"],
+            ["sub", "ping"],
+        ]
+        fuzz_check_project("fuzz/project/$seed", files, invs)?
+    }
+}

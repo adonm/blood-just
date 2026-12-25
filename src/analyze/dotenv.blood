@@ -425,7 +425,7 @@ pub fn load_dotenv(
                 let ex = make_extra(.None, jf, search, env_vars, parent, cfg.overrides, workdir, jf.path)
                 let scope = empty_scope()
                 let env = build_child_env(jf, scope, EvalState { cfg: cfg.clone(), ex, depth: 0u64, const_only: false })
-                let res = run_capture_shell(shell, command, workdir, env, cfg.quiet)
+                let res = run_capture_shell_io(shell, command, workdir, env, cfg.quiet, cfg.capture_child_io)
                 if res.io_error {
                     fail err_runtime("dotenv command `$command` failed: ${res.spawn_error}")
                 }

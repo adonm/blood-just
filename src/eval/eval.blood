@@ -254,7 +254,7 @@ priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, d
                 fail err_runtime("backtick could not be run: could not access working directory `${base.ex.working_dir}`: $reason")
             }
             let env = build_child_env(jf, scope, base)
-            let res = run_capture_shell(shell, contents, base.ex.working_dir, env, base.cfg.quiet)
+            let res = run_capture_shell_io(shell, contents, base.ex.working_dir, env, base.cfg.quiet, base.cfg.capture_child_io)
             let lt = source_line(jf.text, line + 1u64)
             if res.io_error {
                 let msg = "backtick could not be run because just could not find the shell `$shell_prog`:\n${res.spawn_error}"

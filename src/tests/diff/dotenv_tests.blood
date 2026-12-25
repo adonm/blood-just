@@ -1,0 +1,182 @@
+/// Migrated differential conformance tests: `dotenv` (11 cases).
+namespace just
+
+test "diff/dotenv/dotenv-load" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dotenv-load\n\n@show:\n  @echo \"$$A|$$B|$$C\"\n  @echo \"{{env('A')}}\"\n", executable: false },
+            TestFile { path: ".env", content: "A=1\nB=two words\nC='quoted'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: failed to parse dotenv file `<ROOT>/.env`: unquoted whitespace\n  │\n2 │ B=two words\n  │      ^\n" },
+            DiffInv { args: ["--no-dotenv", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$A|$$B|$$C\"\nsh: 1: A: parameter not set\nerror: recipe `show` failed on line 5 with exit code 2\n" },
+            DiffInv { args: ["--dotenv-path", ".env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: failed to parse dotenv file `<ROOT>/.env`: unquoted whitespace\n  │\n2 │ B=two words\n  │      ^\n" },
+            DiffInv { args: ["--dotenv-filename", ".env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: failed to parse dotenv file `<ROOT>/.env`: unquoted whitespace\n  │\n2 │ B=two words\n  │      ^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset dotenv-load\n\n@show:\n    @echo \"$$A|$$B|$$C\"\n    @echo \"{{ env('A') }}\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-load", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-not-loaded-by-default" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "@show:\n  @echo \"$${A:-unset}\"\n", executable: false },
+            TestFile { path: ".env", content: "A=file\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "unset\n", want_stderr: "echo \"$${A:-unset}\"\n" },
+            DiffInv { args: ["show"], cwd: ".", env: [("A", "env")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "env\n", want_stderr: "echo \"$${A:-unset}\"\n" },
+            DiffInv { args: ["--dotenv-filename", ".env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "file\n", want_stderr: "echo \"$${A:-unset}\"\n" },
+            DiffInv { args: ["--dotenv-path", ".env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "file\n", want_stderr: "echo \"$${A:-unset}\"\n" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-not-loaded-by-default", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-filename-path-required" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dotenv-filename := 'custom.env'\nset dotenv-required\n\n@show:\n  @echo \"$$X\"\n", executable: false },
+            TestFile { path: "custom.env", content: "X=custom\n", executable: false },
+            TestFile { path: "conf/other.env", content: "X=other\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "custom\n", want_stderr: "echo \"$$X\"\n" },
+            DiffInv { args: ["--no-dotenv", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$X\"\nsh: 1: X: parameter not set\nerror: recipe `show` failed on line 6 with exit code 2\n" },
+            DiffInv { args: ["--dotenv-filename", "other.env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: dotenv file not found\n" },
+            DiffInv { args: ["--dotenv-path", "conf/other.env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "other\n", want_stderr: "echo \"$$X\"\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-filename-path-required", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-required-missing" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set dotenv-required\n@show:\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: dotenv file not found\n" },
+            DiffInv { args: ["--no-dotenv", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hi\n", want_stderr: "echo hi\n" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-required-missing", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-override" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dotenv-load\nset dotenv-override\n\n@show:\n  @echo $$KEY\n", executable: false },
+            TestFile { path: ".env", content: "KEY=file\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [("KEY", "environment")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "file\n", want_stderr: "echo $$KEY\n" },
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "file\n", want_stderr: "echo $$KEY\n" },
+            DiffInv { args: ["--no-dotenv", "show"], cwd: ".", env: [("KEY", "environment")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "environment\n", want_stderr: "echo $$KEY\n" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-override", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-no-override" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dotenv-load\n\n@show:\n  @echo $$KEY\n", executable: false },
+            TestFile { path: ".env", content: "KEY=file\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [("KEY", "environment")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "environment\n", want_stderr: "echo $$KEY\n" },
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "file\n", want_stderr: "echo $$KEY\n" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-no-override", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-command" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dotenv-command := 'printf \"CMD_VAR=from-command\\nOTHER=2\\n\"'\n\n@show:\n  @echo \"$$CMD_VAR|$$OTHER\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "from-command|2\n", want_stderr: "echo \"$$CMD_VAR|$$OTHER\"\n" },
+            DiffInv { args: ["--no-dotenv", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$CMD_VAR|$$OTHER\"\nsh: 1: CMD_VAR: parameter not set\nerror: recipe `show` failed on line 5 with exit code 2\n" },
+            DiffInv { args: ["--dry-run", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo \"$$CMD_VAR|$$OTHER\"\n" },
+            DiffInv { args: ["--dotenv-command", "printf 'CMD_VAR=from-cli\\nOTHER=3\\n'", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "from-cli|3\n", want_stderr: "echo \"$$CMD_VAR|$$OTHER\"\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset dotenv-command := 'printf \"CMD_VAR=from-command\\nOTHER=2\\n\"'\n\n@show:\n    @echo \"$$CMD_VAR|$$OTHER\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-command", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-attribute" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n[dotenv(path='.foo.env')]\n@show:\n  @echo $$KEY\n", executable: false },
+            TestFile { path: ".foo.env", content: "KEY=attribute\n", executable: false },
+            TestFile { path: ".env", content: "KEY=wrong\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "attribute\n", want_stderr: "echo $$KEY\n" },
+            DiffInv { args: ["--no-dotenv", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo $$KEY\nsh: 1: KEY: parameter not set\nerror: recipe `show` failed on line 4 with exit code 2\n" },
+            DiffInv { args: ["--dotenv-path", ".env", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "attribute\n", want_stderr: "echo $$KEY\n" },
+            DiffInv { args: ["--show", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[dotenv(path='.foo.env')]\n@show:\n    @echo $$KEY\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\n[dotenv(path='.foo.env')]\n@show:\n    @echo $$KEY\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-attribute", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-attribute-missing" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "[dotenv(path='.missing.env')]\n@show:\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: I/O error at `<ROOT>/.missing.env`: No such file or directory (os error 2)\n" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-attribute-missing", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-parent-dir" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "", executable: false },
+            TestFile { path: ".env", content: "KEY=ROOT\n", executable: false },
+            TestFile { path: "sub/justfile", content: "set dotenv-load\n@show:\n  @echo $${KEY:-unset}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ROOT\n", want_stderr: "echo $${KEY:-unset}\n" },
+            DiffInv { args: ["show"], cwd: "sub", env: [("KEY", "env")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "env\n", want_stderr: "echo $${KEY:-unset}\n" },
+            DiffInv { args: ["--dotenv-path", "../.env", "show"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ROOT\n", want_stderr: "echo $${KEY:-unset}\n" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-parent-dir", files, symlinks, invs })?
+    }
+}
+
+test "diff/dotenv/dotenv-parsing" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dotenv-load\n\n@show:\n  @echo \"{{env('PLAIN', 'unset')}}|{{env('EXPORTED', 'unset')}}|{{env('QUOTED', 'unset')}}|{{env('SPACED', 'unset')}}|{{env('COMMENTED', 'unset')}}\"\n", executable: false },
+            TestFile { path: ".env", content: "# comment line\nPLAIN=value\nexport EXPORTED=exported-value\nQUOTED=\"quoted value\"\nSPACED= spaced value\nCOMMENTED=foo # trailing\nEMPTY=\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: failed to parse dotenv file `<ROOT>/.env`: unquoted whitespace\n  │\n5 │ SPACED= spaced value\n  │               ^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset dotenv-load\n\n@show:\n    @echo \"{{ env('PLAIN', 'unset') }}|{{ env('EXPORTED', 'unset') }}|{{ env('QUOTED', 'unset') }}|{{ env('SPACED', 'unset') }}|{{ env('COMMENTED', 'unset') }}\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "dotenv/dotenv-parsing", files, symlinks, invs })?
+    }
+}

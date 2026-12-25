@@ -1,0 +1,328 @@
+/// Migrated differential conformance tests: `errors` (23 cases).
+namespace just
+
+test "diff/errors/error-undefined-variable" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := y\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `y` not defined\n ——▶ justfile:1:6\n  │\n1 │ x := y\n  │      ^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `y` not defined\n ——▶ justfile:1:6\n  │\n1 │ x := y\n  │      ^\n" },
+            DiffInv { args: ["--color", "always"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "\u{1b}[1;31merror\u{1b}[0m: \u{1b}[1mvariable `y` not defined\u{1b}[0m\n \u{1b}[1;34m——▶\u{1b}[0m justfile:1:6\n  \u{1b}[1;34m│\u{1b}[0m\n\u{1b}[1;34m1 │\u{1b}[0m x := y\n  \u{1b}[1;34m│\u{1b}[0m      \u{1b}[1;31m^\u{1b}[0m\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-undefined-variable", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-unknown-function" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := no_such_function('a')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `no_such_function`\n ——▶ justfile:1:6\n  │\n1 │ x := no_such_function('a')\n  │      ^^^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-unknown-function", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-function-arity" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := replace('a')\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: function `replace` called with 1 argument but takes 3\n ——▶ justfile:1:6\n  │\n1 │ x := replace('a')\n  │      ^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: function `replace` called with 1 argument but takes 3\n ——▶ justfile:1:6\n  │\n1 │ x := replace('a')\n  │      ^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-function-arity", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-function-invalid-value" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := uppercase(['a', 'b'])\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: list literals require `set lists`\n ——▶ justfile:1:16\n  │\n1 │ x := uppercase(['a', 'b'])\n  │                ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-function-invalid-value", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-missing-colon" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo\n  echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: expected '*', ':', '$$', identifier, or '+', but found end of line\n ——▶ justfile:1:4\n  │\n1 │ foo\n  │    ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-missing-colon", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-bad-indentation" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n  echo a\n echo b\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe line has inconsistent leading whitespace, started with `␠␠` but found line with `␠`\n ——▶ justfile:3:1\n  │\n3 │  echo b\n  │ ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-bad-indentation", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-mixed-indentation" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n\techo a\n  echo b\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe line has inconsistent leading whitespace, started with `␉` but found line with `␠␠`\n ——▶ justfile:3:1\n  │\n3 │   echo b\n  │ ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-mixed-indentation", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-unterminated-string" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := 'abc\ndefault:\n  echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: unterminated string\n ——▶ justfile:1:6\n  │\n1 │ x := 'abc\n  │      ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-unterminated-string", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-invalid-escape" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := \"\\q\"\ndefault:\n  echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `\\q` is not a valid escape sequence\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\q\"\n  │      ^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-invalid-escape", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-unexpected-token" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := @\ndefault:\n  echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: expected backtick, '!', '[', identifier, '(', '/', or string, but found '@'\n ——▶ justfile:1:6\n  │\n1 │ x := @\n  │      ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-unexpected-token", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-duplicate-parameter" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo a a:\n  @echo {{a}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `foo` has duplicate parameter `a`\n ——▶ justfile:1:7\n  │\n1 │ foo a a:\n  │       ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-duplicate-parameter", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-alias-unknown-target" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "alias a := missing\nfoo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: alias `a` has an unknown target `missing`\n ——▶ justfile:1:7\n  │\n1 │ alias a := missing\n  │       ^\n" },
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: alias `a` has an unknown target `missing`\n ——▶ justfile:1:7\n  │\n1 │ alias a := missing\n  │       ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-alias-unknown-target", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-unknown-attribute" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "[no-such-attribute]\nfoo:\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: unknown attribute `no-such-attribute`\n ——▶ justfile:1:2\n  │\n1 │ [no-such-attribute]\n  │  ^^^^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-unknown-attribute", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-duplicate-attribute" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "[linux]\n[linux]\nfoo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: attribute `linux` first used on line 1 is duplicated on line 2\n ——▶ justfile:2:2\n  │\n2 │ [linux]\n  │  ^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-duplicate-attribute", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-invalid-attribute-arg" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "[private('x')]\nfoo:\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: attribute `private` got 1 argument but takes 0 arguments\n ——▶ justfile:1:2\n  │\n1 │ [private('x')]\n  │  ^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-invalid-attribute-arg", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-invalid-recipe-name" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:::\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: expected '*', ':', '$$', identifier, or '+', but found '::'\n ——▶ justfile:1:4\n  │\n1 │ foo:::\n  │    ^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-invalid-recipe-name", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-parameter-default-uses-later" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "@foo a b=c c='x':\n  @echo {{b}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "1"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `c` not defined\n ——▶ justfile:1:10\n  │\n1 │ @foo a b=c c='x':\n  │          ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-parameter-default-uses-later", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-module-missing" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "mod absent\nfoo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for module `absent`\n ——▶ justfile:1:5\n  │\n1 │ mod absent\n  │     ^^^^^^\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for module `absent`\n ——▶ justfile:1:5\n  │\n1 │ mod absent\n  │     ^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-module-missing", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-module-path-syntax" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "mod foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [":foo::foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for module `foo`\n ——▶ justfile:1:5\n  │\n1 │ mod foo\n  │     ^^^\n" },
+            DiffInv { args: ["foo::"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for module `foo`\n ——▶ justfile:1:5\n  │\n1 │ mod foo\n  │     ^^^\n" },
+            DiffInv { args: ["foo::missing"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for module `foo`\n ——▶ justfile:1:5\n  │\n1 │ mod foo\n  │     ^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-module-path-syntax", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/error-recursion" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := `exit 20`\nfoo:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 20i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 20\n ——▶ justfile:1:6\n  │\n1 │ x := `exit 20`\n  │      ^^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 20i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 20\n ——▶ justfile:1:6\n  │\n1 │ x := `exit 20`\n  │      ^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/error-recursion", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/cli-error-unknown-option" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--definitely-unknown"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: unexpected argument '--definitely-unknown' found\n\n  tip: a similar argument exists: '--init'\n  tip: to pass '--definitely-unknown' as a value, use '-- --definitely-unknown'\n\nUsage: just --init [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["-Z"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: unexpected argument '-Z' found\n\n  tip: to pass '-Z' as a value, use '-- -Z'\n\nUsage: just [OPTIONS] [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--list", "--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: the argument '--list [<MODULE>...]' cannot be used with '--dump'\n\nUsage: just --list [<MODULE>...] [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--justfile"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: a value is required for '--justfile <JUSTFILE>' but none was supplied\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--dump-format", "bogus", "--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value 'bogus' for '--dump-format <FORMAT>'\n  [possible values: json, just]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--evaluate-format", "bogus", "--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value 'bogus' for '--evaluate-format <FORMAT>'\n  [possible values: just, shell]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--color", "bogus", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value 'bogus' for '--color <COLOR>'\n  [possible values: always, auto, never]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--alias-style", "bogus", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value 'bogus' for '--alias-style <ALIAS_STYLE>'\n  [possible values: left, right, separate]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--check"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: the following required arguments were not provided:\n  <--fmt|--fmt-files <FILE>...>\n\nUsage: just --check <--fmt|--fmt-files <FILE>...> [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/cli-error-unknown-option", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/cli-error-conflicting-commands" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--summary", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: the argument '--summary' cannot be used with '--list [<MODULE>...]'\n\nUsage: just --summary [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--list", "--show", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: the argument '--list [<MODULE>...]' cannot be used with '--show <RECIPE_PATH>...'\n\nUsage: just --list [<MODULE>...] [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--evaluate", "--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: the argument '--evaluate' cannot be used with '--dump'\n\nUsage: just --evaluate [ARGUMENTS]...\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--dry-run", "--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo\n", want_stderr: "" },
+            DiffInv { args: ["--group", "g", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "errors/cli-error-conflicting-commands", files, symlinks, invs })?
+    }
+}
+
+test "diff/errors/cli-env-defaults" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n  @echo foo\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [("JUST_COLOR", "always"), ("JUST_QUIET", "1")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value '1' for '--quiet'\n  [possible values: true, false]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: [], cwd: ".", env: [("JUST_UNSTABLE", "1"), ("JUST_DRY_RUN", "1")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value '1' for '--dry-run'\n  [possible values: true, false]\n\nFor more information, try '--help'.\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [("JUST_LIST_HEADING", "Recipes!"), ("JUST_LIST_PREFIX", "* ")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Recipes!* foo\n", want_stderr: "" },
+            DiffInv { args: ["--list"], cwd: ".", env: [("JUST_JUSTFILE_NAME", "custom.just")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: no justfile found\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [("JUST_DUMP_FORMAT", "json")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{},\"first\":\"foo\",\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{},\"aliases\":{},\"recipes\":{\"foo\":{\"attributes\":[],\"body\":[[\"@echo foo\"]],\"dependencies\":[],\"doc\":null,\"name\":\"foo\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":false,\"namepath\":\"foo\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [("JUST_EVALUATE_FORMAT", "shell")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["missing"], cwd: ".", env: [("JUST_ALLOW_MISSING", "1")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "error: invalid value '1' for '--allow-missing'\n  [possible values: true, false]\n\nFor more information, try '--help'.\n" },
+        ]
+        run_diff_case(DiffCase { name: "errors/cli-env-defaults", files, symlinks, invs })?
+    }
+}

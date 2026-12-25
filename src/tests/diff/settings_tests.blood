@@ -1,0 +1,385 @@
+/// Migrated differential conformance tests: `settings` (26 cases).
+namespace just
+
+test "diff/settings/setting-export-unexport" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nexport A := 'a'\nB := 'b'\nunexport B\n\n@show $$P='param':\n  @echo \"($${A:-unset}|$${B:-unset}|$$U|$$P|{{A}}|{{B}}|{{P}})\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [("B", "from-env"), ("U", "unrelated")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable B is both exported and unexported\n ——▶ justfile:3:1\n  │\n3 │ B := 'b'\n  │ ^\n" },
+            DiffInv { args: ["show", "arg"], cwd: ".", env: [("B", "from-env"), ("U", "unrelated")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable B is both exported and unexported\n ——▶ justfile:3:1\n  │\n3 │ B := 'b'\n  │ ^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable B is both exported and unexported\n ——▶ justfile:3:1\n  │\n3 │ B := 'b'\n  │ ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-export-unexport", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-unexport-environment" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nunexport JUST_TEST_VARIABLE\n\n@show:\n  @echo \"$${JUST_TEST_VARIABLE:-unset}\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [("JUST_TEST_VARIABLE", "from-env")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "unset\n", want_stderr: "echo \"$${JUST_TEST_VARIABLE:-unset}\"\n" },
+            DiffInv { args: ["--command", "sh", "-c", "printf %s \"$${JUST_TEST_VARIABLE:-unset}\""], cwd: ".", env: [("JUST_TEST_VARIABLE", "from-env")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "unset", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-unexport-environment", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-export-unexport-conflict" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset export\nC := 'c'\nunexport C\n@show:\n  @echo \"$$C\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable C is both exported and unexported\n ——▶ justfile:3:1\n  │\n3 │ C := 'c'\n  │ ^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable C is both exported and unexported\n ——▶ justfile:3:1\n  │\n3 │ C := 'c'\n  │ ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-export-unexport-conflict", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-unexport-only" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nunexport B\n@show:\n  @echo \"($${B:-unset})|$$A\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [("A", "a-env"), ("B", "b-env")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "(unset)|a-env\n", want_stderr: "echo \"($${B:-unset})|$$A\"\n" },
+            DiffInv { args: ["--command", "sh", "-c", "printf '%s|%s' \"$${A:-unset}\" \"$${B:-unset}\""], cwd: ".", env: [("A", "a-env"), ("B", "b-env")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a-env|unset", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-unexport-only", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-positional-arguments" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset positional-arguments\n\n@foo a b='two' *rest:\n  @echo \"$$1|$$2|$$3|$$4\"\n  @echo \"{{a}}|{{b}}|{{quote(rest)}}\"\n  @echo {{`printf \"bt=%s\" \"$$1\"`}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "one"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$1|$$2|$$3|$$4\"\nfoo: 1: 3: parameter not set\nerror: recipe `foo` failed on line 5 with exit code 2\n" },
+            DiffInv { args: ["foo", "one", "TWO"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "", want_stderr: "echo \"$$1|$$2|$$3|$$4\"\nfoo: 1: 3: parameter not set\nerror: recipe `foo` failed on line 5 with exit code 2\n" },
+            DiffInv { args: ["foo", "one", "TWO", "three", "four"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 2i32, want_stdout: "one|TWO|three|four\none|TWO|'three four'\n", want_stderr: "echo \"$$1|$$2|$$3|$$4\"\necho \"one|TWO|'three four'\"\nsh: 1: 1: parameter not set\nerror: backtick failed with exit code 2\n ——▶ justfile:7:11\n  │\n7 │   @echo {{`printf \"bt=%s\" \"$$1\"`}}\n  │           ^^^^^^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset positional-arguments\n\n@foo a b='two' *rest:\n    @echo \"$$1|$$2|$$3|$$4\"\n    @echo \"{{ a }}|{{ b }}|{{ quote(rest) }}\"\n    @echo {{ `printf \"bt=%s\" \"$$1\"` }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-positional-arguments", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-indentation-spaces" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set indentation := '  '\n\nfoo:\n  echo a\n  if true; then\n    echo b\n  fi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe line has extra leading whitespace\n ——▶ justfile:6:3\n  │\n6 │     echo b\n  │   ^^^^^^^^\n" },
+            DiffInv { args: ["--fmt", "--check"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe line has extra leading whitespace\n ——▶ justfile:6:3\n  │\n6 │     echo b\n  │   ^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-indentation-spaces", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-indentation-tabs" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n\techo a\n\tif true; then\n\t\techo b\n\tfi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe line has extra leading whitespace\n ——▶ justfile:4:2\n  │\n4 │         echo b\n  │     ^^^^^^^^^^\n" },
+            DiffInv { args: ["--fmt", "--check"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: " foo:\n-\techo a\n-\tif true; then\n-\t\techo b\n-\tfi\n+    echo a\n+    if true; then\n+    \techo b\n+    fi\n", want_stderr: "error: formatted file `<ROOT>/justfile` differs from original\n" },
+            DiffInv { args: ["--fmt", "--indentation", "    "], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe line has extra leading whitespace\n ——▶ justfile:4:5\n  │\n4 │         echo b\n  │     ^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-indentation-tabs", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-lazy" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset lazy\n\nunused := `exit 1`\nused := 'ok'\n\n@show:\n  @echo {{used}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ok\n", want_stderr: "echo ok\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 1\n ——▶ justfile:4:11\n  │\n4 │ unused := `exit 1`\n  │           ^^^^^^^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset lazy\n\nunused := `exit 1`\nused := 'ok'\n\n@show:\n    @echo {{ used }}\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate", "used"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ok", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-lazy", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-lazy-used-failure" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset lazy\n\nx := `exit 1`\n\n@show:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 1\n ——▶ justfile:4:6\n  │\n4 │ x := `exit 1`\n  │      ^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 1\n ——▶ justfile:4:6\n  │\n4 │ x := `exit 1`\n  │      ^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-lazy-used-failure", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-allow-duplicate" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset allow-duplicate-recipes\nset allow-duplicate-variables\n\nx := 'first'\nx := 'second'\n\n@foo:\n  @echo one\n\n@foo:\n  @echo two\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"second\"\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset allow-duplicate-recipes\nset allow-duplicate-variables\n\nx := 'first'\nx := 'second'\n\n@foo:\n    @echo one\n\n@foo:\n    @echo two\n", want_stderr: "" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    foo\n", want_stderr: "" },
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "two\n", want_stderr: "echo two\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-allow-duplicate", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/duplicate-recipe-error" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "foo:\n  @echo one\nfoo:\n  @echo two\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `foo` first defined on line 1 is redefined on line 3\n ——▶ justfile:3:1\n  │\n3 │ foo:\n  │ ^^^\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `foo` first defined on line 1 is redefined on line 3\n ——▶ justfile:3:1\n  │\n3 │ foo:\n  │ ^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/duplicate-recipe-error", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/duplicate-variable-error" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "x := 'one'\nx := 'two'\ndefault:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["default"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `x` has multiple definitions\n ——▶ justfile:2:1\n  │\n2 │ x := 'two'\n  │ ^\n" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `x` has multiple definitions\n ——▶ justfile:2:1\n  │\n2 │ x := 'two'\n  │ ^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/duplicate-variable-error", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-ignore-comments" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset ignore-comments\n\nfoo:\n  # {{ error('must not evaluate') }}\n  echo something-useful\n  # comment continuation \\\n  echo after\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "something-useful\nafter\n", want_stderr: "echo something-useful\necho after\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset ignore-comments\n\nfoo:\n    # {{ error('must not evaluate') }}\n    echo something-useful\n    # comment continuation \\\n    echo after\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-ignore-comments", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-ignore-comments-false" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset ignore-comments := false\n\nfoo:\n  # comment continuation \\\n  echo after\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "# comment continuation echo after\n" },
+            DiffInv { args: ["--dry-run", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "# comment continuation echo after\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-ignore-comments-false", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-default-list" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset default-list\n\nfoo:\n  @echo foo\n\nbar:\n  @echo bar\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    bar\n    foo\n", want_stderr: "" },
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo\n", want_stderr: "" },
+            DiffInv { args: ["bar"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "bar\n", want_stderr: "" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    bar\n    foo\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset default-list\n\nfoo:\n    @echo foo\n\nbar:\n    @echo bar\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-default-list", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-quiet-no-exit-message" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset quiet\nset no-exit-message\n\nfoo:\n  echo hello\n\n[no-quiet]\n@loud:\n  echo loud\n\nfails:\n  @exit 6\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hello\n", want_stderr: "" },
+            DiffInv { args: ["loud"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "loud\n", want_stderr: "" },
+            DiffInv { args: ["fails"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 6i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--quiet", "loud"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "" },
+            DiffInv { args: ["--verbose", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "hello\n", want_stderr: "===> running recipe `foo`...\necho hello\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset quiet\nset no-exit-message\n\nfoo:\n    echo hello\n\n[no-quiet]\n@loud:\n    echo loud\n\nfails:\n    @exit 6\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-quiet-no-exit-message", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-shell" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset shell := ['sh', '-eu', '-c']\n\nx := `printf from-backtick`\n\n@foo:\n  echo \"$$0|$$1\"\n  echo \"{{x}}\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `arg`\n" },
+            DiffInv { args: ["--shell", "sh", "--shell-arg", "-c", "foo", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `arg`\n" },
+            DiffInv { args: ["--shell", "sh", "--shell-arg", "-c", "--clear-shell-args", "foo", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `arg`\n" },
+            DiffInv { args: ["--shell", "sh", "--shell-arg", "-eu", "--shell-arg", "-c", "foo", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `arg`\n" },
+            DiffInv { args: ["--shell", "nonexistent-shell-xyz", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: backtick could not be run because just could not find the shell `nonexistent-shell-xyz`:\nNo such file or directory (os error 2)\n ——▶ justfile:4:6\n  │\n4 │ x := `printf from-backtick`\n  │      ^^^^^^^^^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset shell := ['sh', '-eu', '-c']\n\nx := `printf from-backtick`\n\n@foo:\n    echo \"$$0|$$1\"\n    echo \"{{ x }}\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-shell", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-shell-clear-args" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\n@foo:\n  @echo \"$$0|$$1|$$2\"\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--shell", "sh", "--shell-arg", "-c", "--clear-shell-args", "foo", "one", "two"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `one`\n" },
+            DiffInv { args: ["--shell", "sh", "--shell-arg", "-eu", "--shell-arg", "-c", "--clear-shell-args", "foo", "one", "two"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `one`\n" },
+            DiffInv { args: ["--clear-shell-args", "foo", "one", "two"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `one`\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-shell-clear-args", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-dry-run-all" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dry-run := 'all'\n\nx := `echo backtick`\n\nfoo y=`echo default`:\n  echo {{x}} {{y}}\n  echo {{shell('echo fn')}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "backtick default\nfn\n", want_stderr: "echo backtick default\necho fn\n" },
+            DiffInv { args: ["--dry-run", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo `echo backtick` `echo default`\necho shell(\"echo fn\")\n" },
+            DiffInv { args: ["foo", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "backtick arg\nfn\n", want_stderr: "echo backtick arg\necho fn\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset dry-run := 'all'\n\nx := `echo backtick`\n\nfoo y=`echo default`:\n    echo {{ x }} {{ y }}\n    echo {{ shell('echo fn') }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-dry-run-all", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-dry-run-recipes" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset dry-run := 'recipes'\n\nx := `echo backtick`\n\nfoo y=`echo default`:\n  echo {{x}} {{y}}\n  echo {{shell('echo fn')}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "backtick default\nfn\n", want_stderr: "echo backtick default\necho fn\n" },
+            DiffInv { args: ["--dry-run", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "echo backtick default\necho fn\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-dry-run-recipes", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-dry-run-invalid" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set dry-run := 'nope'\nfoo:\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid `dry-run` setting `nope`: expected `all` or `recipes`\n ——▶ justfile:1:16\n  │\n1 │ set dry-run := 'nope'\n  │                ^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-dry-run-invalid", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-minimum-version" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set minimum-version := '1.60.0'\nfoo:\n  @echo ok\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "ok\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "set minimum-version := '1.60.0'\nfoo:\n    @echo ok\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-minimum-version", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-minimum-version-too-new" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set minimum-version := '999.0.0'\nfoo:\n  @echo ok\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile requires just 999.0.0 or later, but using 1.60.0\n ——▶ justfile:1:24\n  │\n1 │ set minimum-version := '999.0.0'\n  │                        ^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-minimum-version-too-new", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-conflicts" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set dotenv-command := 'true'\nset dotenv-path := '.env'\nfoo:\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `dotenv-command` set on line 1 is incompatible with `dotenv-path`\n ——▶ justfile:2:5\n  │\n2 │ set dotenv-path := '.env'\n  │     ^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-conflicts", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-working-directory-and-no-cd-conflict" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set working-directory := '.'\nset no-cd\nfoo:\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `working-directory` set on line 1 is incompatible with `no-cd`\n ——▶ justfile:2:5\n  │\n2 │ set no-cd\n  │     ^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-working-directory-and-no-cd-conflict", files, symlinks, invs })?
+    }
+}
+
+test "diff/settings/setting-unknown" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set no-such-setting\nfoo:\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: unknown setting `no-such-setting`\n ——▶ justfile:1:5\n  │\n1 │ set no-such-setting\n  │     ^^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "settings/setting-unknown", files, symlinks, invs })?
+    }
+}

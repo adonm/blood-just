@@ -1,0 +1,385 @@
+/// Migrated differential conformance tests: `modules` (20 cases).
+namespace just
+
+test "diff/modules/modules-external" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nmod foo\nmod custom 'custom/bar.just'\nmod? missing\nmod? present\n\nalias root_alias := foo::foo\n", executable: false },
+            TestFile { path: "foo.just", content: "\nx := 'FX'\nmod child\n\n[group('fg')]\n@foo:\n  @echo foo {{x}} {{module_path()}}\n\n@rec a='z':\n  @echo rec {{a}}\n\nalias f := foo\n", executable: false },
+            TestFile { path: "child.just", content: "\n@c:\n  @echo child {{module_path()}} {{module_directory()}}\n", executable: false },
+            TestFile { path: "custom/bar.just", content: "\n@hello:\n  @echo bar-hello {{module_path()}}\n", executable: false },
+            TestFile { path: "present.just", content: "\n@p:\n  @echo present\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo FX foo\n", want_stderr: "echo foo FX foo\n" },
+            DiffInv { args: ["foo", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo FX foo\n", want_stderr: "echo foo FX foo\n" },
+            DiffInv { args: ["foo", "rec", "value"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "rec value\n", want_stderr: "echo rec value\n" },
+            DiffInv { args: ["foo::foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo FX foo\n", want_stderr: "echo foo FX foo\n" },
+            DiffInv { args: ["foo::rec", "value"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "rec value\n", want_stderr: "echo rec value\n" },
+            DiffInv { args: ["root_alias"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo FX foo\n", want_stderr: "echo foo FX foo\n" },
+            DiffInv { args: ["root_alias", "rec", "value"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `rec`\n" },
+            DiffInv { args: ["custom", "hello"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "bar-hello custom\n", want_stderr: "echo bar-hello custom\n" },
+            DiffInv { args: ["custom::hello"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "bar-hello custom\n", want_stderr: "echo bar-hello custom\n" },
+            DiffInv { args: ["foo", "child", "c"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "child foo::child <ROOT>\n", want_stderr: "echo child foo::child <ROOT>\n" },
+            DiffInv { args: ["foo::child::c"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "child foo::child <ROOT>\n", want_stderr: "echo child foo::child <ROOT>\n" },
+            DiffInv { args: ["foo", "f"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "foo FX foo\n", want_stderr: "echo foo FX foo\n" },
+            DiffInv { args: ["missing"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: optional module `missing` is absent\n" },
+            DiffInv { args: ["missing::x"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: optional module `missing` is absent\n" },
+            DiffInv { args: ["present", "p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "present\n", want_stderr: "echo present\n" },
+            DiffInv { args: ["present::p"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "present\n", want_stderr: "echo present\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    root_alias  # alias for `foo::foo`\n    custom ...\n    foo ...\n    present ...\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--list-submodules"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    root_alias # alias for `foo::foo`\n    custom:\n        hello\n\n    foo:\n        rec a='z'\n        child:\n            c\n\n        [fg]\n        foo       # [alias: f]\n\n    present:\n        p\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--unsorted"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    root_alias  # alias for `foo::foo`\n    foo ...\n    custom ...\n    present ...\n", want_stderr: "" },
+            DiffInv { args: ["--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "custom::hello foo::foo foo::rec foo::child::c present::p\n", want_stderr: "" },
+            DiffInv { args: ["--summary", "--list-submodules"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "custom::hello foo::foo foo::rec foo::child::c present::p\n", want_stderr: "" },
+            DiffInv { args: ["--groups"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Recipe groups:\n", want_stderr: "" },
+            DiffInv { args: ["--show", "foo::foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "[group('fg')]\n@foo:\n    @echo foo {{ x }} {{ module_path() }}\n", want_stderr: "" },
+            DiffInv { args: ["--show", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `foo`\n" },
+            DiffInv { args: ["--usage", "foo::foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just foo::foo\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "foo", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just foo foo\n", want_stderr: "" },
+            DiffInv { args: ["--usage", "foo::rec"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just foo::rec [a]\n\nArguments:\n  [a] [default: 'z']\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nmod foo\nmod custom 'custom/bar.just'\nmod? missing\nmod? present\n\nalias root_alias := foo::foo\n", want_stderr: "" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{},\"first\":null,\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{\"custom\":{\"assignments\":{},\"first\":\"hello\",\"doc\":null,\"groups\":[],\"module_path\":\"custom\",\"modules\":{},\"aliases\":{},\"recipes\":{\"hello\":{\"attributes\":[],\"body\":[[\"@echo bar-hello \",[[\"call\",\"module_path\"]]]],\"dependencies\":[],\"doc\":null,\"name\":\"hello\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"custom::hello\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/custom/bar.just\",\"unexports\":[],\"warnings\":[]},\"foo\":{\"assignments\":{\"x\":{\"eager\":false,\"export\":false,\"name\":\"x\",\"private\":false,\"value\":\"FX\"}},\"first\":\"foo\",\"doc\":null,\"groups\":[],\"module_path\":\"foo\",\"modules\":{\"child\":{\"assignments\":{},\"first\":\"c\",\"doc\":null,\"groups\":[],\"module_path\":\"foo::child\",\"modules\":{},\"aliases\":{},\"recipes\":{\"c\":{\"attributes\":[],\"body\":[[\"@echo child \",[[\"call\",\"module_path\"]],\" \",[[\"call\",\"module_directory\"]]]],\"dependencies\":[],\"doc\":null,\"name\":\"c\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"foo::child::c\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/child.just\",\"unexports\":[],\"warnings\":[]}},\"aliases\":{\"f\":{\"attributes\":[],\"name\":\"f\",\"target\":\"foo\"}},\"recipes\":{\"foo\":{\"attributes\":[{\"group\":\"fg\"}],\"body\":[[\"@echo foo \",[[\"variable\",\"x\"]],\" \",[[\"call\",\"module_path\"]]]],\"dependencies\":[],\"doc\":null,\"name\":\"foo\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"foo::foo\",\"shebang\":false},\"rec\":{\"attributes\":[],\"body\":[[\"@echo rec \",[[\"variable\",\"a\"]]]],\"dependencies\":[],\"doc\":null,\"name\":\"rec\",\"parameters\":[{\"default\":\"z\",\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"a\",\"pattern\":null,\"short\":null,\"value\":null}],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"foo::rec\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/foo.just\",\"unexports\":[],\"warnings\":[]},\"present\":{\"assignments\":{},\"first\":\"p\",\"doc\":null,\"groups\":[],\"module_path\":\"present\",\"modules\":{},\"aliases\":{},\"recipes\":{\"p\":{\"attributes\":[],\"body\":[[\"@echo present\"]],\"dependencies\":[],\"doc\":null,\"name\":\"p\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"present::p\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/present.just\",\"unexports\":[],\"warnings\":[]}},\"aliases\":{\"root_alias\":{\"attributes\":[],\"name\":\"root_alias\",\"target\":\"foo\"}},\"recipes\":{},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"FX\"\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-external", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-inline" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nmod math::\n  x := 'M'\n  @add a b:\n    @echo {{a + b}}\n  mod nested::\n    @deep:\n      @echo {{module_path()}} {{x}}\n    x := 'NESTED'\n\n@root:\n  @echo root\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--unstable", "math", "add", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "12\n", want_stderr: "echo 12\n" },
+            DiffInv { args: ["--unstable", "math::add", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "12\n", want_stderr: "echo 12\n" },
+            DiffInv { args: ["--unstable", "math", "nested", "deep"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "math::nested NESTED\n", want_stderr: "echo math::nested NESTED\n" },
+            DiffInv { args: ["--unstable", "math::nested::deep"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "math::nested NESTED\n", want_stderr: "echo math::nested NESTED\n" },
+            DiffInv { args: ["--unstable", "root"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "root\n", want_stderr: "echo root\n" },
+            DiffInv { args: ["--unstable", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    root\n    math ...\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--list", "--list-submodules"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    root\n    math:\n        add a b\n        nested:\n            deep\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nmod math::\n    x := 'M'\n    @add a b:\n        @echo {{ a + b }}\n    mod nested::\n        @deep:\n            @echo {{ module_path() }} {{ x }}\n        x := 'NESTED'\n\n@root:\n    @echo root\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "{\"assignments\":{},\"first\":\"root\",\"doc\":null,\"groups\":[],\"module_path\":\"\",\"modules\":{\"math\":{\"assignments\":{\"x\":{\"eager\":false,\"export\":false,\"name\":\"x\",\"private\":false,\"value\":\"M\"}},\"first\":\"add\",\"doc\":null,\"groups\":[],\"module_path\":\"math\",\"modules\":{\"nested\":{\"assignments\":{\"x\":{\"eager\":false,\"export\":false,\"name\":\"x\",\"private\":false,\"value\":\"NESTED\"}},\"first\":\"deep\",\"doc\":null,\"groups\":[],\"module_path\":\"math::nested\",\"modules\":{},\"aliases\":{},\"recipes\":{\"deep\":{\"attributes\":[],\"body\":[[\"@echo \",[[\"call\",\"module_path\"]],\" \",[[\"variable\",\"x\"]]]],\"dependencies\":[],\"doc\":null,\"name\":\"deep\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"math::nested::deep\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}},\"aliases\":{},\"recipes\":{\"add\":{\"attributes\":[],\"body\":[[\"@echo \",[[\"concatenate\",[\"variable\",\"a\"],[\"variable\",\"b\"]]]]],\"dependencies\":[],\"doc\":null,\"name\":\"add\",\"parameters\":[{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"a\",\"pattern\":null,\"short\":null,\"value\":null},{\"default\":null,\"export\":false,\"flag\":false,\"help\":null,\"kind\":\"singular\",\"long\":null,\"max\":null,\"min\":null,\"multiple\":false,\"name\":\"b\",\"pattern\":null,\"short\":null,\"value\":null}],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"math::add\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}},\"aliases\":{},\"recipes\":{\"root\":{\"attributes\":[],\"body\":[[\"@echo root\"]],\"dependencies\":[],\"doc\":null,\"name\":\"root\",\"parameters\":[],\"priors\":0,\"private\":false,\"quiet\":true,\"namepath\":\"root\",\"shebang\":false}},\"settings\":{\"allow_duplicate_recipes\":false,\"allow_duplicate_variables\":false,\"default_list\":false,\"default_script\":false,\"dotenv_command\":[],\"dotenv_filename\":null,\"dotenv_load\":false,\"dotenv_override\":false,\"dotenv_path\":null,\"dotenv_required\":false,\"dry_run\":\"all\",\"export\":false,\"fallback\":false,\"guards\":false,\"ignore_comments\":false,\"indentation\":null,\"lazy\":false,\"lists\":false,\"no_cd\":false,\"no_exit_message\":false,\"positional_arguments\":false,\"quiet\":false,\"script_interpreter\":null,\"shell\":null,\"tempdir\":null,\"unstable\":false,\"windows_powershell\":false,\"windows_shell\":null,\"working_directory\":null},\"source\":\"<ROOT>/justfile\",\"unexports\":[],\"warnings\":[]}\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--usage", "math::add"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Usage: just math::add a b\n\nArguments:\n  a\n  b\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-inline", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-inline-nested-set-unstable" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\n\nmod math::\n  @add a b:\n    @echo {{a + b}}\n  mod nested::\n    @deep:\n      @echo deep\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["math", "add", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: inline modules are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["math::nested::deep"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: inline modules are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["--list", "--list-submodules"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: inline modules are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-inline-nested-set-unstable", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-inline-top-level-set-unstable" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\n\nmod math::\n  @add a b:\n    @echo {{a + b}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["math", "add", "1", "2"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "12\n", want_stderr: "echo 12\n" },
+            DiffInv { args: ["--list", "--list-submodules"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    math:\n        add a b\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset unstable\n\nmod math::\n    @add a b:\n        @echo {{ a + b }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-inline-top-level-set-unstable", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-inline-unstable" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "mod foo::\n  bar:\n    @echo bar\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: [], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: inline modules are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["--unstable"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile contains no recipes\n" },
+            DiffInv { args: ["--unstable", "foo", "bar"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "bar\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-inline-unstable", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-optional-disabled" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nmod? absent\n\na: absent::x\n  @echo a\n\nb:\n  @echo b\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "b\n", want_stderr: "" },
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `a` depends on absent module `absent`\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    b\n", want_stderr: "" },
+            DiffInv { args: ["--allow-missing", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `a` depends on absent module `absent`\n" },
+            DiffInv { args: ["--allow-missing", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    b\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nmod? absent\n\na: absent::x\n    @echo a\n\nb:\n    @echo b\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-optional-disabled", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-conditional-platform" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\n\n[unix]\nmod platform::\n  @run:\n    @echo unix\n\n[windows]\nmod platform::\n  @run:\n    @echo windows\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["platform", "run"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "unix\n", want_stderr: "echo unix\n" },
+            DiffInv { args: ["--list", "--list-submodules"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    platform:\n        run\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset unstable\n\n[unix]\nmod platform::\n    @run:\n        @echo unix\n\n[windows]\nmod platform::\n    @run:\n        @echo windows\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-conditional-platform", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/modules-dir-search" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "mod foo\n", executable: false },
+            TestFile { path: "foo/mod.just", content: "mod bar\n@f:\n  @echo f\n", executable: false },
+            TestFile { path: "foo/bar.just", content: "@b:\n  @echo b {{module_path()}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo", "f"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "f\n", want_stderr: "echo f\n" },
+            DiffInv { args: ["foo::bar::b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "b foo::bar\n", want_stderr: "echo b foo::bar\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "mod foo\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/modules-dir-search", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nimport 'imports/common.just'\nimport? 'imports/missing.just'\nimport 'imports/vars.just'\n\n@main:\n  @echo main {{var}} {{upper('x')}}\n", executable: false },
+            TestFile { path: "imports/common.just", content: "\nimport 'nested.just'\n\n@helper:\n  @echo imported-helper\n\nalias h := helper\n", executable: false },
+            TestFile { path: "imports/nested.just", content: "\n@nested:\n  @echo nested\n", executable: false },
+            TestFile { path: "imports/vars.just", content: "\nvar := 'V'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["helper"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["h"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["nested"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--list", "--unsorted"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--show", "main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--dump", "--dump-format", "json"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: call to undefined function `upper`\n ——▶ justfile:7:24\n  │\n7 │   @echo main {{var}} {{upper('x')}}\n  │                        ^^^^^\n" },
+            DiffInv { args: ["--fmt"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "", want_stderr: "wrote justfile to `<ROOT>/justfile`\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports-user-function-summary" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "import 'vars.just'\n@main:\n  @echo {{f('x')}}\n", executable: false },
+            TestFile { path: "vars.just", content: "f(a) := a + '-f'\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "main\n", want_stderr: "" },
+            DiffInv { args: ["main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: user-defined functions are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["--unstable", "--summary"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "main\n", want_stderr: "" },
+            DiffInv { args: ["--unstable", "main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x-f\n", want_stderr: "echo x-f\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports-user-function-summary", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports-override-allowed" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset allow-duplicate-recipes\nset allow-duplicate-variables\n\nf := 'root'\nimport 'base.just'\n\n@helper:\n  @echo root-helper\n\n@main:\n  @echo {{f}}\n", executable: false },
+            TestFile { path: "base.just", content: "\nf := 'base'\n\n@helper:\n  @echo base-helper\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["helper"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "root-helper\n", want_stderr: "echo root-helper\n" },
+            DiffInv { args: ["main"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "root\n", want_stderr: "echo root\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    helper\n    main\n", want_stderr: "" },
+            DiffInv { args: ["--evaluate"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "f := \"root\"\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset allow-duplicate-recipes\nset allow-duplicate-variables\n\nf := 'root'\nimport 'base.just'\n\n@helper:\n    @echo root-helper\n\n@main:\n    @echo {{ f }}\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports-override-allowed", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports-override-and-dup" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nimport 'base.just'\n\n@helper:\n  @echo root-helper\n", executable: false },
+            TestFile { path: "base.just", content: "\n@helper:\n  @echo base-helper\n@only:\n  @echo only\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["helper"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `helper` first defined on line 2 is redefined on line 4\n ——▶ justfile:4:2\n  │\n4 │ @helper:\n  │  ^^^^^^\n" },
+            DiffInv { args: ["only"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `helper` first defined on line 2 is redefined on line 4\n ——▶ justfile:4:2\n  │\n4 │ @helper:\n  │  ^^^^^^\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `helper` first defined on line 2 is redefined on line 4\n ——▶ justfile:4:2\n  │\n4 │ @helper:\n  │  ^^^^^^\n" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: recipe `helper` first defined on line 2 is redefined on line 4\n ——▶ justfile:4:2\n  │\n4 │ @helper:\n  │  ^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports-override-and-dup", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports-glob" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nset unstable\nimport glob 'conf/*.just'\nimport? glob 'optional/*.just'\n", executable: false },
+            TestFile { path: "conf/a.just", content: "@a:\n  @echo A\n", executable: false },
+            TestFile { path: "conf/b.just", content: "@b:\n  @echo B\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "A\n", want_stderr: "echo A\n" },
+            DiffInv { args: ["b"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "B\n", want_stderr: "echo B\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    a\n    b\n", want_stderr: "" },
+            DiffInv { args: ["--list", "--unsorted"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    a\n    b\n", want_stderr: "" },
+            DiffInv { args: ["--dump"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "\nset unstable\nimport glob 'conf/*.just'\nimport? glob 'optional/*.just'\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports-glob", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports-glob-unstable" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "import glob 'conf/*.just'\n", executable: false },
+            TestFile { path: "conf/a.just", content: "@a:\n  @echo A\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: glob imports are currently unstable, invoke `just` with `--unstable`, set the `JUST_UNSTABLE` environment variable, or add `set unstable` to your `justfile` to enable unstable features\n" },
+            DiffInv { args: ["--unstable", "a"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "A\n", want_stderr: "echo A\n" },
+            DiffInv { args: ["--unstable", "--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    a\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports-glob-unstable", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/imports-glob-missing" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "set unstable\nimport glob 'conf/*.just'\ndefault:\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["default"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for import\n ——▶ justfile:2:13\n  │\n2 │ import glob 'conf/*.just'\n  │             ^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/imports-glob-missing", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/import-missing-error" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "import 'missing.just'\ndefault:\n  @echo hi\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["default"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for import\n ——▶ justfile:1:8\n  │\n1 │ import 'missing.just'\n  │        ^^^^^^^^^^^^^^\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: could not find source file for import\n ——▶ justfile:1:8\n  │\n1 │ import 'missing.just'\n  │        ^^^^^^^^^^^^^^\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/import-missing-error", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/overrides-cli" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "\nx := 'default'\ny := x + '-y'\nz := `exit 1`\n\n@show a='A':\n  @echo {{x}} {{y}} {{z}} {{a}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["x=cli", "z=Z", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli cli-y Z A\n", want_stderr: "echo cli cli-y Z A\n" },
+            DiffInv { args: ["--set", "x", "cli", "--set", "z", "Z", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli cli-y Z A\n", want_stderr: "echo cli cli-y Z A\n" },
+            DiffInv { args: ["x=cli", "z=Z", "show", "arg"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli cli-y Z arg\n", want_stderr: "echo cli cli-y Z arg\n" },
+            DiffInv { args: ["x=a=b", "z=Z", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "a=b a=b-y Z A\n", want_stderr: "echo a=b a=b-y Z A\n" },
+            DiffInv { args: ["unknown=1", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `unknown` overridden on the command line but not present in justfile\n" },
+            DiffInv { args: ["x=cli", "y=two", "z=Z", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli two Z A\n", want_stderr: "echo cli two Z A\n" },
+            DiffInv { args: ["0::x=bad", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid override path `0::x`\n" },
+            DiffInv { args: ["--set", "0::x", "bad", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: invalid override path `0::x`\n" },
+            DiffInv { args: ["--set", "x", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: backtick failed with exit code 1\n ——▶ justfile:4:6\n  │\n4 │ z := `exit 1`\n  │      ^^^^^^^^\n" },
+            DiffInv { args: ["--evaluate", "x=cli", "z=Z"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "x := \"cli\"\ny := \"cli-y\"\nz := \"Z\"\n", want_stderr: "" },
+            DiffInv { args: ["--dump", "x=cli", "z=Z"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: `--dump` used with unexpected overrides: `x=cli` and `z=Z`\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/overrides-cli", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/overrides-modules" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "mod foo\n", executable: false },
+            TestFile { path: "foo.just", content: "\nx := 'a'\n@show:\n  @echo {{x}}\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["foo::x=cli", "foo::show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli\n", want_stderr: "echo cli\n" },
+            DiffInv { args: ["--set", "foo::x", "cli", "foo", "show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli\n", want_stderr: "echo cli\n" },
+            DiffInv { args: ["foo::x=cli", "foo"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "cli\n", want_stderr: "echo cli\n" },
+            DiffInv { args: ["foo::nope=cli", "foo::show"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: variable `foo::nope` overridden on the command line but not present in justfile\n" },
+            DiffInv { args: ["foo::show", "foo::x=cli"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `foo::x=cli`\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/overrides-modules", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/fallback-search" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "root:\n  @echo root\n", executable: false },
+            TestFile { path: "sub/justfile", content: "set fallback\nsub:\n  @echo sub\n", executable: false },
+            TestFile { path: "sub/deep/.keep", content: "", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["root"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "root\n", want_stderr: "" },
+            DiffInv { args: ["root"], cwd: "sub/deep", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "root\n", want_stderr: "" },
+            DiffInv { args: ["sub"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "sub\n", want_stderr: "" },
+            DiffInv { args: ["--list"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    sub\n", want_stderr: "" },
+            DiffInv { args: ["--verbose", "root"], cwd: "sub", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "root\n", want_stderr: "Trying ../justfile\n===> running recipe `root`...\necho root\n" },
+            DiffInv { args: ["--list"], cwd: "sub/deep", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    sub\n", want_stderr: "" },
+        ]
+        run_diff_case(DiffCase { name: "modules/fallback-search", files, symlinks, invs })?
+    }
+}
+
+test "diff/modules/global-fallback" {
+    provide { std.sys.Host } {
+        let files: Vec<TestFile> = [
+            TestFile { path: "justfile", content: "local:\n  @echo local\n", executable: false },
+            TestFile { path: "global.just", content: "global:\n  @echo global\n", executable: false },
+        ]
+        let symlinks: Vec<TestSymlink> = []
+        let invs: Vec<DiffInv> = [
+            DiffInv { args: ["--global-fallback-justfile", "global.just", "global"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `global`\nDid you mean `local`?\n" },
+            DiffInv { args: ["--global-fallback-justfile", "global.just", "local"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "local\n", want_stderr: "" },
+            DiffInv { args: ["global"], cwd: ".", env: [("JUST_GLOBAL_FALLBACK_JUSTFILE", "global.just")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `global`\nDid you mean `local`?\n" },
+            DiffInv { args: ["--list"], cwd: ".", env: [("JUST_GLOBAL_FALLBACK_JUSTFILE", "global.just")], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 0i32, want_stdout: "Available recipes:\n    local\n", want_stderr: "" },
+            DiffInv { args: ["--global-fallback-justfile", "missing.just", "global"], cwd: ".", env: [], stdin: "", norm_uuid: false, norm_ts: false, norm_bin: false, want_rc: 1i32, want_stdout: "", want_stderr: "error: justfile does not contain recipe `global`\nDid you mean `local`?\n" },
+        ]
+        run_diff_case(DiffCase { name: "modules/global-fallback", files, symlinks, invs })?
+    }
+}

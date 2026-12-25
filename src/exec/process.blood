@@ -109,19 +109,20 @@ pub fn build_command(program: str, args: Vec<str>, cwd: str, env: Vec<str>) -> s
     cmd
 }
 
-/// Run a child with stdout captured, stderr and stdin inherited.
-pub fn run_capture(
+/// Run a child with stdout captured, stderr and stdin inherited (or stderr captured in-process).
+pub fn run_capture_io(
     program: str,
     args: Vec<str>,
     cwd: str,
     env: Vec<str>,
     quiet: bool,
+    capture_io: bool,
 ) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
     let cmd = build_command(program, args, cwd, env)
     let opts = std.sys.SpawnOptions {
         stdin: .Inherit,
         stdout: .Capture,
-        stderr: if quiet { .Null } else { .Inherit },
+        stderr: if quiet { .Null } else if capture_io { .Capture } else { .Inherit },
         own_group: false,
         reset_sigpipe: true,
     }
@@ -139,6 +140,9 @@ pub fn run_capture(
             return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
+    if capture_io && !quiet && output.stderr.len() > 0u64 {
+        stderr_write(output.stderr)
+    }
     let exit = output.status
     match exit {
         .Code { code } => CaptureResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, stdout: output.stdout.clone(), stderr: output.stderr.clone(), spawn_error: "", io_error: false },
@@ -147,19 +151,66 @@ pub fn run_capture(
     }
 }
 
-/// Run a child with inherited standard streams and wait for it.
-pub fn run_inherit(
+pub fn run_capture(
     program: str,
     args: Vec<str>,
     cwd: str,
     env: Vec<str>,
     quiet: bool,
+) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
+    run_capture_io(program, args, cwd, env, quiet, false)
+}
+
+/// Run a child with inherited standard streams (or captured and forwarded to Stdio in-process).
+pub fn run_inherit_io(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Vec<str>,
+    quiet: bool,
+    capture_io: bool,
+    skip_stdin: bool,
 ) -> ExitResult needs { std.sys.Process, std.sys.Stdio } {
     let cmd = build_command(program, args, cwd, env)
+    if !capture_io {
+        let opts = std.sys.SpawnOptions {
+            stdin: .Inherit,
+            stdout: if quiet { .Null } else { .Inherit },
+            stderr: if quiet { .Null } else { .Inherit },
+            own_group: false,
+            reset_sigpipe: true,
+        }
+        let child = try {
+            std.sys.spawn_io(cmd, opts)?
+        } catch {
+            std.sys.IoError { kind, path } => {
+                return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+            },
+        }
+        let exit = try {
+            child.close_exit()?
+        } catch {
+            std.sys.IoError { kind, path } => {
+                return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+            },
+        }
+        return match exit {
+            .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, unknown: false, spawn_error: "", io_error: false },
+            .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), unknown: false, spawn_error: "", io_error: false },
+            .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: true, spawn_error: "", io_error: false },
+        }
+    }
+    let stdin_buf = std.bytes.Bytes.new()
+    if !skip_stdin {
+        loop {
+            let nread = try { std.sys.Stdio.read_in(mut stdin_buf)? } catch { std.sys.IoError { .. } => 0u64 }
+            if nread == 0u64 { break }
+        }
+    }
     let opts = std.sys.SpawnOptions {
-        stdin: .Inherit,
-        stdout: if quiet { .Null } else { .Inherit },
-        stderr: if quiet { .Null } else { .Inherit },
+        stdin: .Pipe,
+        stdout: if quiet { .Null } else { .Capture },
+        stderr: if quiet { .Null } else { .Capture },
         own_group: false,
         reset_sigpipe: true,
     }
@@ -170,18 +221,50 @@ pub fn run_inherit(
             return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
-    let exit = try {
-        child.close_exit()?
+    if stdin_buf.len() > 0u64 {
+        try { child.write_all(stdin_buf.view_of())? } catch { std.sys.IoError { .. } => () }
+    }
+    child.close_stdin()
+    let output = try {
+        child.close()?
     } catch {
         std.sys.IoError { kind, path } => {
             return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
-    match exit {
+    if !quiet {
+        if output.stdout.len() > 0u64 { write_stdout(output.stdout) }
+        if output.stderr.len() > 0u64 { stderr_write(output.stderr) }
+    }
+    match output.status {
         .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, unknown: false, spawn_error: "", io_error: false },
         .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), unknown: false, spawn_error: "", io_error: false },
         .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: true, spawn_error: "", io_error: false },
     }
+}
+
+pub fn run_inherit(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Vec<str>,
+    quiet: bool,
+) -> ExitResult needs { std.sys.Process, std.sys.Stdio } {
+    run_inherit_io(program, args, cwd, env, quiet, false, false)
+}
+
+pub fn run_capture_shell_io(
+    shell: Shell,
+    command: str,
+    cwd: str,
+    env: Vec<str>,
+    quiet: bool,
+    capture_io: bool,
+) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
+    let args: Vec<str> = Vec.new()
+    for a in shell.args { args.push(a.clone()) }
+    args.push(command.clone())
+    run_capture_io(shell.program, args, cwd, env, quiet, capture_io)
 }
 
 pub fn run_capture_shell(
@@ -191,10 +274,7 @@ pub fn run_capture_shell(
     env: Vec<str>,
     quiet: bool,
 ) -> CaptureResult needs { std.sys.Process, std.sys.Stdio } {
-    let args: Vec<str> = Vec.new()
-    for a in shell.args { args.push(a.clone()) }
-    args.push(command.clone())
-    run_capture(shell.program, args, cwd, env, quiet)
+    run_capture_shell_io(shell, command, cwd, env, quiet, false)
 }
 
 pub fn split_shebang(line: str) -> Option<(str, Option<str>)> {
