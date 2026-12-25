@@ -369,17 +369,7 @@ pub fn call_builtin(
         let s = arg_str(args, 0u64, name)?
         let out: Vec<str> = Vec.new()
         if n == 1u64 {
-            let cur = ""
-            let i = 0u64
-            while i < s.len() {
-                let b = s.byte(i)
-                if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
-                    if cur.len() > 0u64 { out.push(cur.clone()); cur.clear() }
-                } else { cur.push_byte(b) }
-                i += 1u64
-            }
-            if cur.len() > 0u64 { out.push(cur) }
-            return Value { elements: out }
+            return Value { elements: split_whitespace_vec(s) }
         }
         let sep = arg_str(args, 1u64, name)?
         if sep.len() == 0u64 {
@@ -562,19 +552,7 @@ pub fn call_builtin(
             return Value { elements: out }
         }
         let s = v.join()
-        let cur = ""
-        let i = 0u64
-        while i < s.len() {
-            let b = s.byte(i)
-            if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
-                if cur.len() > 0u64 {
-                    if name == "append" { out.push("${cur}${affix}") } else { out.push("${affix}${cur}") }
-                    cur.clear()
-                }
-            } else { cur.push_byte(b) }
-            i += 1u64
-        }
-        if cur.len() > 0u64 {
+        for cur in split_whitespace_vec(s) {
             if name == "append" { out.push("${cur}${affix}") } else { out.push("${affix}${cur}") }
         }
         return Value.one(join_elements(Value { elements: out }, " ".clone()))
@@ -647,21 +625,15 @@ pub fn call_builtin(
     }
     if name == "lowercase" {
         count_arity(name, n, 1u64, 1u64)?
-        return Value.one(ascii_lower(arg_str(args, 0u64, name)?))
+        return Value.one(lowercase_str(arg_str(args, 0u64, name)?))
     }
     if name == "uppercase" {
         count_arity(name, n, 1u64, 1u64)?
-        return Value.one(ascii_upper(arg_str(args, 0u64, name)?))
+        return Value.one(uppercase_str(arg_str(args, 0u64, name)?))
     }
     if name == "capitalize" {
         count_arity(name, n, 1u64, 1u64)?
-        let s = arg_str(args, 0u64, name)?
-        let low = ascii_lower(s.clone())
-        if low.len() == 0u64 { return Value.one(low) }
-        let first = ascii_upper(low[0u64..1u64].clone())
-        let out = first
-        if low.len() > 1u64 { out.push(low[1u64..low.len()].clone()) }
-        return Value.one(out)
+        return Value.one(capitalize_str(arg_str(args, 0u64, name)?))
     }
     if name == "snakecase" || name == "kebabcase" || name == "shoutysnakecase" || name == "shoutykebabcase" || name == "lowercamelcase" || name == "uppercamelcase" || name == "titlecase" {
         count_arity(name, n, 1u64, 1u64)?
@@ -810,13 +782,32 @@ pub fn shell_takes_name(program: str) -> bool {
     b == "sh" || b == "bash" || b == "zsh" || b == "dash" || b == "ksh" || b == "ash"
 }
 
-pub fn ascii_upper(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 97u8 && b <= 122u8 { out.push_byte(b - 32u8) } else { out.push_byte(b) }
+pub fn split_whitespace_vec(s: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let i = 0u64
+    let in_word = false
+    let start = 0u64
+    while i < s.len() {
+        let res = utf8_codepoint(s, i)
+        if scalar_is_whitespace(res.0) {
+            if in_word { out.push(s[start..i].clone()); in_word = false }
+        } else if !in_word {
+            start = i
+            in_word = true
+        }
+        i += res.1
     }
+    if in_word { out.push(s[start..s.len()].clone()) }
     out
+}
+
+pub fn scalar_is_whitespace(cp: u32) -> bool {
+    if cp < 128u32 { return cp == 32u32 || (cp >= 9u32 && cp <= 13u32) }
+    std.text.is_whitespace(std.text.Char(cp))
+}
+
+pub fn ascii_upper(s: str) -> str {
+    std.text.ascii_upper_str(s)
 }
 
 pub fn show_value(v: Value) -> str {
@@ -835,20 +826,21 @@ pub fn show_value(v: Value) -> str {
 }
 
 pub fn show_element(s: str) -> str {
-    let out = "\""
+    let out = std.bytes.Bytes.with_capacity(s.len() + 2u64)
+    out.push_byte(34u8)
     let i = 0u64
     while i < s.len() {
         let b = s.byte(i)
-        if b == 9u8 { out.push("\\t") }
-        else if b == 10u8 { out.push("\\n") }
-        else if b == 13u8 { out.push("\\r") }
-        else if b == 34u8 { out.push("\\\"") }
-        else if b == 92u8 { out.push("\\\\") }
+        if b == 9u8 { out.push_str("\\t") }
+        else if b == 10u8 { out.push_str("\\n") }
+        else if b == 13u8 { out.push_str("\\r") }
+        else if b == 34u8 { out.push_str("\\\"") }
+        else if b == 92u8 { out.push_str("\\\\") }
         else { out.push_byte(b) }
         i += 1u64
     }
-    out.push("\"")
-    out
+    out.push_byte(34u8)
+    bytes_to_str(move out)
 }
 
 pub fn lookup_env(keys: Value, default: Option<Value>, jf: Justfile, st: EvalState) -> Value fails { JustError } {
@@ -899,71 +891,322 @@ pub fn join_elements(v: Value, sep: str) -> str {
     out
 }
 
-pub fn is_word_byte(b: u8) -> bool {
-    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b >= 128u8
+pub fn scalar_is_alphanumeric(cp: u32) -> bool {
+    if cp < 128u32 {
+        return (cp >= 48u32 && cp <= 57u32) || (cp >= 65u32 && cp <= 90u32) || (cp >= 97u32 && cp <= 122u32)
+    }
+    std.text.is_alphanumeric(std.text.Char(cp))
 }
 
-pub fn is_lower_byte(b: u8) -> bool { b >= 97u8 && b <= 122u8 }
-pub fn is_upper_byte(b: u8) -> bool { b >= 65u8 && b <= 90u8 }
+pub fn scalar_is_alphabetic(cp: u32) -> bool {
+    if cp < 128u32 {
+        return (cp >= 65u32 && cp <= 90u32) || (cp >= 97u32 && cp <= 122u32)
+    }
+    std.text.is_alphabetic(std.text.Char(cp))
+}
 
-pub fn case_words(s: str) -> Vec<str> {
-    let words: Vec<str> = Vec.new()
-    let cur = ""
+pub fn full_upper_expansion(cp: u32) -> Option<str> {
+    if cp < 128u32 { return .None }
+    if cp == 223u32 { return .Some("\u{53}\u{53}".clone()) }
+    if cp == 329u32 { return .Some("\u{2bc}\u{4e}".clone()) }
+    if cp == 496u32 { return .Some("\u{4a}\u{30c}".clone()) }
+    if cp == 912u32 { return .Some("\u{399}\u{308}\u{301}".clone()) }
+    if cp == 944u32 { return .Some("\u{3a5}\u{308}\u{301}".clone()) }
+    if cp == 1415u32 { return .Some("\u{535}\u{552}".clone()) }
+    if cp == 7830u32 { return .Some("\u{48}\u{331}".clone()) }
+    if cp == 7831u32 { return .Some("\u{54}\u{308}".clone()) }
+    if cp == 7832u32 { return .Some("\u{57}\u{30a}".clone()) }
+    if cp == 7833u32 { return .Some("\u{59}\u{30a}".clone()) }
+    if cp == 7834u32 { return .Some("\u{41}\u{2be}".clone()) }
+    if cp == 8016u32 { return .Some("\u{3a5}\u{313}".clone()) }
+    if cp == 8018u32 { return .Some("\u{3a5}\u{313}\u{300}".clone()) }
+    if cp == 8020u32 { return .Some("\u{3a5}\u{313}\u{301}".clone()) }
+    if cp == 8022u32 { return .Some("\u{3a5}\u{313}\u{342}".clone()) }
+    if cp == 8064u32 { return .Some("\u{1f08}\u{399}".clone()) }
+    if cp == 8065u32 { return .Some("\u{1f09}\u{399}".clone()) }
+    if cp == 8066u32 { return .Some("\u{1f0a}\u{399}".clone()) }
+    if cp == 8067u32 { return .Some("\u{1f0b}\u{399}".clone()) }
+    if cp == 8068u32 { return .Some("\u{1f0c}\u{399}".clone()) }
+    if cp == 8069u32 { return .Some("\u{1f0d}\u{399}".clone()) }
+    if cp == 8070u32 { return .Some("\u{1f0e}\u{399}".clone()) }
+    if cp == 8071u32 { return .Some("\u{1f0f}\u{399}".clone()) }
+    if cp == 8072u32 { return .Some("\u{1f08}\u{399}".clone()) }
+    if cp == 8073u32 { return .Some("\u{1f09}\u{399}".clone()) }
+    if cp == 8074u32 { return .Some("\u{1f0a}\u{399}".clone()) }
+    if cp == 8075u32 { return .Some("\u{1f0b}\u{399}".clone()) }
+    if cp == 8076u32 { return .Some("\u{1f0c}\u{399}".clone()) }
+    if cp == 8077u32 { return .Some("\u{1f0d}\u{399}".clone()) }
+    if cp == 8078u32 { return .Some("\u{1f0e}\u{399}".clone()) }
+    if cp == 8079u32 { return .Some("\u{1f0f}\u{399}".clone()) }
+    if cp == 8080u32 { return .Some("\u{1f28}\u{399}".clone()) }
+    if cp == 8081u32 { return .Some("\u{1f29}\u{399}".clone()) }
+    if cp == 8082u32 { return .Some("\u{1f2a}\u{399}".clone()) }
+    if cp == 8083u32 { return .Some("\u{1f2b}\u{399}".clone()) }
+    if cp == 8084u32 { return .Some("\u{1f2c}\u{399}".clone()) }
+    if cp == 8085u32 { return .Some("\u{1f2d}\u{399}".clone()) }
+    if cp == 8086u32 { return .Some("\u{1f2e}\u{399}".clone()) }
+    if cp == 8087u32 { return .Some("\u{1f2f}\u{399}".clone()) }
+    if cp == 8088u32 { return .Some("\u{1f28}\u{399}".clone()) }
+    if cp == 8089u32 { return .Some("\u{1f29}\u{399}".clone()) }
+    if cp == 8090u32 { return .Some("\u{1f2a}\u{399}".clone()) }
+    if cp == 8091u32 { return .Some("\u{1f2b}\u{399}".clone()) }
+    if cp == 8092u32 { return .Some("\u{1f2c}\u{399}".clone()) }
+    if cp == 8093u32 { return .Some("\u{1f2d}\u{399}".clone()) }
+    if cp == 8094u32 { return .Some("\u{1f2e}\u{399}".clone()) }
+    if cp == 8095u32 { return .Some("\u{1f2f}\u{399}".clone()) }
+    if cp == 8096u32 { return .Some("\u{1f68}\u{399}".clone()) }
+    if cp == 8097u32 { return .Some("\u{1f69}\u{399}".clone()) }
+    if cp == 8098u32 { return .Some("\u{1f6a}\u{399}".clone()) }
+    if cp == 8099u32 { return .Some("\u{1f6b}\u{399}".clone()) }
+    if cp == 8100u32 { return .Some("\u{1f6c}\u{399}".clone()) }
+    if cp == 8101u32 { return .Some("\u{1f6d}\u{399}".clone()) }
+    if cp == 8102u32 { return .Some("\u{1f6e}\u{399}".clone()) }
+    if cp == 8103u32 { return .Some("\u{1f6f}\u{399}".clone()) }
+    if cp == 8104u32 { return .Some("\u{1f68}\u{399}".clone()) }
+    if cp == 8105u32 { return .Some("\u{1f69}\u{399}".clone()) }
+    if cp == 8106u32 { return .Some("\u{1f6a}\u{399}".clone()) }
+    if cp == 8107u32 { return .Some("\u{1f6b}\u{399}".clone()) }
+    if cp == 8108u32 { return .Some("\u{1f6c}\u{399}".clone()) }
+    if cp == 8109u32 { return .Some("\u{1f6d}\u{399}".clone()) }
+    if cp == 8110u32 { return .Some("\u{1f6e}\u{399}".clone()) }
+    if cp == 8111u32 { return .Some("\u{1f6f}\u{399}".clone()) }
+    if cp == 8114u32 { return .Some("\u{1fba}\u{399}".clone()) }
+    if cp == 8115u32 { return .Some("\u{391}\u{399}".clone()) }
+    if cp == 8116u32 { return .Some("\u{386}\u{399}".clone()) }
+    if cp == 8118u32 { return .Some("\u{391}\u{342}".clone()) }
+    if cp == 8119u32 { return .Some("\u{391}\u{342}\u{399}".clone()) }
+    if cp == 8124u32 { return .Some("\u{391}\u{399}".clone()) }
+    if cp == 8130u32 { return .Some("\u{1fca}\u{399}".clone()) }
+    if cp == 8131u32 { return .Some("\u{397}\u{399}".clone()) }
+    if cp == 8132u32 { return .Some("\u{389}\u{399}".clone()) }
+    if cp == 8134u32 { return .Some("\u{397}\u{342}".clone()) }
+    if cp == 8135u32 { return .Some("\u{397}\u{342}\u{399}".clone()) }
+    if cp == 8140u32 { return .Some("\u{397}\u{399}".clone()) }
+    if cp == 8146u32 { return .Some("\u{399}\u{308}\u{300}".clone()) }
+    if cp == 8147u32 { return .Some("\u{399}\u{308}\u{301}".clone()) }
+    if cp == 8150u32 { return .Some("\u{399}\u{342}".clone()) }
+    if cp == 8151u32 { return .Some("\u{399}\u{308}\u{342}".clone()) }
+    if cp == 8162u32 { return .Some("\u{3a5}\u{308}\u{300}".clone()) }
+    if cp == 8163u32 { return .Some("\u{3a5}\u{308}\u{301}".clone()) }
+    if cp == 8164u32 { return .Some("\u{3a1}\u{313}".clone()) }
+    if cp == 8166u32 { return .Some("\u{3a5}\u{342}".clone()) }
+    if cp == 8167u32 { return .Some("\u{3a5}\u{308}\u{342}".clone()) }
+    if cp == 8178u32 { return .Some("\u{1ffa}\u{399}".clone()) }
+    if cp == 8179u32 { return .Some("\u{3a9}\u{399}".clone()) }
+    if cp == 8180u32 { return .Some("\u{38f}\u{399}".clone()) }
+    if cp == 8182u32 { return .Some("\u{3a9}\u{342}".clone()) }
+    if cp == 8183u32 { return .Some("\u{3a9}\u{342}\u{399}".clone()) }
+    if cp == 8188u32 { return .Some("\u{3a9}\u{399}".clone()) }
+    if cp == 64256u32 { return .Some("\u{46}\u{46}".clone()) }
+    if cp == 64257u32 { return .Some("\u{46}\u{49}".clone()) }
+    if cp == 64258u32 { return .Some("\u{46}\u{4c}".clone()) }
+    if cp == 64259u32 { return .Some("\u{46}\u{46}\u{49}".clone()) }
+    if cp == 64260u32 { return .Some("\u{46}\u{46}\u{4c}".clone()) }
+    if cp == 64261u32 { return .Some("\u{53}\u{54}".clone()) }
+    if cp == 64262u32 { return .Some("\u{53}\u{54}".clone()) }
+    if cp == 64275u32 { return .Some("\u{544}\u{546}".clone()) }
+    if cp == 64276u32 { return .Some("\u{544}\u{535}".clone()) }
+    if cp == 64277u32 { return .Some("\u{544}\u{53b}".clone()) }
+    if cp == 64278u32 { return .Some("\u{54e}\u{546}".clone()) }
+    if cp == 64279u32 { return .Some("\u{544}\u{53d}".clone()) }
+    .None
+}
+
+pub fn append_full_upper(mut out: str, cp: u32) {
+    match full_upper_expansion(cp) {
+        .Some(s) => out.push(s),
+        .None => out.push_char(std.text.upper_char(std.text.Char(cp))),
+    }
+}
+
+pub fn append_full_lower(mut out: str, cp: u32) {
+    if cp == 304u32 {
+        out.push("i")
+        std.text.push_scalar(mut out, 0x307u32)
+        return
+    }
+    out.push_char(std.text.lower_char(std.text.Char(cp)))
+}
+
+pub fn uppercase_str(s: str) -> str {
+    let out = ""
     let i = 0u64
     while i < s.len() {
-        let b = s.byte(i)
-        if !is_word_byte(b) {
-            if cur.len() > 0u64 { words.push(cur.clone()); cur.clear() }
-            i += 1u64
-            continue
-        }
-        if cur.len() > 0u64 {
-            let prev = cur.byte(cur.len() - 1u64)
-            if (is_lower_byte(prev) || (prev >= 48u8 && prev <= 57u8)) && is_upper_byte(b) {
-                words.push(cur.clone())
-                cur.clear()
-            } else if is_upper_byte(prev) && is_upper_byte(b) && i + 1u64 < s.len() && is_lower_byte(s.byte(i + 1u64)) {
-                words.push(cur.clone())
-                cur.clear()
-            }
-        }
-        // lowercase ASCII for word storage
-        let lb = if is_upper_byte(b) { b + 32u8 } else { b }
-        cur.push_byte(lb)
-        i += 1u64
+        let res = utf8_codepoint(s, i)
+        append_full_upper(mut out, res.0)
+        i += res.1
     }
-    if cur.len() > 0u64 { words.push(cur) }
-    words
-}
-
-pub fn capitalize_word(w: str) -> str {
-    if w.len() == 0u64 { return w.clone() }
-    let out = ascii_upper(w[0u64..1u64].clone())
-    if w.len() > 1u64 { out.push(w[1u64..w.len()].clone()) }
     out
 }
 
-pub fn convert_case(s: str, kind: str) -> str {
-    let words = case_words(s)
+pub fn lowercase_str(s: str) -> str {
     let out = ""
     let i = 0u64
-    for w in words.clone() {
-        if kind == "snakecase" || kind == "shoutysnakecase" || kind == "kebabcase" || kind == "shoutykebabcase" {
-            let sep = if kind == "snakecase" || kind == "shoutysnakecase" { "_" } else { "-" }
-            if i > 0u64 { out.push(sep) }
-            if kind == "shoutysnakecase" || kind == "shoutykebabcase" { out.push(ascii_upper(w.clone())) }
-            else { out.push(w.clone()) }
-        } else if kind == "lowercamelcase" {
-            if i == 0u64 { out.push(w.clone()) } else { out.push(capitalize_word(w.clone())) }
-        } else if kind == "uppercamelcase" {
-            out.push(capitalize_word(w.clone()))
+    let prev_alpha = false
+    while i < s.len() {
+        let res = utf8_codepoint(s, i)
+        let cp = res.0
+        if cp == 0x3A3u32 {
+            let next_alpha = if i + res.1 < s.len() { scalar_is_alphabetic(utf8_codepoint(s, i + res.1).0) } else { false }
+            if prev_alpha && !next_alpha {
+                out.push_char(std.text.Char(0x3C2u32))
+            } else {
+                out.push_char(std.text.Char(0x3C3u32))
+            }
         } else {
-            if i > 0u64 { out.push(" ") }
-            out.push(capitalize_word(w.clone()))
+            append_full_lower(mut out, cp)
         }
-        i += 1u64
+        prev_alpha = scalar_is_alphabetic(cp)
+        i += res.1
     }
-    let _ = words
+    out
+}
+
+pub fn capitalize_str(s: str) -> str {
+    let out = ""
+    let i = 0u64
+    let first = true
+    while i < s.len() {
+        let res = utf8_codepoint(s, i)
+        if first {
+            append_full_upper(mut out, res.0)
+            first = false
+        } else {
+            append_full_lower(mut out, res.0)
+        }
+        i += res.1
+    }
+    out
+}
+
+pub fn scalar_is_lower(cp: u32) -> bool {
+    if cp < 128u32 { return cp >= 97u32 && cp <= 122u32 }
+    match full_upper_expansion(cp) {
+        .Some(_) => return true,
+        .None => (),
+    }
+    let ch = std.text.Char(cp)
+    std.text.lower_char(ch) == ch && std.text.upper_char(ch) != ch
+}
+
+pub fn scalar_is_upper(cp: u32) -> bool {
+    if cp < 128u32 { return cp >= 65u32 && cp <= 90u32 }
+    match full_upper_expansion(cp) {
+        .Some(_) => return false,
+        .None => (),
+    }
+    let ch = std.text.Char(cp)
+    std.text.upper_char(ch) == ch && std.text.lower_char(ch) != ch
+}
+
+pub fn heck_lowercase(word: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < word.len() {
+        let res = utf8_codepoint(word, i)
+        let next_i = i + res.1
+        if res.0 == 0x3A3u32 && next_i >= word.len() {
+            out.push_char(std.text.Char(0x3C2u32))
+        } else {
+            append_full_lower(mut out, res.0)
+        }
+        i = next_i
+    }
+    out
+}
+
+pub fn heck_uppercase(word: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < word.len() {
+        let res = utf8_codepoint(word, i)
+        append_full_upper(mut out, res.0)
+        i += res.1
+    }
+    out
+}
+
+pub fn heck_capitalize(word: str) -> str {
+    if word.len() == 0u64 { return "".clone() }
+    let out = ""
+    let res = utf8_codepoint(word, 0u64)
+    append_full_upper(mut out, res.0)
+    if res.1 < word.len() {
+        out.push(heck_lowercase(word[res.1..word.len()].clone()))
+    }
+    out
+}
+
+pub fn case_separator(kind: str) -> str {
+    if kind == "snakecase" || kind == "shoutysnakecase" { return "_".clone() }
+    if kind == "kebabcase" || kind == "shoutykebabcase" { return "-".clone() }
+    if kind == "titlecase" { return " ".clone() }
+    "".clone()
+}
+
+pub fn case_word(kind: str, word: str, first_emitted: bool) -> str {
+    if kind == "snakecase" || kind == "kebabcase" { return heck_lowercase(word) }
+    if kind == "shoutysnakecase" || kind == "shoutykebabcase" { return heck_uppercase(word) }
+    if kind == "lowercamelcase" {
+        if first_emitted { return heck_lowercase(word) }
+        return heck_capitalize(word)
+    }
+    heck_capitalize(word)
+}
+
+pub fn convert_case(s: str, kind: str) -> str {
+    let out = ""
+    let first_word = true
+    let first_emitted = true
+    let pos = 0u64
+    while pos < s.len() {
+        let head = utf8_codepoint(s, pos)
+        if !scalar_is_alphanumeric(head.0) {
+            pos += head.1
+            continue
+        }
+        let word_start = pos
+        let word_end = word_start
+        while word_end < s.len() {
+            let res = utf8_codepoint(s, word_end)
+            if !scalar_is_alphanumeric(res.0) { break }
+            word_end += res.1
+        }
+        let init = word_start
+        let mode = 0u64
+        let i = word_start
+        while i < word_end {
+            let res = utf8_codepoint(s, i)
+            let c = res.0
+            let next_i = i + res.1
+            if next_i < word_end {
+                let next = utf8_codepoint(s, next_i).0
+                let next_mode = if scalar_is_lower(c) { 1u64 } else if scalar_is_upper(c) { 2u64 } else { mode }
+                if next_mode == 1u64 && scalar_is_upper(next) {
+                    if !first_word { out.push(case_separator(kind.clone())) }
+                    out.push(case_word(kind.clone(), s[init..next_i].clone(), first_emitted))
+                    first_emitted = false
+                    first_word = false
+                    init = next_i
+                    mode = 0u64
+                } else if mode == 2u64 && scalar_is_upper(c) && scalar_is_lower(next) {
+                    if !first_word { out.push(case_separator(kind.clone())) } else { first_word = false }
+                    out.push(case_word(kind.clone(), s[init..i].clone(), first_emitted))
+                    first_emitted = false
+                    init = i
+                    mode = 0u64
+                } else {
+                    mode = next_mode
+                }
+            } else {
+                if !first_word { out.push(case_separator(kind.clone())) } else { first_word = false }
+                out.push(case_word(kind.clone(), s[init..word_end].clone(), first_emitted))
+                first_emitted = false
+            }
+            i = next_i
+        }
+        pos = word_end
+    }
     out
 }
 
@@ -1214,9 +1457,7 @@ pub fn regex_replace_all(pattern: str, s: str, repl: str, jf: Justfile, line: u6
 
 pub fn quote_always(s: str) -> str {
     let out = "'"
-    for i in 0..s.len() {
-        if s.byte(i) == 39u8 { out.push("'\\''") } else { out.push(s[i..i + 1u64].clone()) }
-    }
+    out.push(s.replace("'", "'\\''"))
     out.push("'")
     out
 }

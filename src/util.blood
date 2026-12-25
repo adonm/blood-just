@@ -375,14 +375,7 @@ pub fn shell_quote(s: str) -> str {
     }
     if safe { return s.clone() }
     let out = "'"
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b == 39u8 {
-            out.push("'\\''")
-        } else {
-            out.push(s[i..i + 1u64].clone())
-        }
-    }
+    out.push(s.replace("'", "'\\''"))
     out.push("'")
     out
 }
@@ -405,7 +398,13 @@ pub fn str_index_of(s: str, needle: str) -> Option<u64> {
     if needle.len() > s.len() { return .None }
     let i = 0u64
     while i + needle.len() <= s.len() {
-        if s[i..i + needle.len()] == needle { return .Some(i) }
+        let k = 0u64
+        let ok = true
+        while k < needle.len() {
+            if s.byte(i + k) != needle.byte(k) { ok = false; break }
+            k += 1u64
+        }
+        if ok { return .Some(i) }
         i += 1u64
     }
     .None
@@ -654,12 +653,7 @@ pub fn io_kind_os_error(kind: std.sys.IoKind) -> str {
 }
 
 pub fn ascii_lower(s: str) -> str {
-    let out = ""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 65u8 && b <= 90u8 { out.push_byte(b + 32u8) } else { out.push_byte(b) }
-    }
-    out
+    std.text.ascii_lower_str(s)
 }
 
 pub fn ascii_lower_eq(a: str, b: str) -> bool {
@@ -680,14 +674,14 @@ pub fn relative_display_path(path: str) -> str needs { std.sys.Process, std.sys.
 
 
 pub fn show_whitespace(s: str) -> str {
-    let out = ""
+    let out = std.bytes.Bytes.with_capacity(s.len() * 3u64)
     for i in 0..s.len() {
         let b = s.byte(i)
-        if b == 9u8 { out.push("␉") }
-        else if b == 32u8 { out.push("␠") }
+        if b == 9u8 { out.push_str("␉") }
+        else if b == 32u8 { out.push_str("␠") }
         else { out.push_byte(b) }
     }
-    out
+    bytes_to_str(move out)
 }
 
 pub fn hex4_upper(n: u32) -> str {

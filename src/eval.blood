@@ -651,39 +651,40 @@ pub fn eval_bool_value(v: Value) -> bool {
 
 /// Expand `$VAR`, `${VAR}`, and leading `~` in a shell-expanded string.
 pub fn expand_shell_string(text: str, st: EvalState) -> str fails { JustError } {
-    let out = ""
+    let out = std.bytes.Bytes.with_capacity(text.len())
     let i = 0u64
     while i < text.len() {
         let b = text.byte(i)
         if b == 36u8 { // $
             if i + 1u64 < text.len() && text.byte(i + 1u64) == 36u8 {
-                out.push("$")
+                out.push_byte(36u8)
                 i += 2u64
                 continue
             }
             let start = i
             i += 1u64
-            let name = ""
+            let name_b = std.bytes.Bytes.new()
             if i < text.len() && text.byte(i) == 123u8 {
                 i += 1u64
                 while i < text.len() && text.byte(i) != 125u8 {
-                    name.push_byte(text.byte(i))
+                    name_b.push_byte(text.byte(i))
                     i += 1u64
                 }
                 if i < text.len() { i += 1u64 }
             } else {
                 while i < text.len() && (is_ident_continue(text.byte(i)) || text.byte(i) == 63u8) {
-                    name.push_byte(text.byte(i))
+                    name_b.push_byte(text.byte(i))
                     i += 1u64
                 }
             }
+            let name = bytes_to_str(move name_b)
             if name.len() == 0u64 {
-                out.push("$")
+                out.push_byte(36u8)
                 continue
             }
             let val = env_value(st.ex.env_vars, name)
             match val {
-                .Some(v) => out.push(v),
+                .Some(v) => out.push_str(v),
                 .None => {
                     fail err_runtime("shell expansion failed: error looking key '$name' up: environment variable not found")
                 },
@@ -694,7 +695,7 @@ pub fn expand_shell_string(text: str, st: EvalState) -> str fails { JustError } 
             i += 1u64
         }
     }
-    out
+    bytes_to_str(move out)
 }
 
 /// Minimal regex matcher used until the regex package is wired in: supports literals, `.`, `*`,
