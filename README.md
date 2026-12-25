@@ -23,6 +23,18 @@ The implementation targets behavioral parity with upstream `just`
   invocations)** and all 1,300 generated justfiles across seeds 1–4 match
   upstream `just` 1.60 byte-for-byte on stdout, stderr, and exit status.
 
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `src/` | Pure-Blood implementation of the `just` CLI, parser, analyzer, evaluator, runner, formatter, JSON and completion support |
+| `vendor/regex/` | Vendored pure-Blood regex engine used by the `regex` dependency |
+| `scripts/build-release.sh` | Reproducible full-LTO/PGO/linker-optimized release build with plain-build fallback |
+| `thorn.js`, `thorn.lock` | Reproducible Thorn build recipe and pinned toolchain/source lock |
+| `scripts/benchmark.py` | Interleaved benchmark harness against an upstream `just` binary |
+| `scripts/differential_test.py` | Deterministic differential/fuzz harness against upstream `just` |
+| `scripts/differential_test_findings.md` | Baseline mismatch catalog and current harness status |
+
 ## Building
 
 Requires Blood 0.0.22 or later. The build is also exposed as a
@@ -82,19 +94,21 @@ flags while still applying full LTO and PGO.
 
 Measured on Linux x86-64 with Blood 0.0.22:
 
-| Binary | Size |
-|---|---:|
-| `blood-just` release (full LTO + PGO + LLD, stripped) | 2.02 MB |
-| `blood-just` reproducible Thorn build (pinned Clang 19 + LTO/PGO) | 2.24 MB |
-| upstream `just` 1.60 release (stripped) | 6.23 MB |
-| upstream `just` 1.60 release | 6.88 MB |
+| Binary | Size | Exact bytes |
+|---|---:|---:|
+| `blood-just` release (full LTO + PGO + LLD, stripped) | 2.02 MB | 2,019,576 |
+| `blood-just` reproducible Thorn build (pinned Clang 19 + LTO/PGO) | 2.24 MB | 2,242,168 |
+| upstream `just` 1.60 release (stripped) | 6.23 MB | 6,233,184 |
+| upstream `just` 1.60 release | 6.88 MB | 6,882,592 |
 
 The host release binary is about **68% smaller** than a stripped upstream
-release (71% smaller than the unstripped release). The embedded upstream
-changelog, man page, help text, and dynamic-completion flag tables are stored
-as raw DEFLATE byte arrays with a compact RFC 1951 decoder; `--changelog` and
-`--man` still reproduce the exact upstream text. Completions, man page, and
-changelog are all included in the single binary.
+release (71% smaller than the unstripped release). The release build is
+byte-reproducible on the same host/toolchain; the current host build SHA-256
+is `31acdf1aa9819c2263c8160b9d00374132289c2fb8499f46734a5115d0ea06dc`.
+The embedded upstream changelog, man page, help text, and dynamic-completion
+flag tables are stored as raw DEFLATE byte arrays with a compact RFC 1951
+decoder; `--changelog` and `--man` still reproduce the exact upstream text.
+Completions, man page, and changelog are all included in the single binary.
 
 ## Usage
 
@@ -141,27 +155,53 @@ linearly on large justfiles. Run `scripts/benchmark.py --blood ./blood-just
 
 ## Conformance Testing
 
-Point the patched upstream harness at the built binary:
+The implementation is checked with both upstream's integration suite and a
+standalone deterministic differential harness.
+
+Point the upstream harness at the built binary (the test checkout's harness
+must read `JUST_BIN`):
 
 ```sh
-cd /tmp/opencode/just
-JUST_BIN=/tmp/opencode/blood-just cargo test --test integration
+cd /path/to/just
+JUST_BIN=/path/to/blood-just cargo test --test integration -- --test-threads=16
 ```
 
 The upstream integration tests live in `tests/` of the `just` checkout;
-`JUST_BIN` selects the binary under test.
+`JUST_BIN` selects the binary under test. The expected baseline is **1960
+passed, 1 failed, 18 ignored**; the single failure is the
+`functions::test_just_executable_function` path assumption described above.
 
 For deterministic behavioral comparison without the Rust harness, run the
-differential suite against an upstream binary:
+differential suite against an upstream release binary:
 
 ```sh
-python3 scripts/differential_test.py --blood ./blood-just --just just \
-  --cases 300 --seed 1
+python3 scripts/differential_test.py --blood ./blood-just --just just
 ```
 
 `--cases 0` runs the 183 targeted cases; non-zero values append seeded
-generated justfiles. See `scripts/differential_test_findings.md` for the
-corpus and the historical mismatch catalog.
+generated justfiles (`--cases 300 --seed 1` is the standard randomized smoke
+run). Use `--list-cases` to inspect case names and `--filter` to narrow a run.
+See `scripts/differential_test_findings.md` for the corpus and the historical
+mismatch catalog.
+
+## Development checks
+
+Run these before committing changes:
+
+```sh
+blood --db "$HOME/.cache/blood-just/store-main" check --all-errors
+scripts/build-release.sh /tmp/blood-just
+scripts/benchmark.py --blood /tmp/blood-just --just /path/to/just
+python3 scripts/differential_test.py --blood /tmp/blood-just --just /path/to/just \
+  --cases 0
+```
+
+To exercise the reproducible Thorn build as well:
+
+```sh
+out=$(thorn build)
+"$out/bin/blood-just" --version
+```
 
 ## License
 

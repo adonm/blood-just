@@ -61,7 +61,27 @@ conflict checks, imported/glob modules in ordinary use, option parsing,
 `--init`/`--edit`/`--choose`/`--command`, `--search` directory arguments,
 working-directory/line-continuation/guard basics, and most parser errors.
 
-## Real discrepancies (minimal repros)
+## Historical baseline discrepancies (all fixed on current main)
+
+The minimal repros below were captured against the pre-conformance binary and
+drove the fixes merged in the second optimization/conformance pass. They do
+not describe current `main`; the targeted and seeded harness runs above all
+pass. Categories fixed:
+
+- Unicode-safe string/case builtins, `replace_regex` capture expansion,
+  semver requirement parsing/validation, `join` empty-component handling, and
+  removal of the extra `state_directory()` builtin.
+- Multi-line interpolation formatting, Patience/Myers unified diff ordering,
+  absolute formatter paths, upstream attribute ordering, global list
+  alignment and alias signatures, `--usage` ordering/errors, and upstream JSON
+  key ordering.
+- CLI enum/argument validation, strict boolean env vars, full clap-compatible
+  help/errors, dynamic fish/bash/zsh completion behavior, inline-module
+  instability checks, import duplicate diagnostics, override/recipe validation
+  before backticks, executable shebang scripts, and OS error suffixes/spans.
+
+The original discrepancy descriptions are retained below as regression repro
+documentation.
 
 ### Crashes (blood runtime trap, exit 101)
 
@@ -282,7 +302,7 @@ Blood traps on non-ASCII input in several byte-wise string helpers and in
 - `--show`/`--dump` etc path-context and most parse/semantic errors matched
   byte-for-byte; the differences above are the exceptions seen in the corpus.
 
-## Coverage gaps
+## Coverage notes (not yet automated)
 
 - Linux only; no Windows-specific settings/shell/powershell behavior.
 - Signal handling (`[continue]`/signals), interactive TTY prompts beyond
