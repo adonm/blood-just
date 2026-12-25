@@ -246,7 +246,7 @@ pub fn load_root(path: str, working_dir: str, unstable_ok: bool) -> Justfile nee
 }
 
 pub fn load_file(path: str, working_dir: str, module_path: Vec<str>, stack: Vec<str>, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
-    let text = fs_read_text(path)?
+    let text = fs_read_justfile_text(path)?
     let jf = parse_justfile(text, path, working_dir, module_path)?
     let depth = if stack.len() > 0u64 { stack.len() - 1u64 } else { 0u64 }
     for i in 0..jf.recipes.len() {

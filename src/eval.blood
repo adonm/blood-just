@@ -257,7 +257,8 @@ priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, d
             let res = run_capture_shell(shell, contents, base.ex.working_dir, env, base.cfg.quiet)
             let lt = source_line(jf.text, line + 1u64)
             if res.io_error {
-                fail err_runtime("backtick could not be run because just could not find the shell `$shell_prog`:\n${res.spawn_error}")
+                let msg = "backtick could not be run because just could not find the shell `$shell_prog`:\n${res.spawn_error}"
+                fail err_compile(msg, jf.path, line + 1u64, col + 1u64, contents.len() + 2u64, lt)
             }
             if res.signal != 0i32 {
                 let msg = "backtick was terminated by signal ${res.signal}"

@@ -199,7 +199,7 @@ pub fn find_project_root(start: str) -> str needs { std.sys.Fs } {
 }
 
 pub fn load_root_fast(path: str, working_dir: str, unstable_ok: bool) -> Justfile needs { std.sys.Fs, std.sys.Env } fails { JustError } {
-    let text = fs_read_text(path.clone())?
+    let text = fs_read_justfile_text(path.clone())?
     let jf = parse_justfile(text, path.clone(), working_dir, Vec.new())?
     if !justfile_needs_finish_loading(jf) { return jf }
     load_root(path, working_dir, unstable_ok)?

@@ -556,8 +556,17 @@ pub fn fs_read_text(path: str) -> str needs { std.sys.Fs } fails { JustError } {
     try {
         std.sys.Fs.read_text(path)?
     } catch {
-        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: ${io_kind_os_error(kind)}"),
         std.Malformed { .. } => fail err_runtime("I/O error at `$path`: stream did not contain valid UTF-8"),
+    }
+}
+
+pub fn fs_read_justfile_text(path: str) -> str needs { std.sys.Fs } fails { JustError } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail err_runtime("failed to read justfile at `$path`: ${io_kind_os_error(kind)}"),
+        std.Malformed { .. } => fail err_runtime("failed to read justfile at `$path`: stream did not contain valid UTF-8"),
     }
 }
 
@@ -580,16 +589,16 @@ pub fn fs_write_executable(path: str, text: str) needs { std.sys.Fs } fails { Ju
     let fd = try {
         std.sys.Fs.open(path.clone(), std.sys.OpenHow.Truncate)?
     } catch {
-        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: ${io_kind_os_error(kind)}"),
     }
     let b = std.bytes.of_str(text)
     try {
         std.sys.Fs.write_all(fd, b.view_of())?
         std.sys.set_file_mode(fd, 493u32)?
     } catch {
-        e => {
+        std.sys.IoError { kind, .. } => {
             std.sys.Fs.close_quiet(fd)
-            fail err_runtime("I/O error at `$path`: $e")
+            fail err_runtime("I/O error at `$path`: ${io_kind_os_error(kind)}")
         },
     }
     std.sys.Fs.close_quiet(fd)
@@ -600,7 +609,7 @@ pub fn fs_write_text(path: str, text: str) needs { std.sys.Fs } fails { JustErro
     try {
         std.sys.write_text(path, text)?
     } catch {
-        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: ${io_kind_os_error(kind)}"),
     }
 }
 
@@ -633,7 +642,7 @@ pub fn fs_list_names(path: str) -> Vec<str> needs { std.sys.Fs } fails { JustErr
         for e in entries { out.push(e.name.clone()) }
         out
     } catch {
-        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: ${io_kind_os_error(kind)}"),
     }
 }
 
@@ -641,7 +650,7 @@ pub fn fs_make_dir_all(path: str) needs { std.sys.Fs } fails { JustError } {
     try {
         std.sys.Fs.make_dir_all(path)?
     } catch {
-        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: $kind"),
+        std.sys.IoError { kind, path: p } => fail err_runtime("I/O error at `$p`: ${io_kind_os_error(kind)}"),
     }
 }
 

@@ -129,14 +129,14 @@ pub fn run_capture(
         std.sys.spawn_io(cmd, opts)?
     } catch {
         std.sys.IoError { kind, path } => {
-            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: "$kind", io_error: true }
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
     let output = try {
         child.close()?
     } catch {
         std.sys.IoError { kind, path } => {
-            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: "$kind", io_error: true }
+            return CaptureResult { ok: false, code: 0i32, signal: 0i32, stdout: "", stderr: "", spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
     let exit = output.status
@@ -167,14 +167,14 @@ pub fn run_inherit(
         std.sys.spawn_io(cmd, opts)?
     } catch {
         std.sys.IoError { kind, path } => {
-            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: "$kind", io_error: true }
+            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
     let exit = try {
         child.close_exit()?
     } catch {
         std.sys.IoError { kind, path } => {
-            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: "$kind", io_error: true }
+            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
     match exit {
