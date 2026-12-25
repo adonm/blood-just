@@ -824,7 +824,11 @@ priv fn jsettings_into(mut out: std.bytes.Bytes, jf: Justfile) {
     jw_bool(mut out, s.unstable)
     out.push_str(",\"windows_powershell\":")
     jw_bool(mut out, s.windows_powershell)
-    out.push_str(",\"windows_shell\":null")
+    out.push_str(",\"windows_shell\":")
+    match s.windows_shell_evaluated {
+        .Some(parts) => jinterp_into(mut out, parts),
+        .None => out.push_str("null"),
+    }
     out.push_str(",\"working_directory\":")
     jw_opt_str(mut out, s.working_directory_evaluated)
     out.push_byte(125u8)

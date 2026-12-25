@@ -57,7 +57,7 @@ pub fn resolve_recipe_args(
     search: SearchInfo,
     env_vars: Vec<str>,
     const_scope: Scope,
-) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     for ri in 0..jf.recipes.len() {
         let has_arg = false
         for ai in 0..jf.recipes[ri].attributes.len() {

@@ -224,7 +224,7 @@ pub fn temp_script_path(recipe: str, extension: str) -> str needs { std.sys.Env,
     path_join(dir, "${safe}${ext}")
 }
 
-pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recipe: str, extension: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { JustError } {
+pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recipe: str, extension: str) -> (str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { JustError } {
     let base = ""
     if cfg.tempdir_arg is .Some(t) {
         let raw = t
@@ -242,9 +242,14 @@ pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recip
     }
     if !fs_exists(base.clone()) { fs_make_dir_all(base.clone())? }
     let pid = std.sys.Process.pid()
-    let dir = path_join(base, "just-$pid")
+    let nonce = std.time.wall_ns().to_u64()
+    let dir = path_join(base, "just-$pid-$nonce")
     if !fs_exists(dir.clone()) { fs_make_dir_all(dir.clone())? }
     let safe = recipe.replace("::", "-")
     let ext = if extension.len() == 0u64 { "" } else { extension.clone() }
-    path_join(dir, "${safe}${ext}")
+    (dir.clone(), path_join(dir, "${safe}${ext}"))
+}
+
+pub fn fs_remove_tree_quiet(path: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { .. } => () }
 }

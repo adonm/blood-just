@@ -1,0 +1,1095 @@
+/// Listing, summary, variables, and groups subcommands.
+namespace just
+
+pub fn module_path_from_positional(cfg: Config) -> Vec<str> fails { JustError } {
+    module_path_from_values(cfg.positional)?
+}
+
+pub fn module_path_from_values(values: Vec<str>) -> Vec<str> fails { JustError } {
+    let original = join_path_components(values, " ".clone())
+    let path: Vec<str> = if values.len() == 1u64 && contains_byte(values[0], 32u8) {
+        let parts: Vec<str> = Vec.new()
+        for p in std.text.split(values[0], " ") {
+            if p.len() > 0u64 { parts.push(p.clone()) }
+        }
+        parts
+    } else {
+        let v: Vec<str> = Vec.new()
+        for p in values { v.push(p.clone()) }
+        v
+    }
+    let components: Vec<str> = Vec.new()
+    if path.len() == 1u64 {
+        let first = path[0]
+        if startswith(first, ":") || endswith(first, ":") || contains_substr(first, ":::") || first.len() == 0u64 {
+            fail err_runtime("invalid module path `$original`")
+        }
+        for c in std.text.split(first, "::") { components.push(c.clone()) }
+    } else {
+        for p in path { components.push(p.clone()) }
+    }
+    for c in components {
+        if !is_valid_module_component(c) {
+            fail err_runtime("invalid module path `$original`")
+        }
+    }
+    components
+}
+
+pub fn contains_substr(s: str, needle: str) -> bool {
+    match str_index_of(s, needle) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+pub fn validate_module_path(comps: Vec<str>, original: str) -> () fails { JustError } {
+    for c in comps {
+        if !is_valid_module_component(c) {
+            fail err_runtime("invalid module path `$original`")
+        }
+    }
+    ()
+}
+
+pub fn resolve_module_for_command(root: Justfile, comps: Vec<str>) -> (Vec<str>, Justfile) fails { JustError } {
+    if comps.len() == 0u64 { return (Vec.new(), root.clone()) }
+    match resolve_module_path(root, Vec.new(), comps, 0u64) {
+        .Some(p) => {
+            match sub_jf(root, p) {
+                .Some(j) => return (p, j),
+                .None => (),
+            }
+        },
+        .None => (),
+    }
+    // Build a useful error.
+    let cur_path: Vec<str> = Vec.new()
+    let cur = root.clone()
+    for c in comps {
+        match find_module_decl(cur, c) {
+            .Some(m) => {
+                match m.loaded {
+                    .Some(child) => {
+                        cur_path.push(c.clone())
+                        cur = child
+                        continue
+                    },
+                    .None => {
+                        let full = join_path_components(append_path(cur_path, c), "::".clone())
+                        fail err_runtime("optional module `$full` is absent")
+                    },
+                }
+            },
+            .None => {
+                match find_alias_named(cur, c) {
+                    .Some(a) => {
+                        match resolve_module_path(root, cur_path, a.target, 0u64) {
+                            .Some(np) => { cur_path = np; cur = match sub_jf(root, cur_path) { .Some(j) => j, .None => fail err_runtime("unknown module") }; continue },
+                            .None => (),
+                        }
+                    },
+                    .None => (),
+                }
+                let full = join_path_components(append_path(cur_path, c), "::".clone())
+                fail err_runtime("justfile does not contain submodule `$full`")
+            },
+        }
+    }
+    let cp = join_path_components(comps, "::".clone())
+    fail err_runtime("justfile does not contain submodule `$cp`")
+}
+
+pub fn resolve_module_for_list(root: Justfile, comps: Vec<str>, original: str) -> (Vec<str>, Justfile) fails { JustError } {
+    validate_module_path(comps, original)?
+    let r = resolve_module_for_command(root, comps)?
+    r
+}
+
+pub fn doc_of_module(jf: Justfile) -> Option<str> {
+    // Module doc is stored on the Module declaration, not on Justfile; callers can look it up.
+    jf.doc.clone()
+}
+
+pub fn fast_disabled_flags(root: Justfile, module_path: Vec<str>, jf: Justfile) -> Vec<bool> {
+    let any_dep = false
+    for r in jf.recipes {
+        if r.deps.len() > 0u64 { any_dep = true; break }
+    }
+    if !any_dep { return Vec.new() }
+    let names: Map<str, u64> = Map.new()
+    for i in 0..jf.recipes.len() {
+        let nm = jf.recipes[i].name
+        if names.lookup_str(nm) is .None { names.insert_str_view(nm, i) }
+    }
+    for r in jf.recipes {
+        for d in r.deps {
+            if d.target.len() != 1u64 { return disabled_flags_for_jf(root, module_path, jf) }
+            if names.lookup_str(d.target[0]) is .None { return disabled_flags_for_jf(root, module_path, jf) }
+        }
+    }
+    Vec.new()
+}
+
+pub fn list_text(root: Justfile, cfg: Config, module_path: Vec<str>, jf: Justfile) -> str fails { JustError } {
+    if cfg.groups_filter.len() > 0u64 {
+        let all_groups: Vec<str> = collect_visible_groups(jf, cfg)
+        for g in cfg.groups_filter {
+            let found = false
+            for ag in all_groups { if ag == g { found = true } }
+            if !found {
+                fail err_runtime("justfile does not contain group `$g`")
+            }
+        }
+    }
+    let cap = cfg.list_heading.len() + 64u64 + jf.recipes.len() * 48u64
+    let out = std.bytes.Bytes.with_capacity(cap)
+    out.push_str(cfg.list_heading)
+    let prefix = cfg.list_prefix
+    append_list_entries(mut out, root, module_path, jf, cfg, prefix, 0u64)?
+    bytes_to_str(move out)
+}
+
+pub fn collect_visible_groups(jf: Justfile, cfg: Config) -> Vec<str> {
+    let disabled = fast_disabled_flags(jf, jf.module_path, jf)
+    collect_visible_groups_with(jf, cfg, disabled)
+}
+
+priv fn collect_visible_groups_with(jf: Justfile, cfg: Config, disabled: Vec<bool>) -> Vec<str> {
+    let groups: Vec<str> = Vec.new()
+    for i in 0..jf.recipes.len() {
+        if !cfg.include_private && jf.recipes[i].private { continue }
+        if disabled.len() > 0u64 && disabled[i] { continue }
+        for g in recipe_groups(jf.recipes[i]) { push_unique(mut groups, g) }
+    }
+    for mi in 0..jf.modules.len() {
+        if !cfg.include_private && jf.modules[mi].private { continue }
+        if jf.modules[mi].loaded is .None { continue }
+        for a in jf.modules[mi].attributes {
+            if a.name == "group" && a.positional.len() > 0u64 {
+                match a.positional[0] {
+                    .Str { value, .. } => push_unique(mut groups, value.clone()),
+                    _ => (),
+                }
+            }
+        }
+    }
+    if !cfg.unsorted { groups.sort() }
+    groups
+}
+
+pub fn aliases_for_recipe(root: Justfile, module_path: Vec<str>, jf: Justfile, recipe: Recipe, cfg: Config) -> (Vec<str>, Vec<Alias>) {
+    let direct: Vec<str> = Vec.new()
+    let cross: Vec<Alias> = Vec.new()
+    if cfg.no_aliases {
+        return (direct, cross)
+    }
+    for ai in 0..jf.aliases.len() {
+        if !cfg.include_private && (jf.aliases[ai].private || jf.aliases[ai].name.byte(0u64) == 95u8) { continue }
+        if disabled_alias_modules(root, module_path, jf.aliases[ai]).len() > 0u64 { continue }
+        match resolve_recipe_target_ref(root, module_path, jf.aliases[ai].target, 0u64) {
+            .Some(t) => {
+                if t.name == recipe.name && path_eq(t.module_path, module_path) {
+                    direct.push(jf.aliases[ai].name.clone())
+                } else {
+                    cross.push(jf.aliases[ai].clone())
+                }
+            },
+            .None => {
+                match resolve_recipe_target_ref(root, Vec.new(), jf.aliases[ai].target, 0u64) {
+                    .Some(_) => cross.push(jf.aliases[ai].clone()),
+                    .None => (),
+                }
+            },
+        }
+    }
+    direct.sort()
+    (direct, cross)
+}
+
+pub struct AliasPair {
+    recipe: str,
+    alias: str,
+}
+
+pub struct ListAliasData {
+    direct: Vec<AliasPair>,
+    cross_names: Vec<str>,
+    cross_docs: Vec<Option<str>>,
+    cross_recipes: Vec<Recipe>,
+}
+
+pub fn sort_alias_pairs(mut ps: Vec<AliasPair>) {
+    ps.sort_by { a, b => if a.recipe != b.recipe { a.recipe.cmp(b.recipe) } else { a.alias.cmp(b.alias) } }
+}
+
+pub fn cross_alias_doc(root: Justfile, target: Vec<str>) -> Option<str> {
+    match resolve_recipe_target_ref(root, Vec.new(), target, 0u64) {
+        .Some(t) => {
+            let tp = join_path_components(append_path(t.module_path, t.name), "::".clone())
+            let d = "alias for `"
+            d.push(tp)
+            d.push("`")
+            .Some(d)
+        },
+        .None => .None,
+    }
+}
+
+pub fn build_list_alias_data(root: Justfile, module_path: Vec<str>, jf: Justfile, cfg: Config) -> ListAliasData {
+    if cfg.no_aliases {
+        return ListAliasData { direct: Vec.new(), cross_names: Vec.new(), cross_docs: Vec.new(), cross_recipes: Vec.new() }
+    }
+    if jf.aliases.len() > 0u64 {
+        let recipe_map: Map<str, u64> = Map.new()
+        let dup_recipe = false
+        for i in 0..jf.recipes.len() {
+            let nm = jf.recipes[i].name
+            if recipe_map.lookup_str(nm) is .Some(_) { dup_recipe = true } else { recipe_map.insert_str_view(nm, i) }
+        }
+        if !dup_recipe {
+            let direct: Vec<AliasPair> = Vec.new()
+            let fast_ok = true
+            for ai in 0..jf.aliases.len() {
+                let a = jf.aliases[ai]
+                if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
+                if a.target.len() != 1u64 { fast_ok = false; break }
+                let tn = a.target[0]
+                match recipe_map.lookup_str(tn) {
+                    .Some(ri) => {
+                        if jf.recipes[ri].deps.len() > 0u64 { fast_ok = false; break }
+                        direct.push(AliasPair { recipe: tn.clone(), alias: a.name.clone() })
+                    },
+                    .None => { fast_ok = false; break },
+                }
+            }
+            if fast_ok {
+                sort_alias_pairs(mut direct)
+                return ListAliasData { direct, cross_names: Vec.new(), cross_docs: Vec.new(), cross_recipes: Vec.new() }
+            }
+        }
+    }
+    build_list_alias_data_slow(root, module_path, jf, cfg)
+}
+
+priv fn build_list_alias_data_slow(root: Justfile, module_path: Vec<str>, jf: Justfile, cfg: Config) -> ListAliasData {
+    let direct: Vec<AliasPair> = Vec.new()
+    let cross_names: Vec<str> = Vec.new()
+    let cross_docs: Vec<Option<str>> = Vec.new()
+    let cross_recipes: Vec<Recipe> = Vec.new()
+    if !cfg.no_aliases {
+        for ai in 0..jf.aliases.len() {
+            if !cfg.include_private && (jf.aliases[ai].private || jf.aliases[ai].name.byte(0u64) == 95u8) { continue }
+            if disabled_alias_modules(root, module_path, jf.aliases[ai]).len() > 0u64 { continue }
+            match resolve_recipe_target_ref(root, module_path, jf.aliases[ai].target, 0u64) {
+                .Some(t) => {
+                    if path_eq(t.module_path, module_path) {
+                        direct.push(AliasPair { recipe: t.name, alias: jf.aliases[ai].name.clone() })
+                    } else {
+                        cross_names.push(jf.aliases[ai].name.clone())
+                        cross_docs.push(cross_alias_doc(root, jf.aliases[ai].target))
+                        match recipe_at_path(root, t.module_path.clone(), 0u64, t.recipe_index) {
+                            .Some(rc) => cross_recipes.push(rc),
+                            .None => cross_recipes.push(dummy_recipe()),
+                        }
+                    }
+                },
+                .None => {
+                    match resolve_recipe_target_ref(root, Vec.new(), jf.aliases[ai].target, 0u64) {
+                        .Some(t) => {
+                            if !path_eq(t.module_path, module_path) {
+                                cross_names.push(jf.aliases[ai].name.clone())
+                                let tp = join_path_components(append_path(t.module_path, t.name), "::".clone())
+                                let d = "alias for `"
+                                d.push(tp)
+                                d.push("`")
+                                cross_docs.push(.Some(d))
+                                match recipe_at_path(root, t.module_path.clone(), 0u64, t.recipe_index) {
+                                    .Some(rc) => cross_recipes.push(rc),
+                                    .None => cross_recipes.push(dummy_recipe()),
+                                }
+                            }
+                        },
+                        .None => (),
+                    }
+                },
+            }
+        }
+    }
+    sort_alias_pairs(mut direct)
+    ListAliasData { direct, cross_names, cross_docs, cross_recipes }
+}
+
+pub fn direct_aliases_for(data: ListAliasData, recipe_name: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let lo = 0u64
+    let hi = data.direct.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2u64
+        if data.direct[mid].recipe < recipe_name { lo = mid + 1u64 } else { hi = mid }
+    }
+    let i = lo
+    while i < data.direct.len() && data.direct[i].recipe == recipe_name {
+        out.push(data.direct[i].alias.clone())
+        i += 1u64
+    }
+    out
+}
+
+pub fn vec_contains_str(xs: Vec<str>, s: str) -> bool {
+    for x in xs { if x == s { return true } }
+    false
+}
+
+pub fn module_groups(m: Module) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for a in m.attributes {
+        if a.name == "group" && a.positional.len() > 0u64 {
+            match a.positional[0] { .Str { value, .. } => push_unique(mut out, value.clone()), _ => () }
+        }
+    }
+    out.sort()
+    out
+}
+
+pub fn build_list_entries(
+    root: Justfile,
+    module_path: Vec<str>,
+    jf: Justfile,
+    cfg: Config,
+    prefix: str,
+    depth: u64,
+) -> str fails { JustError } {
+    let out = std.bytes.Bytes.with_capacity(jf.recipes.len() * 40u64 + 64u64)
+    append_list_entries(mut out, root, module_path, jf, cfg, prefix, depth)?
+    bytes_to_str(move out)
+}
+
+priv fn sort_recipe_positions(mut idxs: Vec<u64>, jf: Justfile) {
+    if idxs.len() <= 1u64 { return }
+    let sorted = true
+    for i in 1..idxs.len() {
+        if jf.recipes[idxs[i]].name < jf.recipes[idxs[i - 1u64]].name { sorted = false; break }
+    }
+    if sorted { return }
+    idxs.sort_by { a, b => if jf.recipes[a].name != jf.recipes[b].name { jf.recipes[a].name.cmp(jf.recipes[b].name) } else { a.cmp(b) } }
+}
+
+priv fn sort_module_positions(mut idxs: Vec<u64>, jf: Justfile) {
+    if idxs.len() <= 1u64 { return }
+    let sorted = true
+    for i in 1..idxs.len() {
+        if jf.modules[idxs[i]].name < jf.modules[idxs[i - 1u64]].name { sorted = false; break }
+    }
+    if sorted { return }
+    idxs.sort_by { a, b => if jf.modules[a].name != jf.modules[b].name { jf.modules[a].name.cmp(jf.modules[b].name) } else { a.cmp(b) } }
+}
+
+priv fn append_alias_suffix_b(mut out: std.bytes.Bytes, aliases: Vec<str>) {
+    if aliases.len() == 1u64 { out.push_str("[alias: ") } else { out.push_str("[aliases: ") }
+    let i = 0u64
+    for a in aliases {
+        if i > 0u64 { out.push_str(", ") }
+        out.push_str(a)
+        i += 1u64
+    }
+    out.push_byte(93u8)
+}
+
+priv fn append_doc_colored_b(mut out: std.bytes.Bytes, doc: str) {
+    let i = 0u64
+    while i < doc.len() {
+        if doc.byte(i) == 96u8 {
+            let start = i
+            let j = i + 1u64
+            let end = doc.len()
+            while j < doc.len() {
+                if doc.byte(j) == 96u8 {
+                    end = j + 1u64
+                    break
+                }
+                j += 1u64
+            }
+            out.push_str("\x1b[36m")
+            out.push_str(doc[start..end])
+            out.push_str("\x1b[0m")
+            i = end
+        } else {
+            let start = i
+            while i < doc.len() && doc.byte(i) != 96u8 { i += 1u64 }
+            out.push_str("\x1b[34m")
+            out.push_str(doc[start..i])
+            out.push_str("\x1b[0m")
+        }
+    }
+}
+
+priv fn append_list_comment_b(
+    mut out: std.bytes.Bytes,
+    sig_len: u64,
+    doc: Option<str>,
+    aliases: Vec<str>,
+    cfg: Config,
+    max_width: u64,
+) {
+    let inline_aliases = cfg.alias_style != "separate" && aliases.len() > 0u64
+    let pad = if max_width + 1u64 > sig_len { max_width + 1u64 - sig_len } else { 1u64 }
+    let has_doc = doc is .Some(_)
+    if inline_aliases || has_doc {
+        let p = 0u64
+        while p < pad { out.push_byte(32u8); p += 1u64 }
+        if cfg.color == "always" {
+            out.push_str("\x1b[34m#\x1b[0m")
+        } else {
+            out.push_byte(35u8)
+        }
+        if cfg.alias_style == "left" && inline_aliases {
+            out.push_byte(32u8)
+            append_alias_suffix_b(mut out, aliases)
+        }
+        match doc {
+            .Some(d) => {
+                if d == "__TARGET__" { out.push_str(" alias for target") } else {
+                    out.push_byte(32u8)
+                    if cfg.color == "always" { append_doc_colored_b(mut out, d) } else { out.push_str(d) }
+                }
+            },
+            .None => (),
+        }
+        if cfg.alias_style == "right" && inline_aliases {
+            out.push_byte(32u8)
+            append_alias_suffix_b(mut out, aliases)
+        }
+    }
+    out.push_byte(10u8)
+}
+
+priv fn direct_alias_bounds(data: ListAliasData, recipe_name: str) -> (u64, u64) {
+    let lo = 0u64
+    let hi = data.direct.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2u64
+        if data.direct[mid].recipe < recipe_name { lo = mid + 1u64 } else { hi = mid }
+    }
+    let end = lo
+    while end < data.direct.len() && data.direct[end].recipe == recipe_name { end += 1u64 }
+    (lo, end)
+}
+
+priv fn append_alias_suffix_range_b(mut out: std.bytes.Bytes, data: ListAliasData, lo: u64, hi: u64) {
+    if hi - lo == 1u64 { out.push_str("[alias: ") } else { out.push_str("[aliases: ") }
+    let k = lo
+    while k < hi {
+        if k > lo { out.push_str(", ") }
+        out.push_str(data.direct[k].alias)
+        k += 1u64
+    }
+    out.push_byte(93u8)
+}
+
+priv fn append_list_comment_range_b(
+    mut out: std.bytes.Bytes,
+    sig_len: u64,
+    doc: Option<str>,
+    data: ListAliasData,
+    lo: u64,
+    hi: u64,
+    cfg: Config,
+    max_width: u64,
+) {
+    let inline_aliases = cfg.alias_style != "separate" && hi > lo
+    let pad = if max_width + 1u64 > sig_len { max_width + 1u64 - sig_len } else { 1u64 }
+    let has_doc = doc is .Some(_)
+    if inline_aliases || has_doc {
+        let p = 0u64
+        while p < pad { out.push_byte(32u8); p += 1u64 }
+        if cfg.color == "always" {
+            out.push_str("\x1b[34m#\x1b[0m")
+        } else {
+            out.push_byte(35u8)
+        }
+        if cfg.alias_style == "left" && inline_aliases {
+            out.push_byte(32u8)
+            append_alias_suffix_range_b(mut out, data, lo, hi)
+        }
+        match doc {
+            .Some(d) => {
+                if d == "__TARGET__" { out.push_str(" alias for target") } else {
+                    out.push_byte(32u8)
+                    if cfg.color == "always" { append_doc_colored_b(mut out, d) } else { out.push_str(d) }
+                }
+            },
+            .None => (),
+        }
+        if cfg.alias_style == "right" && inline_aliases {
+            out.push_byte(32u8)
+            append_alias_suffix_range_b(mut out, data, lo, hi)
+        }
+    }
+    out.push_byte(10u8)
+}
+
+priv fn direct_alias_max_len(data: ListAliasData, recipe_name: str) -> u64 {
+    let bounds = direct_alias_bounds(data, recipe_name)
+    let w = 0u64
+    for i in bounds.0..bounds.1 {
+        let n = data.direct[i].alias.len()
+        if n > w { w = n }
+    }
+    w
+}
+
+priv fn group_max_width_idx(
+    data: ListAliasData,
+    jf: Justfile,
+    recipe_idxs: Vec<u64>,
+    module_idxs: Vec<u64>,
+    gr: Vec<u64>,
+    gs: Vec<u64>,
+    use_cross: bool,
+) -> u64 {
+    let w = 0u64
+    for gi in 0..gr.len() {
+        let ri = recipe_idxs[gr[gi]]
+        let rec = jf.recipes[ri]
+        let sig = recipe_signature(rec.name, rec)
+        if sig.len() <= 50u64 && sig.len() > w { w = sig.len() }
+        let aw = direct_alias_max_len(data, rec.name)
+        if aw <= 50u64 && aw > w { w = aw }
+    }
+    for si in 0..gs.len() {
+        let mi = module_idxs[gs[si]]
+        let n = jf.modules[mi].name.len() + 4u64
+        if n <= 50u64 && n > w { w = n }
+    }
+    if use_cross {
+        for ci in 0..data.cross_names.len() {
+            let n = data.cross_names[ci].len()
+            if n <= 50u64 && n > w { w = n }
+        }
+    }
+    w
+}
+
+pub fn str_display_width(s: str) -> u64 {
+    let w = 0u64
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if b < 128u8 {
+            w += 1u64
+            i += 1u64
+        } else {
+            let res = utf8_codepoint(s.clone(), i)
+            w += codepoint_width(res.0)
+            i += res.1
+        }
+    }
+    w
+}
+
+priv fn module_max_signature_width(
+    jf: Justfile,
+    cfg: Config,
+    data: ListAliasData,
+    recipe_idxs: Vec<u64>,
+    module_idxs: Vec<u64>,
+) -> u64 {
+    let w = 0u64
+    for gi in 0..recipe_idxs.len() {
+        let rec = jf.recipes[recipe_idxs[gi]]
+        let sw = str_display_width(recipe_signature(rec.name, rec))
+        if sw <= 50u64 && sw > w { w = sw }
+        let bounds = direct_alias_bounds(data, rec.name)
+        for k in bounds.0..bounds.1 {
+            let aw = str_display_width(recipe_signature(data.direct[k].alias, rec))
+            if aw <= 50u64 && aw > w { w = aw }
+        }
+    }
+    for ci in 0..data.cross_names.len() {
+        let cw = str_display_width(recipe_signature(data.cross_names[ci], data.cross_recipes[ci]))
+        if cw <= 50u64 && cw > w { w = cw }
+    }
+    if !cfg.list_submodules {
+        for si in 0..module_idxs.len() {
+            let mname = jf.modules[module_idxs[si]].name
+            let mw = str_display_width("${mname} ...")
+            if mw <= 50u64 && mw > w { w = mw }
+        }
+    }
+    w
+}
+
+priv fn append_list_entries(
+    mut out: std.bytes.Bytes,
+    root: Justfile,
+    module_path: Vec<str>,
+    jf: Justfile,
+    cfg: Config,
+    prefix: str,
+    depth: u64,
+) -> () fails { JustError } {
+    let disabled_flags = fast_disabled_flags(root, module_path, jf)
+    let recipe_idxs: Vec<u64> = Vec.new()
+    for i in 0..jf.recipes.len() {
+        if !cfg.include_private && jf.recipes[i].private { continue }
+        if disabled_flags.len() > 0u64 && disabled_flags[i] { continue }
+        recipe_idxs.push(i)
+    }
+    if !cfg.unsorted { sort_recipe_positions(mut recipe_idxs, jf) }
+    let module_idxs: Vec<u64> = Vec.new()
+    for mi in 0..jf.modules.len() {
+        if !cfg.include_private && jf.modules[mi].private { continue }
+        if jf.modules[mi].loaded is .None { continue }
+        module_idxs.push(mi)
+    }
+    if !cfg.unsorted { sort_module_positions(mut module_idxs, jf) }
+
+    let alias_data = build_list_alias_data(root, module_path, jf, cfg)
+    let cross_has = alias_data.cross_names.len() > 0u64
+
+    let groups = collect_visible_groups_with(jf, cfg, disabled_flags)
+    let rgroup_list: Vec<Vec<str>> = Vec.new()
+    for ri in 0..recipe_idxs.len() { rgroup_list.push(recipe_groups(jf.recipes[recipe_idxs[ri]])) }
+    let mgroup_list: Vec<Vec<str>> = Vec.new()
+    for mi in 0..module_idxs.len() { mgroup_list.push(module_groups(jf.modules[module_idxs[mi]])) }
+
+    let has_ungrouped = false
+    for ri in 0..rgroup_list.len() {
+        if rgroup_list[ri].len() == 0u64 { has_ungrouped = true; break }
+    }
+    if !has_ungrouped {
+        for mi in 0..mgroup_list.len() {
+            if mgroup_list[mi].len() == 0u64 { has_ungrouped = true; break }
+        }
+    }
+    if cross_has { has_ungrouped = true }
+
+    let ordered: Vec<Option<str>> = Vec.new()
+    if cfg.groups_filter.len() > 0u64 {
+        for g in cfg.groups_filter { ordered.push(.Some(g.clone())) }
+    } else {
+        if has_ungrouped || groups.len() == 0u64 { ordered.push(.None) }
+        for g in groups { ordered.push(.Some(g.clone())) }
+    }
+
+    let global_maxw = module_max_signature_width(jf, cfg, alias_data, recipe_idxs, module_idxs)
+    let first_group = true
+    for maybe_group in ordered {
+        if !first_group && groups.len() > 0u64 { out.push_byte(10u8) }
+        let is_none = maybe_group is .None
+        let group_name = match maybe_group.clone() { .Some(g) => g.clone(), .None => "".clone() }
+        let gr: Vec<u64> = Vec.new()
+        for ri in 0..recipe_idxs.len() {
+            if is_none {
+                if rgroup_list[ri].len() == 0u64 { gr.push(ri) }
+            } else if vec_contains_str(rgroup_list[ri], group_name) {
+                gr.push(ri)
+            }
+        }
+        let gs: Vec<u64> = Vec.new()
+        for mi in 0..module_idxs.len() {
+            if is_none {
+                if mgroup_list[mi].len() == 0u64 { gs.push(mi) }
+            } else if vec_contains_str(mgroup_list[mi], group_name) {
+                gs.push(mi)
+            }
+        }
+        let group_has_cross = is_none && cross_has
+        if gr.len() == 0u64 && gs.len() == 0u64 && !group_has_cross { continue }
+        let maxw = global_maxw
+        if maybe_group is .Some(_) {
+            out.push_str(prefix)
+            out.push_byte(91u8)
+            out.push_str(group_name)
+            out.push_str("]\n")
+        }
+        for gi in 0..gr.len() {
+            let ri = recipe_idxs[gr[gi]]
+            let rec = jf.recipes[ri]
+            let rname = rec.name
+            let sig = recipe_signature(rname, rec)
+            let sw = str_display_width(sig.clone())
+            let doc = recipe_doc(rec)
+            let too_wide = sw > 50u64
+            let multiline = match doc { .Some(d) => count_lines(d) > 1u64, .None => false }
+            let inline_doc: Option<str> = if too_wide || multiline {
+                match doc {
+                    .Some(d) => append_list_doc_lines_b(mut out, prefix, d),
+                    .None => (),
+                }
+                .None
+            } else {
+                doc
+            }
+            out.push_str(prefix)
+            if cfg.color == "always" {
+                out.push_str(recipe_signature_colored(rname, rec, cfg))
+            } else {
+                out.push_str(sig)
+            }
+            let ab = direct_alias_bounds(alias_data, rname)
+            if cfg.alias_style == "separate" {
+                append_list_comment_range_b(mut out, sw, inline_doc, alias_data, ab.0, ab.0, cfg, maxw)
+                let k = ab.0
+                while k < ab.1 {
+                    let adoc = "alias for `"
+                    adoc.push(rname)
+                    adoc.push("`")
+                    let aname = alias_data.direct[k].alias
+                    let asig = recipe_signature(aname, rec)
+                    let aw = str_display_width(asig.clone())
+                    out.push_str(prefix)
+                    if cfg.color == "always" {
+                        out.push_str(recipe_signature_colored(aname, rec, cfg))
+                    } else {
+                        out.push_str(asig)
+                    }
+                    append_list_comment_range_b(mut out, aw, .Some(adoc), alias_data, 0u64, 0u64, cfg, maxw)
+                    k += 1u64
+                }
+            } else {
+                append_list_comment_range_b(mut out, sw, inline_doc, alias_data, ab.0, ab.1, cfg, maxw)
+            }
+            first_group = false
+        }
+        if group_has_cross {
+            for ci in 0..alias_data.cross_names.len() {
+                let cname = alias_data.cross_names[ci]
+                let crecipe = alias_data.cross_recipes[ci]
+                let csig = recipe_signature(cname, crecipe)
+                let cw = str_display_width(csig.clone())
+                out.push_str(prefix)
+                if cfg.color == "always" {
+                    out.push_str(recipe_signature_colored(cname, crecipe, cfg))
+                } else {
+                    out.push_str(csig)
+                }
+                append_list_comment_b(mut out, cw, alias_data.cross_docs[ci], Vec.new(), cfg, maxw)
+                first_group = false
+            }
+        }
+        if cfg.list_submodules {
+            for si in 0..gs.len() {
+                let mi = module_idxs[gs[si]]
+                if si > 0u64 && groups.len() == 0u64 { out.push_byte(10u8) }
+                out.push_str(prefix)
+                out.push_str(jf.modules[mi].name)
+                out.push_str(":\n")
+                if jf.modules[mi].loaded is .Some(child) {
+                    append_list_entries(mut out, root, append_path(module_path, jf.modules[mi].name), child, cfg, "${prefix}    ", depth + 1u64)?
+                }
+            }
+        } else {
+            for si in 0..gs.len() {
+                let mi = module_idxs[gs[si]]
+                let mname = jf.modules[mi].name
+                let sig = "${mname} ..."
+                out.push_str(prefix)
+                out.push_str(sig)
+                append_list_comment_b(mut out, str_display_width(sig.clone()), jf.modules[mi].doc, Vec.new(), cfg, maxw)
+            }
+        }
+        first_group = false
+    }
+}
+
+pub fn group_max_width(
+    data: ListAliasData,
+    recipes: Vec<Recipe>,
+    subs: Vec<Module>,
+    gr: Vec<u64>,
+    gs: Vec<u64>,
+    use_cross: bool,
+) -> u64 {
+    let w = 0u64
+    for gi in 0..gr.len() {
+        let ri = gr[gi]
+        let sig = recipe_signature(recipes[ri].name, recipes[ri])
+        if sig.len() <= 50u64 && sig.len() > w { w = sig.len() }
+        let aliases = direct_aliases_for(data, recipes[ri].name)
+        for a in aliases {
+            if a.len() <= 50u64 && a.len() > w { w = a.len() }
+        }
+    }
+    for si in 0..gs.len() {
+        let mi = gs[si]
+        let mname = subs[mi].name.clone()
+        let sig = "${mname} ..."
+        if sig.len() <= 50u64 && sig.len() > w { w = sig.len() }
+    }
+    if use_cross {
+        for ci in 0..data.cross_names.len() {
+            let n = data.cross_names[ci].len()
+            if n <= 50u64 && n > w { w = n }
+        }
+    }
+    w
+}
+
+pub fn compute_has_ungrouped(recipes: Vec<Recipe>, subs: Vec<Module>, cross: Vec<Alias>) -> bool {
+    for r in recipes { if recipe_groups(r).len() == 0u64 { return true } }
+    for m in subs { if module_groups(m).len() == 0u64 { return true } }
+    cross.len() > 0u64
+}
+
+pub fn compute_max_width(
+    root: Justfile,
+    module_path: Vec<str>,
+    jf: Justfile,
+    cfg: Config,
+    recipes: Vec<Recipe>,
+    subs: Vec<Module>,
+    cross: Vec<Alias>,
+) -> u64 {
+    let data = build_list_alias_data(root, module_path, jf, cfg)
+    let gr: Vec<u64> = Vec.new()
+    for i in 0..recipes.len() { gr.push(i) }
+    let gs: Vec<u64> = Vec.new()
+    for i in 0..subs.len() { gs.push(i) }
+    let w = group_max_width(data, recipes, subs, gr, gs, false)
+    for a in cross {
+        if a.name.len() <= 50u64 && a.name.len() > w { w = a.name.len() }
+    }
+    w
+}
+
+pub fn append_list_comment(mut out: str, sig: str, doc: Option<str>, aliases: Vec<str>, cfg: Config, max_width: u64) {
+    let inline_aliases = cfg.alias_style != "separate" && aliases.len() > 0u64
+    let doc_single = match doc.clone() {
+        .Some(d) => count_lines(d.clone()) <= 1u64 && sig.len() <= 50u64,
+        .None => false,
+    }
+    if doc is .Some(d) && !doc_single {
+        // multi-line doc printed above handled by caller? simplistic print inline first line
+    }
+    let pad = if max_width + 1u64 > sig.len() { max_width + 1u64 - sig.len() } else { 1u64 }
+    let has_doc = match doc.clone() { .Some(_) => true, .None => false }
+    if inline_aliases || has_doc {
+        let p = 0u64
+        while p < pad { out.push(" "); p += 1u64 }
+        if cfg.color == "always" {
+            out.push("\x1b[34m#\x1b[0m")
+        } else {
+            out.push("#")
+        }
+        if cfg.alias_style == "left" && inline_aliases {
+            out.push(" ")
+            out.push(alias_suffix(aliases.clone()))
+            out.push(" ")
+        }
+        match doc {
+            .Some(d) => {
+                if d == "__TARGET__" { out.push(" alias for target") } else {
+                    if !(cfg.alias_style == "left" && inline_aliases) { out.push(" ") }
+                    if cfg.color == "always" { append_doc_colored(mut out, d) } else { out.push(d) }
+                }
+            },
+            .None => (),
+        }
+        if cfg.alias_style == "right" && inline_aliases {
+            out.push(" ")
+            out.push(alias_suffix(aliases))
+        }
+    }
+    out.push("\n")
+}
+
+pub fn alias_suffix(aliases: Vec<str>) -> str {
+    let s = if aliases.len() == 1u64 { "[alias: " } else { "[aliases: " }
+    s.push(join_elements(Value { elements: aliases.clone() }, ", ".clone()))
+    s.push("]")
+    s
+}
+
+pub fn count_lines(s: str) -> u64 {
+    let n = 1u64
+    for i in 0..s.len() { if s.byte(i) == 10u8 { n += 1u64 } }
+    n
+}
+
+pub struct NameIdx {
+    name: str,
+    idx: u64,
+}
+
+pub fn sort_name_idxs(mut ks: Vec<NameIdx>) {
+    ks.sort_by { a, b => if a.name != b.name { a.name.cmp(b.name) } else { a.idx.cmp(b.idx) } }
+}
+
+pub fn sort_modules_by_name(mut subs: Vec<Module>) {
+    if subs.len() <= 1u64 { return }
+    let sorted = true
+    for i in 1..subs.len() {
+        if subs[i].name < subs[i - 1u64].name { sorted = false; break }
+    }
+    if sorted { return }
+    let keys: Vec<NameIdx> = Vec.new()
+    for i in 0..subs.len() { keys.push(NameIdx { name: subs[i].name.clone(), idx: i }) }
+    sort_name_idxs(mut keys)
+    let out: Vec<Module> = Vec.new()
+    for k in keys { out.push(subs[k.idx].clone()) }
+    subs.clear()
+    for m in move out { subs.push(move m) }
+}
+
+pub fn sort_recipes_by_name(mut rs: Vec<Recipe>) {
+    if rs.len() <= 1u64 { return }
+    let sorted = true
+    for i in 1..rs.len() {
+        if rs[i].name < rs[i - 1u64].name { sorted = false; break }
+    }
+    if sorted { return }
+    let keys: Vec<NameIdx> = Vec.new()
+    for i in 0..rs.len() { keys.push(NameIdx { name: rs[i].name.clone(), idx: i }) }
+    sort_name_idxs(mut keys)
+    let out: Vec<Recipe> = Vec.new()
+    for k in keys { out.push(rs[k.idx].clone()) }
+    rs.clear()
+    for r in move out { rs.push(move r) }
+}
+
+pub fn append_path_dup(base: Vec<str>, child: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for b in base { out.push(b.clone()) }
+    out.push(child.clone())
+    out
+}
+
+pub fn find_suggestion(input: str, candidates: Vec<str>) -> Option<str> {
+    let best: Option<str> = .None
+    let best_d = 3u64
+    for c in candidates {
+        let d = edit_distance(input.clone(), c.clone(), 3u64)
+        if d < best_d { best_d = d; best = .Some(c.clone()) }
+    }
+    best
+}
+
+pub fn edit_distance(a: str, b: str, cap: u64) -> u64 {
+    if a == b { return 0u64 }
+    let la = a.len(); let lb = b.len()
+    if la > lb + cap || lb > la + cap { return cap + 1u64 }
+    let dp: Vec<u64> = Vec.new()
+    for j in 0..lb + 1u64 { dp.push(j) }
+    let i = 1u64
+    while i <= la {
+        let prev = dp[0]
+        dp[0] = i
+        let j = 1u64
+        let prev_row = prev
+        while j <= lb {
+            let tmp = dp[j]
+            let cost = 1u64
+            if a.byte(i - 1u64) == b.byte(j - 1u64) { cost = 0u64 }
+            let del = dp[j] + 1u64
+            let ins = dp[j - 1u64] + 1u64
+            let sub = prev_row + cost
+            let m = del
+            if ins < m { m = ins }
+            if sub < m { m = sub }
+            dp[j] = m
+            prev_row = tmp
+            j += 1u64
+        }
+        i += 1u64
+    }
+    dp[lb]
+}
+
+pub fn visible_recipe_paths(root: Justfile, cfg: Config) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    collect_recipe_paths(root, root, Vec.new(), cfg, mut out)
+    out
+}
+
+pub fn collect_recipe_paths(root: Justfile, jf: Justfile, base: Vec<str>, cfg: Config, mut out: Vec<str>) {
+    let disabled = fast_disabled_flags(root, base, jf)
+    let rpos: Vec<u64> = Vec.new()
+    for i in 0..jf.recipes.len() {
+        if !cfg.include_private && jf.recipes[i].private { continue }
+        if disabled.len() > 0u64 && disabled[i] { continue }
+        rpos.push(i)
+    }
+    if !cfg.unsorted { sort_recipe_positions(mut rpos, jf) }
+    for ri in rpos {
+        if base.len() == 0u64 {
+            out.push(jf.recipes[ri].name.clone())
+        } else {
+            let p = append_path(base, jf.recipes[ri].name)
+            out.push(join_path_components(p, "::".clone()))
+        }
+    }
+    let mpos: Vec<u64> = Vec.new()
+    for i in 0..jf.modules.len() {
+        if !cfg.include_private && jf.modules[i].private { continue }
+        if jf.modules[i].loaded is .None { continue }
+        mpos.push(i)
+    }
+    if !cfg.unsorted { sort_module_positions(mut mpos, jf) }
+    for mi in mpos {
+        if jf.modules[mi].loaded is .Some(child) {
+            collect_recipe_paths(root, child, append_path(base, jf.modules[mi].name), cfg, mut out)
+        }
+    }
+}
+
+
+pub fn summary_text(root: Justfile, cfg: Config) -> str {
+    let paths = visible_recipe_paths(root, cfg)
+    summary_text_from_paths(paths)
+}
+
+pub fn summary_text_from_paths(paths: Vec<str>) -> str {
+    let cap = 1u64
+    for p in paths { cap += p.len() + 1u64 }
+    let out = std.bytes.Bytes.with_capacity(cap)
+    let i = 0u64
+    for p in paths {
+        if i > 0u64 { out.push_byte(32u8) }
+        out.push_str(p)
+        i += 1u64
+    }
+    out.push_byte(10u8)
+    bytes_to_str(move out)
+}
+
+pub fn variables_text(root: Justfile) -> str {
+    let idxs: Vec<u64> = Vec.new()
+    for i in 0..root.assignments.len() {
+        if root.assignments[i].private { continue }
+        idxs.push(i)
+    }
+    if idxs.len() > 1u64 {
+        let sorted = true
+        for i in 1..idxs.len() {
+            if root.assignments[idxs[i]].name < root.assignments[idxs[i - 1u64]].name { sorted = false; break }
+        }
+        if !sorted {
+            idxs.sort_by { a, b => if root.assignments[a].name != root.assignments[b].name { root.assignments[a].name.cmp(root.assignments[b].name) } else { a.cmp(b) } }
+        }
+    }
+    let cap = 16u64 + idxs.len() * 8u64
+    let out = std.bytes.Bytes.with_capacity(cap)
+    let i = 0u64
+    for idx in idxs {
+        if i > 0u64 { out.push_byte(32u8) }
+        out.push_str(root.assignments[idx].name)
+        i += 1u64
+    }
+    out.push_byte(10u8)
+    bytes_to_str(move out)
+}
+
+pub fn groups_text(root: Justfile, cfg: Config) -> str {
+    let groups = collect_visible_groups(root, cfg)
+    let out = std.bytes.Bytes.with_capacity(32u64 + groups.len() * 24u64)
+    out.push_str("Recipe groups:\n")
+    for g in groups {
+        out.push_str(cfg.list_prefix)
+        out.push_str(g)
+        out.push_byte(10u8)
+    }
+    bytes_to_str(move out)
+}
+

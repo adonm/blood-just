@@ -210,12 +210,12 @@ priv fn locals_lookup(locals: Vec<(str, Value)>, name: str) -> Option<Value> {
     .None
 }
 
-pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+pub fn eval_expr(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     let locals: Vec<(str, Value)> = Vec.new()
     eval_expr_ctx(expr, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
 }
 
-priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+priv fn eval_expr_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     match expr {
         .Str { value, .. } => Value.one(value),
         .ExpandString { value, line, col, length, .. } => {
@@ -401,12 +401,12 @@ pub fn strip_one_newline(s: str) -> str {
     s.clone()
 }
 
-pub fn eval_boolean(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+pub fn eval_boolean(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     let locals: Vec<(str, Value)> = Vec.new()
     eval_boolean_ctx(expr, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
 }
 
-priv fn eval_boolean_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+priv fn eval_boolean_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     match expr {
         .Comparison { lhs, op, rhs, line, col } => {
             let a = eval_expr_ctx(lhs, jf, scope, base, depth, const_only, in_params, mut locals)?
@@ -465,7 +465,7 @@ pub fn eval_call(
     jf: Justfile,
     scope: Scope,
     st: EvalState,
-) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     let locals: Vec<(str, Value)> = Vec.new()
     eval_call_ctx(name, args, line, col, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
 }
@@ -482,7 +482,7 @@ priv fn eval_call_ctx(
     const_only: bool,
     in_params: bool,
     mut locals: Vec<(str, Value)>,
-) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     if const_only {
         let lt = source_line(jf.text, line + 1u64)
         fail err_compile("cannot call functions in const context", jf.path, line + 1u64, col + 1u64, name.len(), lt)
@@ -615,7 +615,7 @@ pub fn build_child_env(jf: Justfile, scope: Scope, st: EvalState) -> Vec<str> ne
     env
 }
 
-pub fn eval_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+pub fn eval_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     let out = ""
     let i = 0u64
     for frag in line.fragments {
@@ -638,7 +638,7 @@ pub fn eval_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, cont
 }
 
 /// Evaluate a string in a string context, which requires a single element.
-pub fn eval_string(expr: Expr, what: str, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+pub fn eval_string(expr: Expr, what: str, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     let v = eval_expr(expr, jf, scope, st)?
     if v.elements.len() != 1u64 {
         fail err_runtime("$what is a list but a string was expected")

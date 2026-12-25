@@ -500,11 +500,22 @@ pub fn contains_replacement_char(s: str) -> bool {
     false
 }
 
-pub fn current_directory() -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+pub fn current_directory() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
     cwd()?
 }
 
-pub fn cwd() -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+pub fn cwd() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+    let resolved: Result<str, std.sys.IoError> = try {
+        .Ok(std.sys.Fs.resolve(".")?)
+    } catch {
+        e => .Err(e),
+    }
+    match resolved {
+        .Ok(p) => {
+            if p.len() > 0u64 { return p }
+        },
+        .Err(_) => (),
+    }
     let r = run_capture("/bin/pwd".clone(), Vec.new(), "".clone(), default_env(), false)
     if !r.io_error && r.ok {
         let p = trim_end_nl(r.stdout.clone())
@@ -677,7 +688,7 @@ pub fn ascii_lower_eq(a: str, b: str) -> bool {
 }
 
 
-pub fn relative_display_path(path: str) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+pub fn relative_display_path(path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
     if path.len() == 0u64 || path.byte(0u64) != 47u8 { return path.clone() }
     let cwd_s = try { cwd()? } catch { e => return path.clone() }
     let prefix = "$cwd_s/"

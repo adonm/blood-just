@@ -363,7 +363,7 @@ pub fn is_completion_multi_option(w: str) -> bool {
     w == "--list" || w == "--usage" || w == "--clean" || w == "--show" || w == "--fmt-files"
 }
 
-pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+pub fn complete_run(shell: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } {
     let sh = ascii_lower(shell.clone())
     if !(sh == "bash" || sh == "elvish" || sh == "fish" || sh == "powershell" || sh == "zsh") {
         write_stderr("error: unknown shell `$shell`, expected one of `bash`, `elvish`, `fish`, `powershell`, `zsh`")

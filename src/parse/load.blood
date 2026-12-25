@@ -31,24 +31,16 @@ pub fn path_normalize_fast(path: str) -> str {
     path_normalize(path)
 }
 
-pub fn cwd_fast() -> Option<str> needs { std.sys.Process } {
-    let cmd = std.sys.command("/bin/pwd")
-    let opts = std.sys.SpawnOptions {
-        stdin: .Inherit,
-        stdout: .Capture,
-        stderr: .Inherit,
-        own_group: false,
-        reset_sigpipe: true,
+pub fn cwd_fast() -> Option<str> needs { std.sys.Fs } {
+    let resolved: Result<str, std.sys.IoError> = try {
+        .Ok(std.sys.Fs.resolve(".")?)
+    } catch {
+        e => .Err(e),
     }
-    let child = try { std.sys.spawn_io(cmd, opts)? } catch { std.sys.IoError { .. } => return .None }
-    let out = try { child.close()? } catch { std.sys.IoError { .. } => return .None }
-    let ok = match out.status {
-        .Code { code } => code == 0u8,
-        _ => false,
+    match resolved {
+        .Ok(p) => if p.len() > 0u64 { .Some(p) } else { .None },
+        .Err(_) => .None,
     }
-    if !ok { return .None }
-    let p = trim_end_nl(out.stdout)
-    if p.len() > 0u64 { .Some(p) } else { .None }
 }
 
 pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { JustError } {

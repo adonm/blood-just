@@ -445,7 +445,7 @@ pub fn cache_prepare(
     exec_argument: Option<str>,
     exec_args: Vec<str>,
     actual_wd: str,
- ) -> CacheState needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { JustError } {
+ ) -> CacheState needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { JustError } {
     if cfg.no_cache { return cache_empty_state() }
     let ca = match attr_find(recipe.attributes.clone(), "cache") { .Some(a) => a, .None => return cache_empty_state() }
     // Environment variables map.
