@@ -1,0 +1,445 @@
+/// Complete multi-step `[cache]` and `--clean` integration tests migrated from upstream `tests/cache.rs`.
+namespace just
+
+priv fn cache_step(
+    root: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Vec<(str, str)>,
+    want_rc: i32,
+    want_stdout: str,
+    want_stderr: str,
+    label: str,
+) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.test.Asserts } fails { std.sys.IoError } {
+    let full_env: Vec<(str, str)> = [("JUST_UNSTABLE", "1")]
+    for e in env { full_env.push((e.0.clone(), e.1.clone())) }
+    let full_args: Vec<str> = ["--shell", "bash"]
+    for a in args { full_args.push(a.clone()) }
+    let got = test_run_just(root, full_args, cwd, full_env, "")?
+    std.test.assert_eq("$label rc", got.rc, want_rc)
+    std.test.assert_eq("$label stdout", got.stdout, want_stdout)
+    std.test.assert_eq("$label stderr", got.stderr, want_stderr)
+}
+
+priv fn cache_first_entry(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list(path_join(root, ".justcache"))?
+    for ent in entries {
+        if endswith(ent.name, ".json") {
+            return path_join(path_join(root, ".justcache"), ent.name)
+        }
+    }
+    ""
+}
+
+test "integration/cache_multi/hits_and_key_invalidation" {
+    provide { std.sys.Host } {
+        // hit_skips_execution + no_cache_reruns_on_hit + hit_prints_verbose_message
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "hit_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "hit_2")?
+            cache_step(root, ["--no-cache"], ".", [], 0i32, "bar\n", "", "no_cache")?
+            cache_step(root, ["--verbose"], ".", [], 0i32, "", "===> running recipe `foo`...\n===> cache hit, skipping invocation\n", "hit_verbose")?
+        }
+
+        // body_change_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "body_1")?
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo baz\n", false)?
+            cache_step(root, [], ".", [], 0i32, "baz\n", "", "body_2")?
+        }
+
+        // different_recipes_do_not_share_entries
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, ["foo"], ".", [], 0i32, "bar\n", "", "diff_recipe_1")?
+            test_write_file(root, "justfile", "[cache]\n[script]\nbob:\n  echo bar\n", false)?
+            cache_step(root, ["bob"], ".", [], 0i32, "bar\n", "", "diff_recipe_2")?
+        }
+
+        // positional_arguments_invalidate_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[positional-arguments]\n[script]\nfoo *args:\n  echo $$1\n", false)?
+            cache_step(root, ["foo", "bar"], ".", [], 0i32, "bar\n", "", "pos_1")?
+            cache_step(root, ["foo", "baz"], ".", [], 0i32, "baz\n", "", "pos_2")?
+        }
+
+        // interpreter_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set script-interpreter := ['sh', '-eu']\n[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "interp_1")?
+            test_write_file(root, "justfile", "set script-interpreter := ['sh', '-u']\n[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "interp_2")?
+        }
+
+        // extension_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[extension('.aaa')]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "ext_1")?
+            test_write_file(root, "justfile", "[cache]\n[extension('.bbb')]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "ext_2")?
+        }
+
+        // working_directory_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            std.sys.Fs.make_dir_all(path_join(root, "a"))?
+            std.sys.Fs.make_dir_all(path_join(root, "b"))?
+            test_write_file(root, "justfile", "[cache]\n[working-directory('a')]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "wd_1")?
+            test_write_file(root, "justfile", "[cache]\n[working-directory('b')]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "wd_2")?
+        }
+
+        // current_directory_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            std.sys.Fs.make_dir_all(path_join(root, "a"))?
+            std.sys.Fs.make_dir_all(path_join(root, "b"))?
+            test_write_file(root, "justfile", "[cache]\n[no-cd]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], "a", [], 0i32, "bar\n", "", "curdir_1")?
+            cache_step(root, [], "b", [], 0i32, "bar\n", "", "curdir_2")?
+        }
+    }
+}
+
+test "integration/cache_multi/environment_and_extra" {
+    provide { std.sys.Host } {
+        // environment_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "export value := 'default'\n[cache]\n[script]\nfoo:\n  echo $$value\n", false)?
+            cache_step(root, ["value=bar"], ".", [], 0i32, "bar\n", "", "env_inv_1")?
+            cache_step(root, ["value=baz"], ".", [], 0i32, "baz\n", "", "env_inv_2")?
+        }
+
+        // unexported_variable_does_not_invalidate_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "value := 'default'\n[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, ["value=bar"], ".", [], 0i32, "bar\n", "", "unexp_1")?
+            cache_step(root, ["value=baz"], ".", [], 0i32, "", "", "unexp_2")?
+        }
+
+        // environment_variables_may_be_removed_from_cache_key
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set lists\nexport value := 'default'\n[cache(environment=[])]\n[script]\nfoo:\n  echo $$value\n", false)?
+            cache_step(root, ["value=bar"], ".", [], 0i32, "bar\n", "", "env_rm_1")?
+            cache_step(root, ["value=baz"], ".", [], 0i32, "", "", "env_rm_2")?
+        }
+
+        // environment_variables_may_be_added_to_cache_key
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set lists\n[cache(environment=['value'])]\n[script]\nfoo:\n  echo $$value\n", false)?
+            cache_step(root, [], ".", [("value", "bar")], 0i32, "bar\n", "", "env_add_1")?
+            cache_step(root, [], ".", [("value", "baz")], 0i32, "baz\n", "", "env_add_2")?
+        }
+
+        // environment_may_be_expression
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set lists\nname := 'value'\n[cache(environment=[name])]\n[script]\nfoo:\n  echo $$value\n", false)?
+            cache_step(root, [], ".", [("value", "bar")], 0i32, "bar\n", "", "env_expr_1")?
+            cache_step(root, [], ".", [("value", "baz")], 0i32, "baz\n", "", "env_expr_2")?
+        }
+
+        // extra_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "value := 'default'\n[cache(extra = value)]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, ["value=a"], ".", [], 0i32, "bar\n", "", "extra_1")?
+            cache_step(root, ["value=a"], ".", [], 0i32, "", "", "extra_2")?
+            cache_step(root, ["value=b"], ".", [], 0i32, "bar\n", "", "extra_3")?
+        }
+    }
+}
+
+test "integration/cache_multi/inputs_and_outputs" {
+    provide { std.sys.Host } {
+        // input_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(inputs = 'foo')]\n[script]\nbar:\n  echo bar\n", false)?
+            test_write_file(root, "foo", "a", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "in_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "in_2")?
+            test_write_file(root, "foo", "b", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "in_3")?
+        }
+
+        // multiple_inputs_invalidate_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set lists\n[cache(inputs = ['foo', 'baz'])]\n[script]\nbar:\n  echo bar\n", false)?
+            test_write_file(root, "foo", "a", false)?
+            test_write_file(root, "baz", "a", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "min_1")?
+            test_write_file(root, "baz", "b", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "min_2")?
+        }
+
+        // input_expression_evaluated_with_arguments
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(inputs = file)]\n[script]\nbar file:\n  echo bar\n", false)?
+            test_write_file(root, "foo", "a", false)?
+            cache_step(root, ["bar", "foo"], ".", [], 0i32, "bar\n", "", "inarg_1")?
+            cache_step(root, ["bar", "foo"], ".", [], 0i32, "", "", "inarg_2")?
+            test_write_file(root, "foo", "b", false)?
+            cache_step(root, ["bar", "foo"], ".", [], 0i32, "bar\n", "", "inarg_3")?
+        }
+
+        // symlink_to_file_is_followed
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(inputs = 'link')]\n[script]\nbar:\n  echo bar\n", false)?
+            test_write_file(root, "foo", "a", false)?
+            std.sys.Fs.symlink(path_join(root, "foo"), path_join(root, "link"))?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "sym_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "sym_2")?
+        }
+
+        // missing_output_invalidates_cache + modified_output_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(outputs = 'foo')]\n[script]\nbar:\n  echo bar\n  touch foo\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "out_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "out_2")?
+            std.sys.Fs.remove_tree(path_join(root, "foo"))?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "out_missing")?
+            test_write_file(root, "foo", "baz", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "out_modified")?
+        }
+
+        // output_expression_evaluated_with_arguments
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(outputs = file)]\n[script]\nbar file:\n  echo bar\n  touch {{file}}\n", false)?
+            cache_step(root, ["bar", "foo"], ".", [], 0i32, "bar\n", "", "outarg_1")?
+            cache_step(root, ["bar", "foo"], ".", [], 0i32, "", "", "outarg_2")?
+            std.sys.Fs.remove_tree(path_join(root, "foo"))?
+            cache_step(root, ["bar", "foo"], ".", [], 0i32, "bar\n", "", "outarg_3")?
+        }
+
+        // multiple_outputs
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set lists\n[cache(outputs = ['foo', 'baz'])]\n[script]\nbar:\n  echo bar\n  touch foo baz\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "mout_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "mout_2")?
+            std.sys.Fs.remove_tree(path_join(root, "baz"))?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "mout_3")?
+        }
+
+        // output_directory_is_allowed
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(outputs = 'foo')]\n[script]\nbar:\n  echo bar\n  mkdir -p foo\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "outdir_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "outdir_2")?
+        }
+
+        // outputs_resolve_against_working_directory
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            std.sys.Fs.make_dir_all(path_join(root, "sub"))?
+            test_write_file(root, "justfile", "[cache(outputs = 'foo')]\n[working-directory('sub')]\n[script]\nbar:\n  echo bar\n  touch foo\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "outwd_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "outwd_2")?
+            std.sys.Fs.remove_tree(path_join(root, "sub/foo"))?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "outwd_3")?
+        }
+
+        // dangling_symlink_output_invalidates_cache
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(outputs = 'link')]\n[script]\nbar:\n  echo bar\n  touch foo\n  ln -sf foo link\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "dang_1")?
+            cache_step(root, [], ".", [], 0i32, "", "", "dang_2")?
+            std.sys.Fs.remove_tree(path_join(root, "foo"))?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "dang_3")?
+        }
+    }
+}
+
+test "integration/cache_multi/clean_corrupt_and_truncate" {
+    provide { std.sys.Host } {
+        // clean_removes_cache_directory + entry_is_created_with_recipe_name
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "clean_dir_1")?
+            let entry = cache_first_entry(root)?
+            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            std.test.assert_eq("entry json", txt, "{\"outputs\":{},\"recipe\":\"foo\"}")
+            cache_step(root, ["--clean"], ".", [], 0i32, "", "removed 1 cache entry\n", "clean_dir_2")?
+            assert !fs_exists(path_join(root, ".justcache"))
+        }
+
+        // clean_removes_entries_but_leaves_unexpected_entries
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "clean_unexp_1")?
+            test_write_file(root, ".justcache/foo", "bar", false)?
+            cache_step(root, ["--clean"], ".", [], 0i32, "", "removed 1 cache entry\n", "clean_unexp_2")?
+            let entries = std.sys.Fs.list(path_join(root, ".justcache"))?
+            assert entries.len() == 1u64
+            assert entries[0].name == "foo"
+        }
+
+        // clean_quiet_suppresses_count
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "clean_q_1")?
+            cache_step(root, ["--quiet", "--clean"], ".", [], 0i32, "", "", "clean_q_2")?
+            cache_step(root, ["--quiet", "--clean"], ".", [], 0i32, "", "", "clean_q_3")?
+        }
+
+        // clean_reports_plural_count
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo foo\n\n[cache]\n[script]\nbar:\n  echo bar\n", false)?
+            cache_step(root, ["foo"], ".", [], 0i32, "foo\n", "", "plural_1")?
+            cache_step(root, ["bar"], ".", [], 0i32, "bar\n", "", "plural_2")?
+            cache_step(root, ["--clean"], ".", [], 0i32, "", "removed 2 cache entries\n", "plural_3")?
+        }
+
+        // clean_path_removes_subtree
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "mod foo\n[cache]\n[script]\nbar:\n  echo bar\n", false)?
+            test_write_file(root, "foo.just", "[cache]\n[script]\nbaz:\n  echo baz\n", false)?
+            cache_step(root, ["bar"], ".", [], 0i32, "bar\n", "", "sub_1")?
+            cache_step(root, ["foo", "baz"], ".", [], 0i32, "baz\n", "", "sub_2")?
+            cache_step(root, ["--clean", "foo"], ".", [], 0i32, "", "removed 1 cache entry\n", "sub_3")?
+            let entry = cache_first_entry(root)?
+            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            std.test.assert_eq("subtree remaining", txt, "{\"outputs\":{},\"recipe\":\"bar\"}")
+        }
+
+        // clean_path_removes_exact_recipe
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "mod foo\n[cache]\n[script]\nbar:\n  echo bar\n", false)?
+            test_write_file(root, "foo.just", "[cache]\n[script]\nbaz:\n  echo baz\n", false)?
+            cache_step(root, ["bar"], ".", [], 0i32, "bar\n", "", "exact_1")?
+            cache_step(root, ["foo", "baz"], ".", [], 0i32, "baz\n", "", "exact_2")?
+            cache_step(root, ["--clean", "foo::baz"], ".", [], 0i32, "", "removed 1 cache entry\n", "exact_3")?
+            let entry = cache_first_entry(root)?
+            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            std.test.assert_eq("exact remaining", txt, "{\"outputs\":{},\"recipe\":\"bar\"}")
+        }
+
+        // clean_path_removes_empty_entries
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(outputs = 'foo')]\n[script]\nbar:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 1i32, "bar\n", "error: recipe `bar` failed to create cache output `foo`\n", "empty_1")?
+            cache_step(root, ["--clean", "bar"], ".", [], 0i32, "", "removed 1 cache entry\n", "empty_2")?
+            assert !fs_exists(path_join(root, ".justcache"))
+        }
+
+        // cache_save_truncates_stale_entry
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache(outputs = 'foo')]\n[script]\nbar:\n  touch foo\n", false)?
+            cache_step(root, [], ".", [], 0i32, "", "", "trunc_1")?
+            let entry = cache_first_entry(root)?
+            std.sys.Fs.remove_tree(path_join(root, "foo"))?
+            let pad = "{\"recipe\":\"bar\"}                                                                                                    "
+            std.sys.Fs.write_atomic(entry, std.bytes.of_str(pad).view_of())?
+            cache_step(root, [], ".", [], 0i32, "", "", "trunc_2")?
+            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            std.test.assert_eq("truncated entry", txt, "{\"outputs\":{\"foo\":{\"file\":\"af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\"}},\"recipe\":\"bar\"}")
+        }
+
+        // corrupt_entry_error
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-cache")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
+            cache_step(root, [], ".", [], 0i32, "bar\n", "", "corrupt_1")?
+            let entry = cache_first_entry(root)?
+            std.sys.Fs.write_atomic(entry, std.bytes.of_str("foo").view_of())?
+            let got = test_run_just(root, ["--shell", "bash"], ".", [("JUST_UNSTABLE", "1")], "")?
+            std.test.assert_eq("corrupt rc", got.rc, 1i32)
+            assert contains_substr(got.stderr, "expected ident at line 1 column 2")
+        }
+    }
+}

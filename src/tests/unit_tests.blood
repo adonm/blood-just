@@ -153,3 +153,54 @@ test "format write error on read-only justfile and --request env protocol" {
         assert r_miss.stdout == "{\"environment-variable\":null}\n"
     }
 }
+
+test "migrated misc: invalid utf8 dotenv, constants not exported, just_executable, search dot" {
+    provide { std.sys.Host } {
+        // dotenv::invalid_utf8
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-misc")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set dotenv-load\nfoo:\n  @echo hi\n", false)?
+            let bad: Vec<u8> = [65u8, 61u8, 255u8, 10u8]
+            std.sys.Fs.write_atomic(path_join(root, ".env"), bad.view_of())?
+            let r = test_run_just(root, [], ".", [], "")?
+            assert r.rc == 1i32
+            assert contains_substr(r.stderr, "stream did not contain valid UTF-8")
+        }
+
+        // constants::constants_are_not_exported
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-misc")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "set export\nfoo:\n  @printf '%s' \"$${HEXUPPER:-unset}\"\n", false)?
+            let r = test_run_just(root, [], ".", [], "")?
+            assert r.rc == 0i32
+            assert r.stdout == "unset"
+        }
+
+        // functions::test_just_executable_function
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-misc")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "foo:\n  @printf '%s' '{{just_executable()}}'\n", false)?
+            let r = test_run_just(root, [], ".", [], "")?
+            assert r.rc == 0i32
+            let want_exe = std.sys.Env.var("JUST_BIN") ?? current_exe()
+            assert r.stdout == want_exe
+        }
+
+        // search_arguments::passing_dot_as_argument_is_allowed
+        {
+            let td = std.r#test.TempDir.with_prefix("bjust-misc")?
+            defer { std.r#test.TempDir.close_quiet(move td) }
+            let root = std.r#test.TempDir.path(td)
+            test_write_file(root, "justfile", "say arg:\n  @echo {{arg}}\n", false)?
+            let r = test_run_just(root, ["./say", "hello"], ".", [], "")?
+            assert r.rc == 0i32
+            assert r.stdout == "hello\n"
+        }
+    }
+}
