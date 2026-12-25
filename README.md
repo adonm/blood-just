@@ -45,7 +45,42 @@ are written in Blood.
 | `vendor/regex/` | Vendored pure-Blood regex engine |
 | `scripts/bench.blood` | Pure-Blood subprocess benchmark comparing `blood-just` vs upstream `just` |
 | `scripts/build-release.sh` | Self-contained full-LTO + PGO + LLD release build script (with plain fallback) |
-| `thorn.js`, `thorn.lock` | Reproducible offline Thorn build recipe and lockfile |
+| `justfile` | Dogfooded recipes for checking, testing, benchmarking, packaging, and drop-in install/uninstall |
+| `thorn.js`, `thorn.lock` | Reproducible offline Thorn recipe emitting `bin/just`, `bin/blood-just`, `just.1`, and shell completions |
+| `.github/workflows/` | Multi-platform CI (`linux-x86_64`, `linux-arm64`, `macos-arm64`) and drop-in GitHub Releases |
+
+## Drop-in Installation
+
+### From source (recommended on hosts with Blood)
+
+```sh
+scripts/build-release.sh /tmp/blood-just
+/tmp/blood-just install              # installs into ~/.local (or pass a custom prefix, e.g. `install /usr/local`)
+```
+
+This installs `~/.local/bin/just`, a `blood-just` symlink, `just.1` man page,
+and completions for `bash`, `zsh`, `fish`, and `elvish`. Remove with
+`just uninstall`.
+
+### Via Thorn (reproducible offline build)
+
+```sh
+out=$(thorn build)
+ls "$out/bin" "$out/share/man/man1"
+```
+
+The Thorn output tree contains `bin/just`, `bin/blood-just -> just`,
+`share/man/man1/just.1`, and `bash`/`zsh`/`fish`/`elvish` completion scripts.
+
+### From GitHub Releases / mise
+
+Tagged releases publish `blood-just-<tag>-<target>.tar.gz` archives
+(`linux-x86_64`, `linux-arm64`, `macos-arm64`) with `just`, `just.1`,
+completions, and `SHA256SUMS.txt`:
+
+```sh
+mise use -g github:adonm/blood-just
+```
 
 ## Building
 
