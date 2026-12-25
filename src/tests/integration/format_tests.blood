@@ -1,0 +1,202 @@
+/// Upstream integration tests migrated to pure Blood: `format`.
+namespace just
+
+test "integration/format/format_1" {
+    provide { std.sys.Host } {
+        int_run("format::adjacency_is_respected#0", "foo:\nbar:\n", ["--dump"], 0i32, "foo:\nbar:\n", "")?
+        int_run("format::alias_fix_indent#1", "alias f:=    foo\n\nfoo:\n    echo foo\n", ["--dump"], 0i32, "alias f := foo\n\nfoo:\n    echo foo\n", "")?
+        int_run("format::alias_good#2", "alias f := foo\n\nfoo:\n    echo foo\n", ["--dump"], 0i32, "alias f := foo\n\nfoo:\n    echo foo\n", "")?
+        int_run("format::allow_empty_justfile#3", "", ["--fmt", "--check"], 0i32, "", "")?
+        run_int_case(IntCase { name: "format::already_formatted_from_stdin#4", dirs: [], files: [], symlinks: [], args: ["--fmt", "--justfile", "-"], shell: true, cwd: ".", env: [], stdin: "x := ``\n", want_rc: 0i32, want_stdout: "x := ``\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::arg_attribute_flag#5", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\n[arg('bar', long='bar', flag)]\n@foo bar:\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "set lists\n\n[arg('bar', long='bar', flag)]\n@foo bar:\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::arg_attribute_help#6", "[arg('bar', help='foo')]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', help='foo')]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_help_expression#7", "[arg('bar', help='f' + 'oo')]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', help='f' + 'oo')]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_long#8", "[arg('bar', long='bar')]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', long='bar')]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_long_and_pattern#9", "[arg('bar', long='foo', pattern='baz')]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', long='foo', pattern='baz')]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_long_bare#10", "[arg('bar', long)]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', long)]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_pattern#11", "[arg('bar', pattern='bar')]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', pattern='bar')]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_pattern_expression#12", "[arg('bar', pattern='b' + 'ar')]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', pattern='b' + 'ar')]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_short_bare#13", "[arg('bar', short)]\n@foo bar:\n", ["--dump"], 0i32, "[arg('bar', short)]\n@foo bar:\n", "")?
+        int_run("format::arg_attribute_value#14", "BAZ := 'baz'\n\n[arg('bar', long='bar', value=BAZ + env('FOO', 'foo'))]\n@foo bar:\n", ["--dump"], 0i32, "BAZ := 'baz'\n\n[arg('bar', long='bar', value=BAZ + env('FOO', 'foo'))]\n@foo bar:\n", "")?
+        int_run("format::assignment_backtick#15", "foo := `foo`\n", ["--dump"], 0i32, "foo := `foo`\n", "")?
+        int_run("format::assignment_binary_function#16", "foo := env_var_or_default('foo', 'bar')\n", ["--dump"], 0i32, "foo := env_var_or_default('foo', 'bar')\n", "")?
+        int_run("format::assignment_concat_values#17", "foo := 'foo' + 'bar'\n", ["--dump"], 0i32, "foo := 'foo' + 'bar'\n", "")?
+        int_run("format::assignment_doublequote#18", "foo := \"foo\"\n", ["--dump"], 0i32, "foo := \"foo\"\n", "")?
+        int_run("format::assignment_export#19", "export foo := 'foo'\n", ["--dump"], 0i32, "export foo := 'foo'\n", "")?
+        int_run("format::assignment_if_multiline#20", "foo := if 'foo' != 'foo' {\n  'foo'\n} else {\n  'bar'\n}\n", ["--dump"], 0i32, "foo := if 'foo' != 'foo' { 'foo' } else { 'bar' }\n", "")?
+        int_run("format::assignment_if_oneline#21", "foo := if 'foo' == 'foo' { 'foo' } else { 'bar' }\n", ["--dump"], 0i32, "foo := if 'foo' == 'foo' { 'foo' } else { 'bar' }\n", "")?
+        run_int_case(IntCase { name: "format::assignment_if_without_else#22", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nfoo := if 'foo' == 'foo' { 'foo' }\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "set lists\n\nfoo := if 'foo' == 'foo' { 'foo' }\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::assignment_indented_backtick#23", "foo := ```\n  foo\n```\n", ["--dump"], 0i32, "foo := ```\n  foo\n```\n", "")?
+        int_run("format::assignment_indented_doublequote#24", "foo := \"\"\"\n  foo\n\"\"\"\n", ["--dump"], 0i32, "foo := \"\"\"\n  foo\n\"\"\"\n", "")?
+        int_run("format::assignment_indented_singlequote#25", "foo := '''\n  foo\n'''\n", ["--dump"], 0i32, "foo := '''\n  foo\n'''\n", "")?
+        run_int_case(IntCase { name: "format::assignment_list_concat_values#26", dirs: [], files: [TestFile { path: "justfile", content: "set lists\n\nfoo := ['bar'] ++ ['baz']\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "set lists\n\nfoo := ['bar'] ++ ['baz']\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::assignment_name#27", "bar := 'bar'\nfoo := bar\n", ["--dump"], 0i32, "bar := 'bar'\nfoo := bar\n", "")?
+        int_run("format::assignment_nullary_function#28", "foo := arch()\n", ["--dump"], 0i32, "foo := arch()\n", "")?
+        int_run("format::assignment_parenthesized_expression#29", "foo := ('foo')\n", ["--dump"], 0i32, "foo := ('foo')\n", "")?
+        int_run("format::assignment_path_functions#30", "foo  := without_extension('foo/bar.baz')\nfoo2 := file_stem('foo/bar.baz')\nfoo3 := parent_directory('foo/bar.baz')\nfoo4 := file_name('foo/bar.baz')\nfoo5 := extension('foo/bar.baz')\n", ["--dump"], 0i32, "foo := without_extension('foo/bar.baz')\nfoo2 := file_stem('foo/bar.baz')\nfoo3 := parent_directory('foo/bar.baz')\nfoo4 := file_name('foo/bar.baz')\nfoo5 := extension('foo/bar.baz')\n", "")?
+        int_run("format::assignment_singlequote#31", "foo := 'foo'\n", ["--dump"], 0i32, "foo := 'foo'\n", "")?
+        int_run("format::assignment_unary_function#32", "foo := env_var('foo')\n", ["--dump"], 0i32, "foo := env_var('foo')\n", "")?
+        run_int_case(IntCase { name: "format::check_diff_color#33", dirs: [], files: [TestFile { path: "justfile", content: "x:=``\n", executable: false }], symlinks: [], args: ["--fmt", "--check", "--color", "always"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "\u{1b}[31m-x:=``\n\u{1b}[0m\u{1b}[32m+x := ``\n\u{1b}[0m", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)\u{1b}\\[1;31merror\u{1b}\\[0m: \u{1b}\\[1mformatted file `.*justfile` differs from original\u{1b}\\[0m\n$$", expect_files: [] })?
+        run_int_case(IntCase { name: "format::check_found_diff#34", dirs: [], files: [TestFile { path: "justfile", content: "x:=``\n", executable: false }], symlinks: [], args: ["--fmt", "--check"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "-x:=``\n+x := ``\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: formatted file `.*justfile` differs from original\n$$", expect_files: [] })?
+        int_run("format::check_found_diff_quiet#35", "x:=``\n", ["--fmt", "--check", "--quiet"], 1i32, "", "")?
+        run_int_case(IntCase { name: "format::check_from_stdin#36", dirs: [], files: [], symlinks: [], args: ["--fmt", "--check", "--justfile", "-"], shell: true, cwd: ".", env: [], stdin: "x:=``\n", want_rc: 1i32, want_stdout: "-x:=``\n+x := ``\n", want_stdout_re: "", want_stderr: "error: formatted justfile differs from original\n", want_stderr_re: "", expect_files: [] })?
+        int_run("format::check_ok#37", "# comment   with   spaces\n\nexport x := `backtick\nwith\nlines`\n\nrecipe: deps\n    echo \"$$x\"\n\ndeps:\n    echo {{ x }}\n    echo '$$x'\n", ["--fmt", "--check"], 0i32, "", "")?
+        run_int_case(IntCase { name: "format::check_without_fmt#38", dirs: [], files: [TestFile { path: "justfile", content: "", executable: false }], symlinks: [], args: ["--check"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 2i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: the following required arguments were not provided:\n  <--fmt\\|--fmt-files <FILE>\\.\\.\\.>\n(.|\\n)+$$", expect_files: [] })?
+        int_run("format::comment#39", "# foo\n", ["--dump"], 0i32, "# foo\n", "")?
+        int_run("format::comment_before_docstring_recipe#40", "# bar\n\n# foo\nfoo:\n    echo foo\n", ["--dump"], 0i32, "# bar\n\n# foo\nfoo:\n    echo foo\n", "")?
+        int_run("format::comment_before_recipe#41", "# foo\n\nfoo:\n    echo foo\n", ["--dump"], 0i32, "# foo\n\nfoo:\n    echo foo\n", "")?
+        int_run("format::comment_in_delimiter_error#42", "x := (\n  # foo\n  'bar'\n)\n", ["--fmt"], 1i32, "", "error: formatting would drop comment\n ——▶ justfile:2:3\n  │\n2 │   # foo\n  │   ^^^^^\n")?
+        int_run("format::comment_leading#43", "# foo\n\nfoo := 'bar'\n", ["--dump"], 0i32, "# foo\n\nfoo := 'bar'\n", "")?
+        int_run("format::comment_multiline#44", "# foo\n# bar\n", ["--dump"], 0i32, "# foo\n# bar\n", "")?
+        int_run("format::comment_trailing#45", "foo := 'bar'\n\n# foo\n", ["--dump"], 0i32, "foo := 'bar'\n\n# foo\n", "")?
+        run_int_case(IntCase { name: "format::crlf_blank_lines_between_recipes_are_preserved#46", dirs: [], files: [TestFile { path: "justfile", content: "a:\r\n echo a\r\n\r\nb:\r\n echo b\r\n", executable: false }], symlinks: [], args: ["--fmt"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s).*$$", expect_files: [("justfile", "a:\n    echo a\n\nb:\n    echo b\n")] })?
+        int_run("format::doc_attribute_expression#47", "[doc('f' + 'oo')]\nfoo:\n", ["--dump"], 0i32, "[doc('f' + 'oo')]\nfoo:\n", "")?
+        int_run("format::doc_attribute_suppresses_comment#48", "# COMMENT\n[doc('ATTRIBUTE')]\nfoo:\n", ["--dump"], 0i32, "# COMMENT\n[doc('ATTRIBUTE')]\nfoo:\n", "")?
+        run_int_case(IntCase { name: "format::dump_empty_inline_module#49", dirs: [], files: [TestFile { path: "justfile", content: "mod foo::\nbar:\n\nmod baz:: # baz\n\nmod qux::\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "mod foo::\nbar:\n\nmod baz:: # baz\n\nmod qux::\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+    }
+}
+
+test "integration/format/format_2" {
+    provide { std.sys.Host } {
+        int_run("format::dump_indentation_tab#0", "foo:\n    echo bar\n", ["--dump", "--indentation", "\t"], 0i32, "foo:\n\techo bar\n", "")?
+        int_run("format::dump_indentation_two_spaces#1", "foo:\n    echo bar\n", ["--dump", "--indentation", "  "], 0i32, "foo:\n  echo bar\n", "")?
+        run_int_case(IntCase { name: "format::dump_inline_module#2", dirs: [], files: [TestFile { path: "justfile", content: "# foo\n[private]\nmod foo::\n    # bar\n    [no-cd]\n    bar:\n        echo bar\n\n    mod baz::\n        qux:\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "# foo\n[private]\nmod foo::\n    # bar\n    [no-cd]\n    bar:\n        echo bar\n\n    mod baz::\n        qux:\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::dump_inline_module_trailing_comment#3", dirs: [], files: [TestFile { path: "justfile", content: "mod foo:: # foo\n    bar:\n\nbaz:\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_UNSTABLE", "1")], stdin: "", want_rc: 0i32, want_stdout: "mod foo:: # foo\n    bar:\n\nbaz:\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::empty_doc_comment_has_no_trailing_space#4", "#\nfoo:\n", ["--dump"], 0i32, "#\nfoo:\n", "")?
+        int_run("format::exported_parameter#5", "foo +$$f:", ["--dump"], 0i32, "foo +$$f:\n", "")?
+        int_run("format::first_line_shebang_is_not_a_doc_comment#6", "#!baz\nfoo:\n", ["--dump"], 0i32, "#!baz\nfoo:\n", "")?
+        int_run("format::first_line_shebang_is_not_a_doc_comment#7", "foo:\n\n#!baz\nbar:\n", ["--dump"], 0i32, "foo:\n\n# !baz\nbar:\n", "")?
+        run_int_case(IntCase { name: "format::format_file_in_subdirectory#8", dirs: ["foo"], files: [TestFile { path: "foo/bar", content: "x   := 'baz'", executable: false }], symlinks: [], args: ["--fmt-files", "foo/bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "wrote justfile to `foo/bar`\n", want_stderr_re: "", expect_files: [("foo/bar", "x := 'baz'\n")] })?
+        run_int_case(IntCase { name: "format::format_file_with_equals_sign#9", dirs: [], files: [TestFile { path: "foo=bar", content: "x   := 'baz'", executable: false }], symlinks: [], args: ["--fmt-files", "foo=bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "wrote justfile to `foo=bar`\n", want_stderr_re: "", expect_files: [("foo=bar", "x := 'baz'\n")] })?
+        run_int_case(IntCase { name: "format::format_files#10", dirs: [], files: [TestFile { path: "bar", content: "y :=  'bar'", executable: false }, TestFile { path: "foo", content: "x   := 'foo'", executable: false }], symlinks: [], args: ["--fmt-files", "foo", "bar"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "wrote justfile to `foo`\nwrote justfile to `bar`\n", want_stderr_re: "", expect_files: [("bar", "y := 'bar'\n"), ("foo", "x := 'foo'\n")] })?
+        run_int_case(IntCase { name: "format::format_files_check#11", dirs: [], files: [TestFile { path: "foo", content: "", executable: false }], symlinks: [], args: ["--fmt-files", "foo", "--check"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::format_files_check_quiet#12", dirs: [], files: [TestFile { path: "bar", content: "y:=``\n", executable: false }, TestFile { path: "foo", content: "x:=``\n", executable: false }], symlinks: [], args: ["--fmt-files", "foo", "bar", "--check", "--quiet"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::format_files_continues_after_error#13", dirs: [], files: [TestFile { path: "bar", content: "y:=``\n", executable: false }, TestFile { path: "foo", content: "x :=", executable: false }], symlinks: [], args: ["--fmt-files", "foo", "bar", "--check"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "-y:=``\n+y := ``\n", want_stdout_re: "", want_stderr: "error: expected backtick, '!', '[', identifier, '(', '/', or string, but found end of file\n ——▶ foo:1:5\n  │\n1 │ x :=\n  │     ^\nerror: formatted file `bar` differs from original\nerror: formatting failed for 2 files\n", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::format_files_overrides#14", dirs: [], files: [], symlinks: [], args: ["--set", "foo", "bar", "--fmt-files", "baz"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "", want_stdout_re: "", want_stderr: "error: `--format-files` used with unexpected overrides: `foo=bar`\n", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::format_files_single_file_error#15", dirs: [], files: [TestFile { path: "foo", content: "x:=``\n", executable: false }], symlinks: [], args: ["--fmt-files", "foo", "--check"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: "-x:=``\n+x := ``\n", want_stdout_re: "", want_stderr: "error: formatted file `foo` differs from original\n", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::from_stdin#16", dirs: [], files: [], symlinks: [], args: ["--fmt", "--justfile", "-"], shell: true, cwd: ".", env: [], stdin: "x:=``\n", want_rc: 0i32, want_stdout: "x := ``\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::if_else#17", "x := if '' == '' { '' } else if '' == '' { '' } else { '' }\n", ["--dump"], 0i32, "x := if '' == '' { '' } else if '' == '' { '' } else { '' }\n", "")?
+        run_int_case(IntCase { name: "format::ignore_disabled_indentation_setting#18", dirs: [], files: [TestFile { path: "justfile", content: "[windows]\nset indentation := \"\\t\"\n\n[unix]\nset indentation := \"  \"\n\nfoo:\n    echo a\n", executable: false }], symlinks: [], args: ["--fmt", "--unstable"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)wrote justfile to `.*justfile`\n$$", expect_files: [("justfile", "[windows]\nset indentation := \"\\t\"\n\n[unix]\nset indentation := \"  \"\n\nfoo:\n  echo a\n")] })?
+        run_int_case(IntCase { name: "format::indentation_check_with_custom#19", dirs: [], files: [TestFile { path: "justfile", content: "foo:\n    echo bar\n", executable: false }], symlinks: [], args: ["--fmt", "--check", "--indentation", "  "], shell: true, cwd: ".", env: [], stdin: "", want_rc: 1i32, want_stdout: " foo:\n-    echo bar\n+  echo bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)error: formatted file `.*justfile` differs from original\n$$", expect_files: [] })?
+        run_int_case(IntCase { name: "format::indentation_env#20", dirs: [], files: [TestFile { path: "justfile", content: "foo:\n    echo bar\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [("JUST_INDENTATION", "  ")], stdin: "", want_rc: 0i32, want_stdout: "foo:\n  echo bar\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::indentation_flag_overrides_setting_dump#21", "set indentation := ' '\n\nfoo:\n  echo bar\n", ["--dump", "--indentation", "      "], 0i32, "set indentation := ' '\n\nfoo:\n      echo bar\n", "")?
+        run_int_case(IntCase { name: "format::indentation_flag_overrides_setting_format#22", dirs: [], files: [TestFile { path: "justfile", content: "set indentation := ' '\n\nfoo:\n  echo bar\n", executable: false }], symlinks: [], args: ["--fmt", "--indentation", "      "], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)wrote justfile to `.*justfile`\n$$", expect_files: [] })?
+        int_run("format::indentation_setting_dump#23", "set indentation := ' '\n\nfoo:\n    echo bar\n", ["--dump"], 0i32, "set indentation := ' '\n\nfoo:\n echo bar\n", "")?
+        run_int_case(IntCase { name: "format::indentation_setting_format#24", dirs: [], files: [TestFile { path: "justfile", content: "set indentation := ' '\n\nfoo:\n    echo bar\n", executable: false }], symlinks: [], args: ["--fmt"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "^(?s)wrote justfile to `.*justfile`\n$$", expect_files: [] })?
+        int_run("format::indentation_setting_invalid_values#25", "set indentation := ''", [], 1i32, "", "error: indentation must not be empty\n ——▶ justfile:1:20\n  │\n1 │ set indentation := ''\n  │                    ^^\n")?
+        int_run("format::indentation_setting_invalid_values#26", "set indentation := 'x'", [], 1i32, "", "error: indentation must be spaces or tabs\n ——▶ justfile:1:20\n  │\n1 │ set indentation := 'x'\n  │                    ^^^\n")?
+        int_run("format::indentation_setting_invalid_values#27", "set indentation := \" \\t\"", [], 1i32, "", "error: indentation may not be mixed\n ——▶ justfile:1:20\n  │\n1 │ set indentation := \" \\t\"\n  │                    ^^^^^\n")?
+        int_run("format::indentation_setting_must_be_string_literal#28", "set indentation := ('  ' + '  ')", [], 1i32, "", "error: `indentation` setting must be a plain string literal\n ——▶ justfile:1:5\n  │\n1 │ set indentation := ('  ' + '  ')\n  │     ^^^^^^^^^^^\n")?
+        int_run("format::indentation_tab#29", "foo:\n\techo bar\n", ["--fmt", "--check", "--indentation", "\t"], 0i32, "", "")?
+        int_run("format::indentation_two_spaces#30", "foo:\n  echo bar\n", ["--fmt", "--check", "--indentation", "  "], 0i32, "", "")?
+        int_run("format::missing_import_file#31", "import 'foo'\n", ["--fmt", "--check"], 0i32, "", "")?
+        int_run("format::missing_module_file#32", "mod foo\n", ["--fmt", "--check"], 0i32, "", "")?
+        run_int_case(IntCase { name: "format::module_docs_are_preserved#33", dirs: [], files: [TestFile { path: "foo.just", content: "", executable: false }, TestFile { path: "justfile", content: "# bar\nmod foo\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "# bar\nmod foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::module_groups_are_preserved#34", dirs: [], files: [TestFile { path: "foo.just", content: "", executable: false }, TestFile { path: "justfile", content: "[group('bar')]\n[group(\"baz\")]\nmod foo\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "[group('bar')]\n[group(\"baz\")]\nmod foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        run_int_case(IntCase { name: "format::module_private_is_preserved#35", dirs: [], files: [TestFile { path: "foo.just", content: "", executable: false }, TestFile { path: "justfile", content: "[private]\nmod foo\n", executable: false }], symlinks: [], args: ["--dump"], shell: true, cwd: ".", env: [], stdin: "", want_rc: 0i32, want_stdout: "[private]\nmod foo\n", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::multi_argument_attribute#36", "[script('a', 'b', 'c')]\nfoo:\n", ["--dump"], 0i32, "[script('a', 'b', 'c')]\nfoo:\n", "")?
+        int_run("format::multi_line_comments_before_recipes_are_not_broken_up#37", "# foo\n# bar\nbaz:\n", ["--dump"], 0i32, "# foo\n# bar\nbaz:\n", "")?
+        int_run("format::multiple_newlines_between_items_are_collapsed#38", "foo:\n\n\nbar:\n", ["--dump"], 0i32, "foo:\n\nbar:\n", "")?
+        int_run("format::multiple_trailing_comments#39", "foo := 'bar' # comment1\nbaz := 'qux' # comment2\n", ["--dump"], 0i32, "foo := 'bar' # comment1\nbaz := 'qux' # comment2\n", "")?
+        int_run("format::newline_after_recipe_with_body_is_preserved#40", "foo:\n    echo FOO\n\nbar:\n", ["--dump"], 0i32, "foo:\n    echo FOO\n\nbar:\n", "")?
+        int_run("format::newlines_between_items_is_preserved#41", "foo:\n\nbar:\n", ["--dump"], 0i32, "foo:\n\nbar:\n", "")?
+        int_run("format::no_trailing_newline#42", "foo:\n    echo foo", ["--dump"], 0i32, "foo:\n    echo foo\n", "")?
+        int_run("format::private_alias#43", "[private]\nalias f := foo\n\nfoo:\n    echo foo\n", ["--dump"], 0i32, "[private]\nalias f := foo\n\nfoo:\n    echo foo\n", "")?
+        int_run("format::private_variable#44", "[private]\nfoo := 'bar'\n", ["--dump"], 0i32, "[private]\nfoo := 'bar'\n", "")?
+        int_run("format::recipe_assignment_in_body#45", "bar := 'bar'\n\nfoo:\n    echo $$bar\n", ["--dump"], 0i32, "bar := 'bar'\n\nfoo:\n    echo $$bar\n", "")?
+        int_run("format::recipe_body_is_comment#46", "foo:\n    # bar\n", ["--dump"], 0i32, "foo:\n    # bar\n", "")?
+        int_run("format::recipe_dependencies#47", "bar:\n    echo bar\n\nbaz:\n    echo baz\n\nfoo: baz bar\n    echo foo\n", ["--dump"], 0i32, "bar:\n    echo bar\n\nbaz:\n    echo baz\n\nfoo: baz bar\n    echo foo\n", "")?
+        int_run("format::recipe_dependencies_params#48", "bar BAR:\n    echo bar\n\nbaz BAZ:\n    echo baz\n\nfoo: (baz 'baz') (bar 'bar')\n    echo foo\n", ["--dump"], 0i32, "bar BAR:\n    echo bar\n\nbaz BAZ:\n    echo baz\n\nfoo: (baz 'baz') (bar 'bar')\n    echo foo\n", "")?
+        int_run("format::recipe_dependency#49", "bar:\n    echo bar\n\nfoo: bar\n    echo foo\n", ["--dump"], 0i32, "bar:\n    echo bar\n\nfoo: bar\n    echo foo\n", "")?
+    }
+}
+
+test "integration/format/format_3" {
+    provide { std.sys.Host } {
+        int_run("format::recipe_dependency_param#0", "bar BAR:\n    echo bar\n\nfoo: (bar 'bar')\n    echo foo\n", ["--dump"], 0i32, "bar BAR:\n    echo bar\n\nfoo: (bar 'bar')\n    echo foo\n", "")?
+        int_run("format::recipe_dependency_params#1", "bar BAR BAZ:\n    echo bar\n\nfoo: (bar 'bar' 'baz')\n    echo foo\n", ["--dump"], 0i32, "bar BAR BAZ:\n    echo bar\n\nfoo: (bar 'bar' 'baz')\n    echo foo\n", "")?
+        int_run("format::recipe_escaped_braces#2", "foo BAR:\n    echo '{{{{BAR}}}}'\n", ["--dump"], 0i32, "foo BAR:\n    echo '{{{{BAR}}}}'\n", "")?
+        int_run("format::recipe_ignore_errors#3", "foo:\n    -echo foo\n", ["--dump"], 0i32, "foo:\n    -echo foo\n", "")?
+        int_run("format::recipe_ordinary#4", "foo:\n    echo bar\n", ["--dump"], 0i32, "foo:\n    echo bar\n", "")?
+        int_run("format::recipe_parameter#5", "foo BAR:\n    echo foo\n", ["--dump"], 0i32, "foo BAR:\n    echo foo\n", "")?
+        int_run("format::recipe_parameter_concat#6", "foo BAR=('bar' + 'baz'):\n    echo foo\n", ["--dump"], 0i32, "foo BAR=('bar' + 'baz'):\n    echo foo\n", "")?
+        int_run("format::recipe_parameter_conditional#7", "foo BAR:\n    echo {{ if 'foo' == 'foo' { 'foo' } else { 'bar' } }}\n", ["--dump"], 0i32, "foo BAR:\n    echo {{ if 'foo' == 'foo' { 'foo' } else { 'bar' } }}\n", "")?
+        int_run("format::recipe_parameter_default#8", "foo BAR='bar':\n    echo foo\n", ["--dump"], 0i32, "foo BAR='bar':\n    echo foo\n", "")?
+        int_run("format::recipe_parameter_default_envar#9", "foo $$BAR='foo':\n    echo foo\n", ["--dump"], 0i32, "foo $$BAR='foo':\n    echo foo\n", "")?
+        int_run("format::recipe_parameter_envar#10", "foo $$BAR:\n    echo foo\n", ["--dump"], 0i32, "foo $$BAR:\n    echo foo\n", "")?
+        int_run("format::recipe_parameter_in_body#11", "foo BAR:\n    echo {{ BAR }}\n", ["--dump"], 0i32, "foo BAR:\n    echo {{ BAR }}\n", "")?
+        int_run("format::recipe_parameters#12", "foo BAR BAZ:\n    echo foo\n", ["--dump"], 0i32, "foo BAR BAZ:\n    echo foo\n", "")?
+        int_run("format::recipe_parameters_envar#13", "foo $$BAR $$BAZ:\n    echo foo\n", ["--dump"], 0i32, "foo $$BAR $$BAZ:\n    echo foo\n", "")?
+        int_run("format::recipe_positional_variadic#14", "foo BAR *BAZ:\n    echo foo\n", ["--dump"], 0i32, "foo BAR *BAZ:\n    echo foo\n", "")?
+        int_run("format::recipe_quiet#15", "@foo:\n    echo bar\n", ["--dump"], 0i32, "@foo:\n    echo bar\n", "")?
+        int_run("format::recipe_quiet_command#16", "foo:\n    @echo bar\n", ["--dump"], 0i32, "foo:\n    @echo bar\n", "")?
+        int_run("format::recipe_quiet_comment#17", "foo:\n    @# bar\n", ["--dump"], 0i32, "foo:\n    @# bar\n", "")?
+        int_run("format::recipe_several_commands#18", "foo:\n    echo bar\n    echo baz\n", ["--dump"], 0i32, "foo:\n    echo bar\n    echo baz\n", "")?
+        int_run("format::recipe_variadic_default#19", "foo +BAR='bar':\n    echo foo\n", ["--dump"], 0i32, "foo +BAR='bar':\n    echo foo\n", "")?
+        int_run("format::recipe_variadic_plus#20", "foo +BAR:\n    echo foo\n", ["--dump"], 0i32, "foo +BAR:\n    echo foo\n", "")?
+        int_run("format::recipe_variadic_star#21", "foo *BAR:\n    echo foo\n", ["--dump"], 0i32, "foo *BAR:\n    echo foo\n", "")?
+        int_run("format::recipe_with_comments_in_body#22", "foo:\n    # bar\n    echo bar\n", ["--dump"], 0i32, "foo:\n    # bar\n    echo bar\n", "")?
+        int_run("format::recipe_with_docstring#23", "# bar\nfoo:\n    echo bar\n", ["--dump"], 0i32, "# bar\nfoo:\n    echo bar\n", "")?
+        run_int_case(IntCase { name: "format::search_directory_after_check#24", dirs: ["foo"], files: [TestFile { path: "foo/justfile", content: "x   := 'bar'", executable: false }, TestFile { path: "justfile", content: "", executable: false }], symlinks: [], args: ["--fmt", "--check", ".."], shell: true, cwd: "foo", env: [], stdin: "", want_rc: 0i32, want_stdout: "", want_stdout_re: "", want_stderr: "", want_stderr_re: "", expect_files: [] })?
+        int_run("format::set_false#25", "set export := false\n", ["--dump"], 0i32, "set export := false\n", "")?
+        int_run("format::set_shell#26", "set shell := ['sh', \"-c\"]\n", ["--dump"], 0i32, "set shell := ['sh', \"-c\"]\n", "")?
+        int_run("format::set_true_explicit#27", "set export := true\n", ["--dump"], 0i32, "set export\n", "")?
+        int_run("format::set_true_implicit#28", "set export\n", ["--dump"], 0i32, "set export\n", "")?
+        int_run("format::subsequent#29", "bar:\n\nfoo: && bar\n    echo foo\n", ["--dump"], 0i32, "bar:\n\nfoo: && bar\n    echo foo\n", "")?
+        int_run("format::trailing_comment_alias#30", "alias f := foo # baz\nfoo:\n", ["--dump"], 0i32, "alias f := foo # baz\nfoo:\n", "")?
+        int_run("format::trailing_comment_assignment#31", "foo := 'bar' # baz\n", ["--dump"], 0i32, "foo := 'bar' # baz\n", "")?
+        int_run("format::trailing_comment_attribute#32", "[no-cd] # foo\nbar:\n", ["--dump"], 0i32, "[no-cd] # foo\nbar:\n", "")?
+        int_run("format::trailing_comment_bodyless_recipe#33", "foo: # bar\n", ["--dump"], 0i32, "foo: # bar\n", "")?
+        int_run("format::trailing_comment_does_not_become_doc_comment#34", "foo := 'bar' # baz\nqux:\n", ["--dump"], 0i32, "foo := 'bar' # baz\nqux:\n", "")?
+        int_run("format::trailing_comment_export#35", "export foo := 'bar' # baz\n", ["--dump"], 0i32, "export foo := 'bar' # baz\n", "")?
+        int_run("format::trailing_comment_recipe_with_body#36", "foo: # bar\n  echo baz\n", ["--dump"], 0i32, "foo: # bar\n    echo baz\n", "")?
+        int_run("format::trailing_comment_recipe_with_dependencies_and_body#37", "foo: bar # baz\n  echo qux\n\nbar:\n", ["--dump"], 0i32, "foo: bar # baz\n    echo qux\n\nbar:\n", "")?
+        int_run("format::trailing_comment_set#38", "set quiet # foo\n", ["--dump"], 0i32, "set quiet # foo\n", "")?
+        int_run("format::trailing_comment_unexport#39", "unexport FOO # bar\n", ["--dump"], 0i32, "unexport FOO # bar\n", "")?
+        int_run("format::trailing_comments_separated_by_blank_line#40", "foo := 'bar' # comment1\n\nbaz := 'qux' # comment2\n", ["--dump"], 0i32, "foo := 'bar' # comment1\n\nbaz := 'qux' # comment2\n", "")?
+        int_run("format::unchanged_justfiles_are_not_written_to_disk#41", "\n", ["--fmt"], 0i32, "", "")?
+        int_run("format::undefined_variable#42", "foo:\n    echo {{ ABC }}\n", ["--fmt", "--check"], 0i32, "", "")?
+    }
+}
+
+test "integration/format/format_string" {
+    provide { std.sys.Host } {
+        int_run("format_string::compound#0", "bar := 'BAR'\nfoo := f'FOO{{ bar }}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOBARBAZ\n", "")?
+        int_run("format_string::conditional#1", "foo := f'FOO{{\n  if 'a' == 'b' { 'c' } else { 'd' }\n}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOdBAZ\n", "")?
+        int_run("format_string::conditional_no_whitespace#2", "foo := f'FOO{{if 'a' == 'b' { 'c' } else { 'd' }}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOdBAZ\n", "")?
+        int_run("format_string::delimiter_may_be_escaped_in_double_quoted_strings#3", "x := f\"{{{{\"", ["--evaluate", "x"], 0i32, "{{", "")?
+        int_run("format_string::delimiter_may_be_escaped_in_single_quoted_strings#4", "x := f'{{{{'", ["--evaluate", "x"], 0i32, "{{", "")?
+        int_run("format_string::double_quotes_process_escapes#5", "x := f\"\\u{61}{{\"b\"}}\\u{63}{{\"d\"}}\\u{65}\"", ["--evaluate", "x"], 0i32, "abcde", "")?
+        int_run("format_string::dump#6", "foo := f''\n", ["--dump"], 0i32, "foo := f''\n", "")?
+        int_run("format_string::dump#7", "foo := f''''''\n", ["--dump"], 0i32, "foo := f''''''\n", "")?
+        int_run("format_string::dump#8", "foo := f\"\"\n", ["--dump"], 0i32, "foo := f\"\"\n", "")?
+        int_run("format_string::dump#9", "foo := f\"\"\"\"\"\"\n", ["--dump"], 0i32, "foo := f\"\"\"\"\"\"\n", "")?
+        int_run("format_string::dump#10", "foo := f'{{ 'a' }}b{{ 'c' }}d'\n", ["--dump"], 0i32, "foo := f'{{ 'a' }}b{{ 'c' }}d'\n", "")?
+        int_run("format_string::dump#11", "foo := f'''{{ 'a' }}b{{ 'c' }}d'''\n", ["--dump"], 0i32, "foo := f'''{{ 'a' }}b{{ 'c' }}d'''\n", "")?
+        int_run("format_string::dump#12", "foo := f\"\"\"{{ 'a' }}b{{ 'c' }}d\"\"\"\n", ["--dump"], 0i32, "foo := f\"\"\"{{ 'a' }}b{{ 'c' }}d\"\"\"\n", "")?
+        int_run("format_string::empty#13", "foo := f''\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "\n", "")?
+        int_run("format_string::escaped_delimiter_in_double_quoted_format_string#14", "foo := f\"\\{{{{\"\n", ["--evaluate", "foo"], 1i32, "", "error: `\\{` is not a valid escape sequence\n ——▶ justfile:1:9\n  │\n1 │ foo := f\"\\{{{{\"\n  │         ^^^^^^^\n")?
+        int_run("format_string::escaped_delimiter_in_single_quoted_format_string#15", "x := f'\\{{{{'", ["--evaluate", "x"], 0i32, "\\{{", "")?
+        int_run("format_string::escaped_delimiter_is_ignored_in_normal_strings#16", "x := '{{{{'", ["--evaluate", "x"], 0i32, "{{{{", "")?
+        int_run("format_string::format_backticks_are_forbidden#17", "foo := f`echo {{ arch() }}`", [], 1i32, "", "error: expected '&&', '!=', '!~', '||', comment, end of file, end of line, '==', '=~', '(', '+', '++', or '/', but found backtick\n ——▶ justfile:1:9\n  │\n1 │ foo := f`echo {{ arch() }}`\n  │         ^^^^^^^^^^^^^^^^^^^\n")?
+        int_run("format_string::format_string_followed_by_recipe#18", "foo := f'{{'foo'}}{{'bar'}}'\nbar:\n", [], 0i32, "", "")?
+        int_run("format_string::indented_format_strings#19", "x := f'''\n  a\n  {{'b'}}\n  c\n'''", ["--evaluate", "x"], 0i32, "a\nb\nc\n", "")?
+        int_run("format_string::indented_format_strings_are_unindented_once#20", "x := f'''\n\n  foo\n'''", ["--evaluate", "x"], 0i32, "\nfoo\n", "")?
+        int_run("format_string::indented_format_strings_are_unindented_once#21", "x := '''\n\n  foo\n'''", ["--evaluate", "x"], 0i32, "\nfoo\n", "")?
+        int_run("format_string::indented_format_strings_are_unindented_once#22", "x := f'''\n\n  foo {{ 'bar' }}\n'''", ["--evaluate", "x"], 0i32, "\nfoo bar\n", "")?
+        int_run("format_string::inner_delimiter#23", "bar := 'BAR'\nfoo := f'FOO{{(bar)}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOBARBAZ\n", "")?
+        int_run("format_string::interpolation_expressions_are_formatted_with_spaces#24", "foo := f'{{'a'}}'", ["--dump"], 0i32, "foo := f'{{ 'a' }}'\n", "")?
+        int_run("format_string::mismatched_closing_delimiter_in_format_string#25", "foo := f'{{ )\nbar:\n", [], 1i32, "", "error: mismatched closing delimiter `)`, did you mean to close the `{{` on line 1?\n ——▶ justfile:1:13\n  │\n1 │ foo := f'{{ )\n  │             ^\n")?
+        int_run("format_string::nested#26", "bar := 'BAR'\nfoo := f'FOO{{f'[{{bar}}]'}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOO[BAR]BAZ\n", "")?
+        int_run("format_string::newline#27", "bar := 'BAR'\nfoo := f'FOO{{\n  bar + 'XYZ'\n}}BAZ'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "FOOBARXYZBAZ\n", "")?
+        int_run("format_string::recipe_body#28", "bar := 'BAR'\n@baz:\n  echo {{f'FOO{{f'[{{bar}}]'}}BAZ'}}\n", [], 0i32, "FOO[BAR]BAZ\n", "")?
+        int_run("format_string::simple#29", "foo := f'bar'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "bar\n", "")?
+        int_run("format_string::single_quotes_do_not_process_escapes#30", "x := f'\\n{{'a'}}\\n{{'b'}}\\n'", ["--evaluate", "x"], 0i32, "\\na\\nb\\n", "")?
+        int_run("format_string::stray_identifier_in_interpolation_is_an_error#31", "a := 'A'\nx := f'{{ a x }}plain'\n", ["--evaluate", "x"], 1i32, "", "error: expected '&&', '!=', '!~', '||', '==', '=~', format string continue, format string end, '(', '+', '++', or '/', but found identifier\n ——▶ justfile:2:13\n  │\n2 │ x := f'{{ a x }}plain'\n  │             ^\n")?
+        int_run("format_string::un_indented_format_strings#32", "x := f'\n  a\n  {{'b'}}\n  c\n'", ["--evaluate", "x"], 0i32, "\n  a\n  b\n  c\n", "")?
+        int_run("format_string::unclosed#33", "foo := f'FOO{{", [], 1i32, "", "error: expected backtick, '!', '[', identifier, '(', '/', or string, but found end of file\n ——▶ justfile:1:15\n  │\n1 │ foo := f'FOO{{\n  │               ^\n")?
+        int_run("format_string::undefined_variable_error#34", "foo := f'{{bar}}'\n", [], 1i32, "", "error: variable `bar` not defined\n ——▶ justfile:1:12\n  │\n1 │ foo := f'{{bar}}'\n  │            ^^^\n")?
+        int_run("format_string::unmatched_close_is_ignored#35", "foo := f'}}'\n\n@baz:\n  echo {{foo}}\n", [], 0i32, "}}\n", "")?
+        int_run("format_string::unterminated_format_string_error#36", "x := f'{{}}", [], 1i32, "", "error: unterminated string\n ——▶ justfile:1:10\n  │\n1 │ x := f'{{}}\n  │          ^^\n")?
+    }
+}

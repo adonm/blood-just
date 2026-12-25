@@ -295,3 +295,142 @@ pub fn run_diff_case(c: DiffCase) needs { std.sys.Fs, std.sys.Env, std.sys.Proce
         }
     }
 }
+
+pub struct IntCase {
+    pub name: str,
+    pub dirs: Vec<str>,
+    pub files: Vec<TestFile>,
+    pub symlinks: Vec<TestSymlink>,
+    pub args: Vec<str>,
+    pub shell: bool,
+    pub cwd: str,
+    pub env: Vec<(str, str)>,
+    pub stdin: str,
+    pub want_rc: i32,
+    pub want_stdout: str,
+    pub want_stdout_re: str,
+    pub want_stderr: str,
+    pub want_stderr_re: str,
+    pub expect_files: Vec<(str, str)>,
+}
+
+priv fn int_expand(s: str, root: str) -> str {
+    let s1 = replace_all(s, "<ROOT>", root)
+    replace_all(s1, "<PARENT>", path_dirname(root))
+}
+
+priv fn int_env_pairs(root: str, extra: Vec<(str, str)>) -> Vec<(str, str)> needs { std.sys.Env } {
+    let pairs: Vec<(str, str)> = []
+    for p in std.sys.Env.vars() {
+        if startswith(p.0, "JUST_") { continue }
+        pairs.push((p.0.clone(), p.1.clone()))
+    }
+    for e in extra {
+        let val = int_expand(e.1, root)
+        let replaced = false
+        for i in 0..pairs.len() {
+            if pairs[i].0 == e.0 {
+                pairs[i] = (e.0.clone(), val.clone())
+                replaced = true
+                break
+            }
+        }
+        if !replaced { pairs.push((e.0.clone(), val)) }
+    }
+    pairs
+}
+
+priv fn int_regex_matches(pattern: str, text: str) -> bool {
+    let compiled: Result<regex.Matcher, regex.Refused> = try {
+        .Ok(regex.Matcher.compile(pattern, regex.CompileOptions { budget: regex.BudgetMode.Runtime })?)
+    } catch {
+        r => .Err(r),
+    }
+    match compiled {
+        .Ok(m) => regex.is_match(m, text),
+        .Err(_) => false,
+    }
+}
+
+pub fn run_int_case(c: IntCase) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.test.Asserts } fails { std.sys.IoError } {
+    let td = std.r#test.TempDir.with_prefix("just-test-tempdir")?
+    defer { std.r#test.TempDir.close_quiet(move td) }
+    let root = std.r#test.TempDir.path(td)
+    let resolved = try { std.sys.Fs.resolve(root)? } catch { std.sys.IoError { .. } => root.clone() }
+    for d in c.dirs {
+        std.sys.Fs.make_dir_all(path_join(resolved, d))?
+    }
+    for f in c.files {
+        test_write_file(resolved, f.path, int_expand(f.content, resolved), f.executable)?
+    }
+    for sl in c.symlinks {
+        let full = path_join(resolved, sl.link)
+        let parent = path_dirname(full)
+        if parent.len() > 0u64 && parent != "." { std.sys.Fs.make_dir_all(parent)? }
+        std.sys.Fs.symlink(int_expand(sl.target, resolved), full)?
+    }
+    let full_args: Vec<str> = []
+    if c.shell {
+        full_args.push("--shell")
+        full_args.push("bash")
+    }
+    for a in c.args { full_args.push(int_expand(a, resolved)) }
+    let work = if c.cwd.len() == 0u64 || c.cwd == "." { resolved.clone() } else { path_join(resolved, c.cwd) }
+    let env_pairs = int_env_pairs(resolved, c.env)
+    let just_bin = std.sys.Env.var("JUST_BIN")
+    let got = match just_bin {
+        .Some(bin) => if bin.len() > 0u64 { test_run_binary(bin, full_args, work, env_pairs, c.stdin)? } else { test_run_in_process(full_args, work, env_pairs, c.stdin) },
+        .None => test_run_in_process(full_args, work, env_pairs, c.stdin),
+    }
+    std.test.assert_eq("${c.name} status", got.rc, c.want_rc)
+    if c.want_stdout_re.len() > 0u64 {
+        let pat = int_expand(c.want_stdout_re, resolved)
+        if !int_regex_matches(pat, got.stdout) {
+            std.test.assert_eq("${c.name} stdout regex", got.stdout, pat)
+        }
+    } else {
+        std.test.assert_eq("${c.name} stdout", got.stdout, int_expand(c.want_stdout, resolved))
+    }
+    if c.want_stderr_re.len() > 0u64 {
+        let pat = int_expand(c.want_stderr_re, resolved)
+        if !int_regex_matches(pat, got.stderr) {
+            std.test.assert_eq("${c.name} stderr regex", got.stderr, pat)
+        }
+    } else {
+        std.test.assert_eq("${c.name} stderr", got.stderr, int_expand(c.want_stderr, resolved))
+    }
+    for ef in c.expect_files {
+        let actual = try { std.sys.Fs.read_text(path_join(resolved, ef.0))? } catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        std.test.assert_eq("${c.name} file ${ef.0}", actual, int_expand(ef.1, resolved))
+    }
+}
+
+pub fn int_run(
+    name: str,
+    jf: str,
+    args: Vec<str>,
+    want_rc: i32,
+    want_stdout: str,
+    want_stderr: str,
+) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, std.test.Asserts } fails { std.sys.IoError } {
+    run_int_case(IntCase {
+        name: name.clone(),
+        dirs: [],
+        files: [TestFile { path: "justfile", content: jf.clone(), executable: false }],
+        symlinks: [],
+        args: args.clone(),
+        shell: true,
+        cwd: ".",
+        env: [],
+        stdin: "",
+        want_rc,
+        want_stdout: want_stdout.clone(),
+        want_stdout_re: "",
+        want_stderr: want_stderr.clone(),
+        want_stderr_re: "",
+        expect_files: [],
+    })?
+}

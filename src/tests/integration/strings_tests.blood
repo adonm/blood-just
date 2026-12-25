@@ -1,0 +1,44 @@
+/// Upstream integration tests migrated to pure Blood: `strings`.
+namespace just
+
+test "integration/strings/string" {
+    provide { std.sys.Host } {
+        int_run("string::cooked_string_crlf_line_continuation#0", "x := \"a\\\r\nb\"", ["--evaluate", "x"], 0i32, "ab", "")?
+        int_run("string::cooked_string_suppress_newline#1", "a := \"\"\"\n  foo\\\n  bar\n\"\"\"\n\n@default:\n  printf %s '{{a}}'\n", [], 0i32, "foobar\n", "")?
+        int_run("string::error_column_after_multiline_raw_string#2", "string := 'hello\n\nwhatever' + bar\n\na:\n  echo '{{string}}'\n", ["a"], 1i32, "", "error: variable `bar` not defined\n ——▶ justfile:3:13\n  │\n3 │ whatever' + bar\n  │             ^^^\n")?
+        int_run("string::error_line_after_multiline_raw_string#3", "string := 'hello\n\nwhatever' + 'yo'\n\na:\n  echo '{{foo}}'\n", ["a"], 1i32, "", "error: variable `foo` not defined\n ——▶ justfile:6:11\n  │\n6 │   echo '{{foo}}'\n  │           ^^^\n")?
+        int_run("string::error_line_after_multiline_raw_string_in_interpolation#4", "a:\n  echo '{{'a' + '\n  ' + 'b'}}'\n\n  echo {{b}}\n", ["a"], 1i32, "", "error: variable `b` not defined\n ——▶ justfile:5:10\n  │\n5 │   echo {{b}}\n  │          ^\n")?
+        int_run("string::escaped_carriage_return_at_end_of_string_is_an_error#5", "x := \"a\\\r\"", [], 1i32, "", "error: `\\\\r` is not a valid escape sequence\n ——▶ justfile:1:6\n  │\n1 │ x := \"a\\\r\"\n  │      ^^^^\n")?
+        int_run("string::escaped_carriage_return_without_line_feed_is_an_error#6", "x := \"a\\\rb\"", [], 1i32, "", "error: `\\\\r` is not a valid escape sequence\n ——▶ justfile:1:6\n  │\n1 │ x := \"a\\\rb\"\n  │      ^^^^^\n")?
+        int_run("string::indented_backtick_string_contents_indentation_removed#7", "a := ```\n  printf '\n  foo\n  bar\n  '\n```\n\n@default:\n  printf '{{a}}'\n", [], 0i32, "\nfoo\nbar", "")?
+        int_run("string::indented_backtick_string_escapes#8", "a := ```\n  printf %s '\n  foo\\n\n  bar\n  '\n```\n\n@default:\n  printf %s '{{a}}'\n", [], 0i32, "\nfoo\\n\nbar", "")?
+        int_run("string::indented_cooked_string_contents_indentation_removed#9", "a := \"\"\"\n  foo\n  bar\n\"\"\"\n\n@default:\n  printf '{{a}}'\n", [], 0i32, "foo\nbar\n", "")?
+        int_run("string::indented_cooked_string_escapes#10", "a := \"\"\"\n  foo\\n\n  bar\n\"\"\"\n\n@default:\n  printf %s '{{a}}'\n", [], 0i32, "foo\n\nbar\n", "")?
+        int_run("string::indented_raw_string_contents_indentation_removed#11", "a := '''\n  foo\n  bar\n'''\n\n@default:\n  printf '{{a}}'\n", [], 0i32, "foo\nbar\n", "")?
+        int_run("string::indented_raw_string_escapes#12", "a := '''\n  foo\\n\n  bar\n'''\n\n@default:\n  printf %s '{{a}}'\n", [], 0i32, "foo\\n\nbar\n", "")?
+        int_run("string::indented_string_crlf_blank_lines_keep_crlf#13", "x := '''\r\nfoo\r\n\r\nbar\r\n'''\r\n", ["--evaluate", "x"], 0i32, "foo\r\n\r\nbar\r\n", "")?
+        int_run("string::invalid_escape_sequence#14", "x := \"\\q\"\na:", ["a"], 1i32, "", "error: `\\q` is not a valid escape sequence\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\q\"\n  │      ^^^^\n")?
+        int_run("string::maximum_valid_unicode_escape#15", "x := \"\\u{10FFFF}\"", ["--evaluate", "x"], 0i32, "􏿿", "")?
+        int_run("string::multiline_backtick#16", "string := `echo hello\necho goodbye\n`\n\na:\n  echo '{{string}}'\n", ["a"], 0i32, "hello\ngoodbye\n", "echo 'hello\ngoodbye'\n")?
+        int_run("string::multiline_cooked_string#17", "string := 'hello\nwhatever'\n\na:\n  echo '{{string}}'\n", ["a"], 0i32, "hello\nwhatever\n", "echo 'hello\nwhatever'\n")?
+        int_run("string::multiline_raw_string#18", "string := 'hello\nwhatever'\n\na:\n  echo '{{string}}'\n", ["a"], 0i32, "hello\nwhatever\n", "echo 'hello\nwhatever'\n")?
+        int_run("string::multiline_raw_string_in_interpolation#19", "a:\n  echo '{{'a' + '\n  ' + 'b'}}'\n", ["a"], 0i32, "a\n  b\n", "echo 'a\n  b'\n")?
+        int_run("string::raw_string#20", "export EXPORTED_VARIABLE := '\\z'\n\nrecipe:\n  printf \"$$EXPORTED_VARIABLE\"\n", [], 0i32, "\\z", "printf \"$$EXPORTED_VARIABLE\"\n")?
+        int_run("string::shebang_backtick#21", "x := `#!/usr/bin/env sh`\n", [], 1i32, "", "error: backticks may not start with `#!`\n ——▶ justfile:1:6\n  │\n1 │ x := `#!/usr/bin/env sh`\n  │      ^^^^^^^^^^^^^^^^^^^\n")?
+        int_run("string::unicode_escape_empty#22", "x := \"\\u{}\"", ["--evaluate", "x"], 1i32, "", "error: unicode escape sequences must not be empty\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u{}\"\n  │      ^^^^^^\n")?
+        int_run("string::unicode_escape_invalid_character#23", "x := \"\\u{BadBad}\"", ["--evaluate", "x"], 1i32, "", "error: unicode escape sequence value `BadBad` greater than maximum valid code point `10FFFF`\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u{BadBad}\"\n  │      ^^^^^^^^^^^^\n")?
+        int_run("string::unicode_escape_no_braces#24", "x := \"\\u1234\"", ["--evaluate", "x"], 1i32, "", "error: expected unicode escape sequence delimiter `{` but found `1`\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u1234\"\n  │      ^^^^^^^^\n")?
+        int_run("string::unicode_escape_non_hex#25", "x := \"\\u{foo}\"", ["--evaluate", "x"], 1i32, "", "error: expected hex digit [0-9A-Fa-f] but found `o`\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u{foo}\"\n  │      ^^^^^^^^^\n")?
+        int_run("string::unicode_escape_requires_immediate_opening_brace#26", "x := \"\\u {1f916}\"", ["--evaluate", "x"], 1i32, "", "error: expected unicode escape sequence delimiter `{` but found ` `\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u {1f916}\"\n  │      ^^^^^^^^^^^^\n")?
+        int_run("string::unicode_escape_too_long#27", "x := \"\\u{FFFFFFFFFF}\"", ["--evaluate", "x"], 1i32, "", "error: unicode escape sequence starting with `\\u{FFFFFFF` longer than six hex digits\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u{FFFFFFFFFF}\"\n  │      ^^^^^^^^^^^^^^^^\n")?
+        int_run("string::unicode_escape_unterminated#28", "x := \"\\u{1f917\"", ["--evaluate", "x"], 1i32, "", "error: unterminated unicode escape sequence\n ——▶ justfile:1:6\n  │\n1 │ x := \"\\u{1f917\"\n  │      ^^^^^^^^^^\n")?
+        int_run("string::unicode_escapes_with_all_hex_digits#29", "x := \"\\u{012345}\\u{6789a}\\u{bcdef}\\u{ABCDE}\\u{F}\"", ["--evaluate", "x"], 0i32, "𒍅񧢚򼷯򫳞\u{f}", "")?
+        int_run("string::unterminated_backtick#30", "foo a=\t`echo blaaaaaah:\n  echo {{a}}\n", [], 1i32, "", "error: unterminated backtick\n ——▶ justfile:1:8\n  │\n1 │ foo a=    `echo blaaaaaah:\n  │           ^\n")?
+        int_run("string::unterminated_indented_backtick#31", "foo a=\t```echo blaaaaaah:\n  echo {{a}}\n", [], 1i32, "", "error: unterminated backtick\n ——▶ justfile:1:8\n  │\n1 │ foo a=    ```echo blaaaaaah:\n  │           ^^^\n")?
+        int_run("string::unterminated_indented_raw_string#32", "a b= ''':\n", ["a"], 1i32, "", "error: unterminated string\n ——▶ justfile:1:6\n  │\n1 │ a b= ''':\n  │      ^^^\n")?
+        int_run("string::unterminated_indented_string#33", "a b= \"\"\":\n", ["a"], 1i32, "", "error: unterminated string\n ——▶ justfile:1:6\n  │\n1 │ a b= \"\"\":\n  │      ^^^\n")?
+        int_run("string::unterminated_raw_string#34", "a b= ':\n", ["a"], 1i32, "", "error: unterminated string\n ——▶ justfile:1:6\n  │\n1 │ a b= ':\n  │      ^\n")?
+        int_run("string::unterminated_string#35", "a b= \":\n", ["a"], 1i32, "", "error: unterminated string\n ——▶ justfile:1:6\n  │\n1 │ a b= \":\n  │      ^\n")?
+        int_run("string::valid_unicode_escape#36", "x := \"\\u{1f916}\\u{1F916}\"", ["--evaluate", "x"], 0i32, "🤖🤖", "")?
+    }
+}

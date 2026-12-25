@@ -76,3 +76,80 @@ test "in-process harness runs version, list, recipe, confirm, and temp cleanup" 
         assert leftovers.len() == 0u64
     }
 }
+
+test "cache hit, extra invalidation, corrupt entry, and --clean" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("just-test-tempdir")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let root = std.r#test.TempDir.path(td)
+        let jf = "value := 'a'\n\n[cache(extra=value)]\n[script]\n@foo:\n  echo bar\n"
+        test_write_file(root, "justfile", jf, false)?
+
+        // First run: cache miss
+        let r1 = test_run_just(root, ["value=a"], ".", [("JUST_UNSTABLE", "1")], "")?
+        assert r1.rc == 0i32
+        assert r1.stdout == "bar\n"
+
+        // Second run with same extra: cache hit
+        let r2 = test_run_just(root, ["value=a"], ".", [("JUST_UNSTABLE", "1")], "")?
+        assert r2.rc == 0i32
+        assert r2.stdout == ""
+
+        // Third run with different extra: cache miss
+        let r3 = test_run_just(root, ["value=b"], ".", [("JUST_UNSTABLE", "1")], "")?
+        assert r3.rc == 0i32
+        assert r3.stdout == "bar\n"
+
+        // Corrupt a cache entry and verify error
+        let cache_dir = path_join(root, ".justcache")
+        let entries = std.sys.Fs.list(cache_dir)?
+        assert entries.len() > 0u64
+        for ent in entries {
+            if endswith(ent.name, ".json") {
+                test_write_file(root, path_join(".justcache", ent.name), "{bad json", false)?
+            }
+        }
+        let r4 = test_run_just(root, ["value=a"], ".", [("JUST_UNSTABLE", "1")], "")?
+        assert r4.rc == 1i32
+        assert contains_substr(r4.stderr, "failed to read cache entry")
+
+        // --clean wipes cache
+        let r5 = test_run_just(root, ["--clean"], ".", [("JUST_UNSTABLE", "1")], "")?
+        assert r5.rc == 0i32
+        let r6 = test_run_just(root, ["value=a"], ".", [("JUST_UNSTABLE", "1")], "")?
+        assert r6.rc == 0i32
+        assert r6.stdout == "bar\n"
+    }
+}
+
+test "format write error on read-only justfile and --request env protocol" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("just-test-tempdir")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let root = std.r#test.TempDir.path(td)
+        test_write_file(root, "justfile", "x:='1'\nfoo:\n  echo hi\n", false)?
+        let jf_path = path_join(root, "justfile")
+        {
+            let fd = std.sys.Fs.open(jf_path, .Read)?
+            defer { std.sys.Fs.close_quiet(move fd) }
+            std.sys.set_file_mode(fd, 292u32)?
+        }
+        let r_fmt = test_run_just(root, ["--fmt"], ".", [], "")?
+        // Restore writable mode before TempDir cleanup
+        {
+            let fd2 = std.sys.Fs.open(jf_path, .Read)?
+            defer { std.sys.Fs.close_quiet(move fd2) }
+            std.sys.set_file_mode(fd2, 420u32)?
+        }
+        assert r_fmt.rc == 1i32
+        assert contains_substr(r_fmt.stderr, "failed to write justfile")
+
+        // --request JSON protocol
+        let r_req = test_run_just(root, ["--request", "{\"environment-variable\":\"FOO\"}"], ".", [("FOO", "hi")], "")?
+        assert r_req.rc == 0i32
+        assert r_req.stdout == "{\"environment-variable\":{\"Unix\":[104,105]}}\n"
+        let r_miss = test_run_just(root, ["--request", "{\"environment-variable\":\"NO_SUCH_VAR_123\"}"], ".", [], "")?
+        assert r_miss.rc == 0i32
+        assert r_miss.stdout == "{\"environment-variable\":null}\n"
+    }
+}
