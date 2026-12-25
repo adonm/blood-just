@@ -356,8 +356,8 @@ pub fn count_word(singular: str, n: u64) -> str {
 
 pub fn validate_subcommand_positional(cfg: Config) fails { JustError } {
     let sub = cfg.subcommand.clone()
-    let ignores_overrides = !subcommand_takes_overrides(sub.clone())
-    let ignores_arguments = !subcommand_takes_arguments(sub.clone())
+    let ignores_overrides = !subcommand_takes_overrides(sub)
+    let ignores_arguments = !subcommand_takes_arguments(sub)
     let overrides: Vec<str> = Vec.new()
     if ignores_overrides {
         for pair in cfg.overrides {
@@ -377,7 +377,7 @@ pub fn validate_subcommand_positional(cfg: Config) fails { JustError } {
         msg.push("overrides: ")
         msg.push(and_ticked(overrides))
     } else if overrides.len() == 0u64 && arguments.len() > 0u64 {
-        msg.push(count_word("argument".clone(), arguments.len()))
+        msg.push(count_word("argument", arguments.len()))
         msg.push(": ")
         msg.push(and_ticked(arguments))
     } else {
