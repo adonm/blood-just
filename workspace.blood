@@ -1,1 +1,4 @@
-Workspace { members: [".", "vendor/regex"] }
+Workspace {
+    toolchain: "0.0.25"
+    members: ["."]
+}

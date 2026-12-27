@@ -1,5 +1,3 @@
-ignore = ["vendor/**"]
-
 [rules]
 unused-file = "error"
 unused-function = "error"

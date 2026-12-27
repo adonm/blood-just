@@ -500,11 +500,6 @@ pub fn Value.join(v: Value) -> str {
     out
 }
 
-pub fn Value.first(v: Value) -> Option<str> {
-    if v.elements.len() == 0u64 { return .None }
-    .Some(v.elements[0].clone())
-}
-
 pub fn Value.is_truthy(v: Value) -> bool {
     v.elements.len() > 0u64
 }

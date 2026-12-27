@@ -81,6 +81,10 @@ jobs:
           chmod +x "${RUNNER_TEMP}/bandage/bandage"
           echo "${RUNNER_TEMP}/bandage" >> "$GITHUB_PATH"
 
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
       - name: Static analysis (bandage)
         shell: bash
         run: bandage

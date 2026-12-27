@@ -56,20 +56,49 @@ const blood = linux ? thorn.build({
   `,
 }) : null
 
+const bloodPkgs = linux ? thorn.build({
+  name: "blood-pkgs",
+  version: "0.0.25",
+  source: {
+    url: "https://github.com/anomalyco/blood/archive/refs/tags/v0.0.25.tar.gz",
+    sha256: "26bbe6ab2fc277aca02817b9020e592d89e1af0b32552dfbc6a0aa7e460205ca",
+    strip: 1,
+  },
+  requires: [coreutils],
+  script: `
+    stage_pkg() {
+      src_dir="$1"
+      dst_dir="$out/share/blood-cache/blood/v1/pkgs/$2"
+      mkdir -p "$dst_dir"
+      cp -R "$src_dir"/. "$dst_dir"/
+      awk '/^[[:space:]]*batches:[[:space:]]*\\[/{skip=1;next} skip && /^[[:space:]]*\\]/{skip=0;next} !skip' \
+        "$src_dir/package.blood" > "$dst_dir/package.blood"
+    }
+    stage_pkg pkg/regex  e872fa29f55fc1729be6d6f2e55ee4ea6b66c0b7a0e097bbde3ee8ccb839b60d
+    stage_pkg pkg/semver 0c785693461e40537d9a29dd73f4e84fe4e354cc1fd4ba2a5ddb90d656047ec9
+  `,
+}) : null
+
 export default linux ? thorn.build({
   name: "blood-just",
   version: "1.60.0",
   source: ".",
-  tools: [blood, clang],
+  tools: [blood, clang, bloodPkgs],
   script: `
-    mkdir -p "$TMPDIR/db" \
+    mkdir -p "$TMPDIR/db" "$TMPDIR/cache/blood/v1/pkgs" \
       "$out/bin" \
       "$out/share/man/man1" \
       "$out/share/bash-completion/completions" \
       "$out/share/zsh/site-functions" \
       "$out/share/fish/vendor_completions.d" \
       "$out/share/elvish/lib"
-    BLOOD=blood BLOOD_JUST_DB="$TMPDIR/db" BLOOD_RELEASE_SYSROOT=/ \
+    for d in $(printf '%s' "$PATH" | tr ':' ' '); do
+      cand="$(dirname "$d")/share/blood-cache/blood/v1/pkgs"
+      if [ -d "$cand" ]; then
+        cp -R "$cand"/. "$TMPDIR/cache/blood/v1/pkgs"/
+      fi
+    done
+    XDG_CACHE_HOME="$TMPDIR/cache" BLOOD=blood BLOOD_JUST_DB="$TMPDIR/db" BLOOD_RELEASE_SYSROOT=/ \
       "$PWD/scripts/build-release.sh" "$out/bin/just"
     ln -s just "$out/bin/blood-just"
     "$out/bin/just" --man > "$out/share/man/man1/just.1"

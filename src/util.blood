@@ -601,32 +601,20 @@ pub fn abs_env(name: str) -> Option<str> needs { std.sys.Env } {
 }
 
 pub fn io_kind_os_error(kind: std.sys.IoKind) -> str {
-    let code = if kind is .Other { code } {
-        code
-    } else if kind == .NotFound {
-        2i32
-    } else if kind == .Denied {
-        13i32
-    } else if kind == .Exists {
-        17i32
-    } else if kind == .NotDir {
-        20i32
-    } else if kind == .IsDir {
-        21i32
-    } else if kind == .Invalid {
-        22i32
-    } else if kind == .NotEmpty {
-        39i32
-    } else if kind == .TimedOut {
-        110i32
-    } else if kind == .BrokenPipe {
-        32i32
-    } else if kind == .WouldBlock {
-        11i32
-    } else if kind == .UnexpectedEof {
-        0i32
-    } else {
-        1i32
+    let code = match kind {
+        .Other { code } => code,
+        .NotFound => 2i32,
+        .Denied => 13i32,
+        .NotPermitted => 1i32,
+        .Exists => 17i32,
+        .NotDir => 20i32,
+        .IsDir => 21i32,
+        .Invalid => 22i32,
+        .NotEmpty => 39i32,
+        .TimedOut => 110i32,
+        .BrokenPipe => 32i32,
+        .WouldBlock => 11i32,
+        .UnexpectedEof => 0i32,
     }
     let msg = kind.message()
     if code == 0i32 { return msg }

@@ -60,6 +60,10 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/${ASSET}" -C "${RUNNER_TEMP}/blood"
           echo "${RUNNER_TEMP}/blood" >> "$GITHUB_PATH"
 
+      - name: Fetch Blood dependencies
+        shell: bash
+        run: blood pkg fetch
+
       - name: Build and verify binary
         shell: bash
         run: |
