@@ -360,7 +360,7 @@ pub fn finish_loading(move jf: Justfile, stack: Vec<str>, unstable_ok: bool) -> 
                     if vec_has(stack, file) {
                         fail err_runtime("import `$file` in `${m.source_path}` is circular")
                     }
-                    let child_stack: Vec<str> = append_stack(stack, file)
+                    let child_stack: Vec<str> = append_path(stack, file)
                     let child = load_file(file, path_dirname(file), append_path(jf.module_path, m.name), child_stack, unstable_u)?
                     let nm = m
                     nm.loaded = .Some(child)
@@ -487,13 +487,6 @@ pub fn dedupe_same_positions(mut jf: Justfile) -> () {
 pub fn vec_has(v: Vec<str>, s: str) -> bool {
     for x in v { if x == s { return true } }
     false
-}
-
-pub fn append_stack(stack: Vec<str>, p: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new()
-    for s in stack { out.push(s.clone()) }
-    out.push(p.clone())
-    out
 }
 
 pub fn append_justfile(mut out: Justfile, move other: Justfile) {
@@ -640,23 +633,8 @@ pub fn load_import_target(
             fail err_runtime("import `$base` in `$source_file` is circular")
         }
     }
-    let next = append_stack(stack, base)
+    let next = append_path(stack, base)
     load_file(base, working_dir, module_path, next, unstable_ok)?
-}
-
-pub fn stack_with_importer(stack: Vec<str>, importer: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new()
-    for s in stack { out.push(s.clone()) }
-    out.push(importer.clone())
-    out
-}
-
-pub fn append_import_stack(stack: Vec<str>, importer: str, target: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new()
-    for s in stack { out.push(s.clone()) }
-    out.push(importer.clone())
-    out.push(target.clone())
-    out
 }
 
 pub fn expand_glob(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { JustError } {

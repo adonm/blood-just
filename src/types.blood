@@ -7,7 +7,6 @@ pub enum TokKind {
     Eol,
     Indent,
     Dedent,
-    Whitespace,
     Comment,
     Identifier,
     StringTok,
@@ -104,7 +103,6 @@ pub struct Param {
     long: Option<str>,
     short: Option<str>,
     help: Option<str>,
-    value_name: Option<str>,
     min: Option<u64>,
     max: Option<u64>,
     multiple: bool,
@@ -293,7 +291,6 @@ pub struct Justfile {
     unexport_items: Vec<UnexportItem>,
     doc: Option<str>,
     module_path: Vec<str>,
-    loaded_files: Vec<str>,
     features: Vec<FeatureItem>,
     order_counter: u64,
 }
@@ -321,12 +318,10 @@ pub struct Settings {
     no_exit_message: bool = false,
     positional_arguments: bool = false,
     quiet: bool = false,
-    script_interpreter: Option<Vec<Expr>> = .None,
     shell: Option<Vec<Expr>> = .None,
     tempdir: Option<Expr> = .None,
     unstable: bool = false,
     windows_powershell: bool = false,
-    windows_shell: Option<Vec<Expr>> = .None,
     working_directory: Option<Expr> = .None,
     shell_evaluated: Option<Vec<str>> = .None,
     windows_shell_evaluated: Option<Vec<str>> = .None,
@@ -383,7 +378,6 @@ pub struct Config {
     no_dotenv: bool = false,
     dotenv_filename_args: Vec<str> = [],
     dotenv_path_args: Vec<str> = [],
-    dotenv_command_arg: Option<str> = .None,
     dotenv_command_args: Vec<str> = [],
     no_dependencies: bool = false,
     allow_missing: bool = false,
@@ -395,7 +389,6 @@ pub struct Config {
     tempdir_arg: Option<str> = .None,
     request_json: str = "",
     no_cache: bool = false,
-    no_aliases_arg: bool = false,
     default_list_cli: bool = false,
     overrides: Vec<(str, str)> = [],
     positional: Vec<str> = [],
@@ -490,10 +483,6 @@ pub fn Value.one(s: str) -> Value {
 
 pub fn Value.empty() -> Value {
     Value { elements: Vec.new() }
-}
-
-pub fn Value.from_list(move elements: Vec<str>) -> Value {
-    Value { elements }
 }
 
 pub fn Value.len(v: Value) -> u64 {

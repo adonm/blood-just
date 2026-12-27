@@ -44,33 +44,6 @@ pub struct DiffCase {
     pub invs: Vec<DiffInv>,
 }
 
-pub fn test_unindent(s: str) -> str {
-    let lines = std.text.split(s, "\n")
-    let start = 0u64
-    if lines.len() > 0u64 && lines[0].len() == 0u64 { start = 1u64 }
-    let min_indent = std.u64.MAX
-    for i in start..lines.len() {
-        let ln = lines[i]
-        let non_ws = 0u64
-        while non_ws < ln.len() && (ln.byte(non_ws) == 32u8 || ln.byte(non_ws) == 9u8) {
-            non_ws += 1u64
-        }
-        if non_ws < ln.len() && non_ws < min_indent {
-            min_indent = non_ws
-        }
-    }
-    if min_indent == std.u64.MAX { min_indent = 0u64 }
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    for i in start..lines.len() {
-        if i > start { out.push_byte(10u8) }
-        let ln = lines[i]
-        if ln.len() >= min_indent {
-            out.push_str(ln[min_indent..ln.len()].clone())
-        }
-    }
-    bytes_to_str(move out)
-}
-
 pub fn test_write_file(root: str, rel: str, content: str, executable: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     let full = path_join(root, rel)
     let parent = path_dirname(full)

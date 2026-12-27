@@ -58,7 +58,6 @@ pub fn blank_justfile(path: str, text: str, directory: str, module_path: Vec<str
         unexport_items: Vec.new(),
         doc: .None,
         module_path: module_path.clone(),
-        loaded_files: Vec.new(),
         features: Vec.new(),
         order_counter: 0u64,
     }
@@ -127,7 +126,6 @@ pub fn tok_desc(tok: Token) -> str {
         .Slash => "'/'",
         .StringTok => "string",
         .Text => "command text",
-        .Whitespace => "whitespace",
     }
 }
 
@@ -158,12 +156,6 @@ pub fn Parser.peek_kind(p: Parser) -> TokKind {
     let idx = p.pos
     if idx < p.tokens.len() { return p.tokens[idx].kind }
     .Eof
-}
-
-pub fn Parser.peek_n(p: Parser, n: u64) -> Token {
-    let idx = p.sig_index(n)
-    if idx >= p.tokens.len() { return p.tokens[p.tokens.len() - 1u64].clone() }
-    p.tokens[idx].clone()
 }
 
 @inline
@@ -261,20 +253,6 @@ pub fn Parser.expect(mut p: Parser, kind: TokKind, expected: str) -> Token fails
 @inline
 pub fn Parser.accept_ident(mut p: Parser, word: str) -> Option<Token> {
     if p.peek_is_ident(word) { .Some(p.advance()) } else { .None }
-}
-
-pub fn Parser.expect_eol(mut p: Parser) -> () fails { JustError } {
-    let _ = p.accept(.Comment)
-    if p.peek_kind() == .Eof { return }
-    let t = p.peek_tok()
-    if t.kind == .Eol { let _ = p.advance(); return }
-    fail p.unexpected(t, "`\\n`")
-}
-
-@inline
-pub fn Parser.line_ended(p: Parser) -> bool {
-    let k = p.peek_kind()
-    k == .Eol || k == .Eof || k == .Comment
 }
 
 /// Whether `prefix` (x or f) is immediately adjacent to a string token, with no whitespace.
@@ -1102,7 +1080,6 @@ pub fn Parser.parse_parameter(mut p: Parser, kind: ParamKind) -> Param fails { J
         long: .None,
         short: .None,
         help: .None,
-        value_name: .None,
         min: .None,
         max: .None,
         multiple: false,
@@ -1461,10 +1438,6 @@ pub fn clean_format_segment(p: Parser, tok: Token, raw: str, double_q: bool) -> 
         return cook_escapes(p, tok, move replaced)?
     }
     replaced
-}
-
-pub fn extract_first_assignment_expr(a: Assignment) -> Expr {
-    a.value.clone()
 }
 
 pub fn strip_backtick(raw: str) -> str {

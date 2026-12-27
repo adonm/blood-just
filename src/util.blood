@@ -122,34 +122,6 @@ pub fn path_normalize(path: str) -> str {
     out
 }
 
-pub fn path_clean_dots(path: str) -> str {
-    path_normalize(path)
-}
-
-pub fn path_extension(name: str) -> str {
-    let base = path_basename(name)
-    let i = base.len()
-    while i > 1u64 {
-        let idx = i - 1u64
-        if base.byte(idx) == 46u8 {
-            return base[idx + 1u64..base.len()].clone()
-        }
-        i = idx
-    }
-    ""
-}
-
-pub fn path_without_extension(name: str) -> str {
-    let ext = path_extension(name)
-    if ext.len() == 0u64 { return name.clone() }
-    let cut = name.len() - ext.len() - 1u64
-    name[0u64..cut].clone()
-}
-
-pub fn path_list_sep() -> str {
-    ":"
-}
-
 pub fn source_line(text: str, line: u64) -> str {
     // line is 1-based; returns the line without trailing carriage return
     let current = 1u64
@@ -341,10 +313,6 @@ pub fn endswith(s: str, suffix: str) -> bool {
     bytes_match_at(s, s.len() - suffix.len(), suffix)
 }
 
-pub fn str_eq(a: str, b: str) -> bool {
-    a == b
-}
-
 pub fn trim(s: str) -> str {
     let start = 0u64
     let end = s.len()
@@ -367,27 +335,6 @@ pub fn trim_end_nl(s: str) -> str {
     // split at end
     if end == s.len() { return s.clone() }
     s[0u64..end].clone()
-}
-
-pub fn shell_quote(s: str) -> str {
-    if s.len() == 0u64 { return "''" }
-    let safe = true
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if !((b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 46u8 || b == 45u8 || b == 47u8 || b == 58u8 || b == 64u8 || b == 43u8 || b == 44u8 || b == 61u8) {
-            safe = false
-            break
-        }
-    }
-    if safe { return s.clone() }
-    let out = "'"
-    out.push(s.replace("'", "'\\''"))
-    out.push("'")
-    out
-}
-
-pub fn shell_quote_arg(s: str) -> str {
-    shell_quote(s)
 }
 
 pub fn contains_byte(s: str, b: u8) -> bool {
@@ -483,11 +430,6 @@ pub fn common_prefix(a: str, b: str) -> str {
         i += 1u64
     }
     a[0u64..i].clone()
-}
-
-pub fn compile_error_at(path: str, text: str, line0: u64, col0: u64, length: u64, msg: str) -> JustError {
-    let lt = source_line(text, line0 + 1u64)
-    err_compile(msg, path, line0 + 1u64, col0 + 1u64, length, lt)
 }
 
 pub fn contains_replacement_char(s: str) -> bool {
@@ -659,19 +601,32 @@ pub fn abs_env(name: str) -> Option<str> needs { std.sys.Env } {
 }
 
 pub fn io_kind_os_error(kind: std.sys.IoKind) -> str {
-    let code = match kind {
-        .NotFound => 2i32,
-        .Denied => 13i32,
-        .Exists => 17i32,
-        .NotDir => 20i32,
-        .IsDir => 21i32,
-        .Invalid => 22i32,
-        .NotEmpty => 39i32,
-        .TimedOut => 110i32,
-        .BrokenPipe => 32i32,
-        .WouldBlock => 11i32,
-        .UnexpectedEof => 0i32,
-        .Other { code } => code,
+    let code = if kind is .Other { code } {
+        code
+    } else if kind == .NotFound {
+        2i32
+    } else if kind == .Denied {
+        13i32
+    } else if kind == .Exists {
+        17i32
+    } else if kind == .NotDir {
+        20i32
+    } else if kind == .IsDir {
+        21i32
+    } else if kind == .Invalid {
+        22i32
+    } else if kind == .NotEmpty {
+        39i32
+    } else if kind == .TimedOut {
+        110i32
+    } else if kind == .BrokenPipe {
+        32i32
+    } else if kind == .WouldBlock {
+        11i32
+    } else if kind == .UnexpectedEof {
+        0i32
+    } else {
+        1i32
     }
     let msg = kind.message()
     if code == 0i32 { return msg }
@@ -681,23 +636,6 @@ pub fn io_kind_os_error(kind: std.sys.IoKind) -> str {
 pub fn ascii_lower(s: str) -> str {
     std.text.ascii_lower_str(s)
 }
-
-pub fn ascii_lower_eq(a: str, b: str) -> bool {
-    if a.len() != b.len() { return false }
-    ascii_lower(a) == ascii_lower(b)
-}
-
-
-pub fn relative_display_path(path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } {
-    if path.len() == 0u64 || path.byte(0u64) != 47u8 { return path.clone() }
-    let cwd_s = try { cwd()? } catch { e => return path.clone() }
-    let prefix = "$cwd_s/"
-    if startswith(path, prefix) {
-        return path[prefix.len()..path.len()].clone()
-    }
-    path.clone()
-}
-
 
 pub fn show_whitespace(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len() * 3u64)

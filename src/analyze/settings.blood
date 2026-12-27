@@ -352,11 +352,6 @@ pub fn expr_is_const(e: Expr, jf: Justfile, scope: Scope) -> bool {
     }
 }
 
-pub fn eval_const_assignments(jf: Justfile, cfg: Config, search: SearchInfo) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let env_vars = default_env()
-    eval_const_assignments_with_env(jf, cfg, search, env_vars)?
-}
-
 pub fn eval_const_assignments_with_env(jf: Justfile, cfg: Config, search: SearchInfo, env_vars: Vec<str>) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let vctx = VisitCtx { assignments: build_assignment_index(jf), state: std.Map.new<str, u64>(), order: Vec.new(), chain: Vec.new() }
     for a in jf.assignments {

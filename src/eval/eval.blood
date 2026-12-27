@@ -32,24 +32,6 @@ pub fn scope_bind_local(mut s: Scope, name: str, value: Value) {
     ()
 }
 
-pub fn scope_bind(mut s: Scope, name: str, value: Value, export: bool, private: bool) {
-    for i in 0..s.bindings.len() {
-        if s.bindings[i].name == name {
-            s.bindings[i].value = value.clone()
-            s.bindings[i].export = export
-            s.bindings[i].private = private
-            return
-        }
-    }
-    s.bindings.push(Binding { name: name.clone(), value: value.clone(), export, private })
-    ()
-}
-
-pub fn scope_bind_new(mut s: Scope, name: str, value: Value, export: bool, private: bool) {
-    s.bindings.push(Binding { name: name.clone(), value: value.clone(), export, private })
-    ()
-}
-
 pub fn scope_bind_new_moved(mut s: Scope, name: str, move value: Value, export: bool, private: bool) {
     s.bindings.push(Binding { name: name.clone(), value, export, private })
     ()
@@ -197,9 +179,6 @@ pub fn value_apply_owned(move a: Value, move b: Value, sep: str, op: str, line: 
     fail err_compile(msg, jf.path, line + 1u64, col + 1u64, 1u64, lt)
 }
 
-pub fn value_apply(a: Value, b: Value, sep: str, op: str, line: u64, col: u64, jf: Justfile) -> Value fails { JustError } {
-    value_apply_owned(a.clone(), b.clone(), sep, op, line, col, jf)?
-}
 priv fn locals_lookup(locals: Vec<(str, Value)>, name: str) -> Option<Value> {
     let i = locals.len()
     while i > 0u64 {
@@ -407,11 +386,6 @@ pub fn strip_one_newline(s: str) -> str {
     s.clone()
 }
 
-pub fn eval_boolean(expr: Expr, jf: Justfile, scope: Scope, st: EvalState) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let locals: Vec<(str, Value)> = Vec.new()
-    eval_boolean_ctx(expr, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
-}
-
 priv fn eval_boolean_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState, depth: u64, const_only: bool, in_params: bool, mut locals: Vec<(str, Value)>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     match expr {
         .Comparison { lhs, op, rhs, line, col } => {
@@ -461,19 +435,6 @@ priv fn eval_boolean_ctx(expr: Expr, jf: Justfile, scope: Scope, base: EvalState
             v.is_truthy()
         },
     }
-}
-
-pub fn eval_call(
-    name: str,
-    args: Vec<Expr>,
-    line: u64,
-    col: u64,
-    jf: Justfile,
-    scope: Scope,
-    st: EvalState,
-) -> Value needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let locals: Vec<(str, Value)> = Vec.new()
-    eval_call_ctx(name, args, line, col, jf, scope, st, st.depth, st.const_only, st.in_params, mut locals)?
 }
 
 priv fn eval_call_ctx(
@@ -578,15 +539,6 @@ pub fn count_args(n: u64) -> str {
     "$n arguments"
 }
 
-pub fn expr_to_str(e: Expr) -> str {
-    match e {
-        .Str { value, raw, .. } => if raw.len() > 0u64 { raw.clone() } else { value.clone() },
-        .Var { name, .. } => name.clone(),
-        .Backtick { .. } => "`...`",
-        _ => "expression",
-    }
-}
-
 /// Build the child environment: process env, dotenv, exported bindings, recipe env vars, and
 /// unexports.
 pub fn build_child_env(jf: Justfile, scope: Scope, st: EvalState) -> Vec<str> needs { std.sys.Env } {
@@ -643,19 +595,6 @@ pub fn eval_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, cont
     out
 }
 
-/// Evaluate a string in a string context, which requires a single element.
-pub fn eval_string(expr: Expr, what: str, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let v = eval_expr(expr, jf, scope, st)?
-    if v.elements.len() != 1u64 {
-        fail err_runtime("$what is a list but a string was expected")
-    }
-    v.elements[0].clone()
-}
-
-pub fn eval_bool_value(v: Value) -> bool {
-    v.elements.len() > 0u64
-}
-
 /// Expand `$VAR`, `${VAR}`, and leading `~` in a shell-expanded string.
 pub fn expand_shell_string(text: str, st: EvalState) -> str fails { JustError } {
     let out = std.bytes.Bytes.with_capacity(text.len())
@@ -704,165 +643,6 @@ pub fn expand_shell_string(text: str, st: EvalState) -> str fails { JustError } 
     }
     bytes_to_str(move out)
 }
-
-/// Minimal regex matcher used until the regex package is wired in: supports literals, `.`, `*`,
-/// `+`, `?`, `^`, `$`, character classes and `|`. Anchored whole-string match semantics are handled
-/// by callers via `regex_match` (substring search unless anchored).
-pub fn regex_match(pattern: str, text: str) -> bool {
-    regex_search(pattern, text, 0u64)
-}
-
-pub fn regex_search(pattern: str, text: str, start: u64) -> bool {
-    let anchored = pattern.len() > 0u64 && pattern.byte(0u64) == 94u8
-    let pat = if anchored { pattern[1u64..pattern.len()].clone() } else { pattern.clone() }
-    let s = start
-    loop {
-        if regex_match_here(pat, text, s) { return true }
-        if anchored { return false }
-        if s >= text.len() { return false }
-        s += 1u64
-    }
-}
-
-pub fn regex_match_here(pat: str, text: str, ti: u64) -> bool {
-    if pat.len() == 0u64 { return true }
-    // Alternation at top level
-    match find_top_level(pat, 124u8) {
-        .Some(bar) => {
-            let left = pat[0u64..bar].clone()
-            let right = pat[bar + 1u64..pat.len()].clone()
-            return regex_match_here(left, text, ti) || regex_match_here(right, text, ti)
-        },
-        .None => (),
-    }
-    if pat == "$" { return ti == text.len() }
-    let b = pat.byte(0u64)
-    let (atom_len, matches_at) = if b == 46u8 { // .
-        if ti >= text.len() { (1u64, false) } else { (1u64, true) }
-    } else if b == 94u8 { // ^
-        return ti == 0u64 && regex_match_here(pat[1u64..pat.len()].clone(), text, ti)
-    } else if b == 91u8 { // [
-        match class_end(pat) {
-            .Some(end) => {
-                let ok = ti < text.len() && class_contains(pat[1u64..end].clone(), text.byte(ti))
-                (end + 1u64, ok)
-            },
-            .None => (1u64, ti < text.len() && text.byte(ti) == 91u8),
-        }
-    } else {
-        (1u64, ti < text.len() && text.byte(ti) == b)
-    }
-    let next = atom_len
-    let quant = 0u64 // 0 none, 1 *, 2 +, 3 ?
-    if next < pat.len() {
-        let q = pat.byte(next)
-        if q == 42u8 { quant = 1u64; next += 1u64 }
-        else if q == 43u8 { quant = 2u64; next += 1u64 }
-        else if q == 63u8 { quant = 3u64; next += 1u64 }
-    }
-    let rest = pat[next..pat.len()].clone()
-    if quant == 0u64 {
-        if !matches_at { return false }
-        return regex_match_here(rest, text, ti + 1u64)
-    }
-    if quant == 3u64 {
-        if matches_at && regex_match_here(rest, text, ti + 1u64) { return true }
-        return regex_match_here(rest, text, ti)
-    }
-    if quant == 1u64 {
-        // greedy try counts from max down
-        let count = 0u64
-        let p = ti
-        let positions: Vec<u64> = Vec.new()
-        positions.push(ti)
-        while p < text.len() && atom_matches_at(pat, 0u64, atom_len, text, p) {
-            p += 1u64
-            positions.push(p)
-            count += 1u64
-        }
-        let k = count
-        loop {
-            if regex_match_here(rest, text, positions[k]) { return true }
-            if k == 0u64 { break }
-            k -= 1u64
-        }
-        return false
-    }
-    // +
-    let p = ti
-    let positions: Vec<u64> = Vec.new()
-    while p < text.len() && atom_matches_at(pat, 0u64, atom_len, text, p) {
-        p += 1u64
-        positions.push(p)
-    }
-    if positions.len() == 0u64 { return false }
-    let k = positions.len()
-    while k > 0u64 {
-        if regex_match_here(rest, text, positions[k - 1u64]) { return true }
-        k -= 1u64
-    }
-    false
-}
-
-pub fn atom_matches_at(pat: str, off: u64, atom_len: u64, text: str, ti: u64) -> bool {
-    if ti >= text.len() { return false }
-    let b = pat.byte(off)
-    if b == 46u8 { return true }
-    if b == 91u8 {
-        let end = off + atom_len - 1u64
-        return class_contains(pat[off + 1u64..end].clone(), text.byte(ti))
-    }
-    text.byte(ti) == b
-}
-
-pub fn class_end(pat: str) -> Option<u64> {
-    let i = 1u64
-    while i < pat.len() {
-        if pat.byte(i) == 93u8 && i > 1u64 { return .Some(i) }
-        i += 1u64
-    }
-    .None
-}
-
-pub fn class_contains(cls: str, b: u8) -> bool {
-    let negate = cls.len() > 0u64 && cls.byte(0u64) == 94u8
-    let i = if negate { 1u64 } else { 0u64 }
-    let found = false
-    while i < cls.len() {
-        // Handle escapes \\d \\w \\s
-        if cls.byte(i) == 92u8 && i + 1u64 < cls.len() {
-            let c = cls.byte(i + 1u64)
-            if c == 100u8 && b >= 48u8 && b <= 57u8 { found = true }
-            else if c == 119u8 && (is_ident_start(b) || (b >= 48u8 && b <= 57u8)) { found = true }
-            else if c == 115u8 && (b == 32u8 || b == 9u8 || b == 10u8) { found = true }
-            i += 2u64
-            continue
-        }
-        if i + 2u64 < cls.len() && cls.byte(i + 1u64) == 45u8 {
-            if b >= cls.byte(i) && b <= cls.byte(i + 2u64) { found = true }
-            i += 3u64
-            continue
-        }
-        if cls.byte(i) == b { found = true }
-        i += 1u64
-    }
-    if negate { !found } else { found }
-}
-
-pub fn find_top_level(pat: str, needle: u8) -> Option<u64> {
-    let depth = 0u64
-    let i = 0u64
-    while i < pat.len() {
-        let b = pat.byte(i)
-        if b == 92u8 { i += 2u64; continue }
-        if b == 91u8 { depth += 1u64 }
-        else if b == 93u8 && depth > 0u64 { depth -= 1u64 }
-        else if b == needle && depth == 0u64 { return .Some(i) }
-        i += 1u64
-    }
-    .None
-}
-
 
 pub fn validate_regex(pattern: str, jf: Justfile, line: u64, col: u64) -> () fails { JustError } {
     // Basic syntax validation: balanced parentheses and brackets.

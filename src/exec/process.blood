@@ -11,7 +11,6 @@ pub struct ExitResult {
     code: i32,
     signal: i32,
     caught_signal: i32 = 0i32,
-    unknown: bool,
     spawn_error: str,
     io_error: bool,
 }
@@ -101,14 +100,6 @@ pub fn env_unset(mut env: Vec<str>, key: str) {
             return
         }
     }
-}
-
-pub fn env_has(env: Vec<str>, key: str) -> bool {
-    let prefix = "$key="
-    for e in env {
-        if startswith(e, prefix) { return true }
-    }
-    false
 }
 
 pub fn env_value(env: Vec<str>, key: str) -> Option<str> {
@@ -296,7 +287,7 @@ pub fn run_inherit_io(
             std.sys.spawn_io(cmd, opts)?
         } catch {
             std.sys.IoError { kind, path } => {
-                return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+                return ExitResult { ok: false, code: 0i32, signal: 0i32, spawn_error: io_kind_os_error(kind), io_error: true }
             },
         }
         let pid = child.pid().to_u64()
@@ -306,14 +297,14 @@ pub fn run_inherit_io(
         } catch {
             std.sys.IoError { kind, path } => {
                 let caught = SignalBus.unregister_child(pid)
-                return ExitResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+                return ExitResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, spawn_error: io_kind_os_error(kind), io_error: true }
             },
         }
         let caught = SignalBus.unregister_child(pid)
         return match exit {
-            .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, caught_signal: caught, unknown: false, spawn_error: "", io_error: false },
-            .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), caught_signal: caught, unknown: false, spawn_error: "", io_error: false },
-            .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, unknown: true, spawn_error: "", io_error: false },
+            .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, caught_signal: caught, spawn_error: "", io_error: false },
+            .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), caught_signal: caught, spawn_error: "", io_error: false },
+            .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, caught_signal: caught, spawn_error: "", io_error: false },
         }
     }
     let stdin_buf = std.bytes.Bytes.new()
@@ -334,7 +325,7 @@ pub fn run_inherit_io(
         std.sys.spawn_io(cmd, opts)?
     } catch {
         std.sys.IoError { kind, path } => {
-            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+            return ExitResult { ok: false, code: 0i32, signal: 0i32, spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
     if stdin_buf.len() > 0u64 {
@@ -345,7 +336,7 @@ pub fn run_inherit_io(
         child.close()?
     } catch {
         std.sys.IoError { kind, path } => {
-            return ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: false, spawn_error: io_kind_os_error(kind), io_error: true }
+            return ExitResult { ok: false, code: 0i32, signal: 0i32, spawn_error: io_kind_os_error(kind), io_error: true }
         },
     }
     if !quiet {
@@ -353,20 +344,10 @@ pub fn run_inherit_io(
         if output.stderr.len() > 0u64 { stderr_write(output.stderr) }
     }
     match output.status {
-        .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, unknown: false, spawn_error: "", io_error: false },
-        .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), unknown: false, spawn_error: "", io_error: false },
-        .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, unknown: true, spawn_error: "", io_error: false },
+        .Code { code } => ExitResult { ok: code == 0u8, code: code.to_i32(), signal: 0i32, spawn_error: "", io_error: false },
+        .Signal { number } => ExitResult { ok: false, code: 0i32, signal: number.to_i32(), spawn_error: "", io_error: false },
+        .Unknown => ExitResult { ok: false, code: 0i32, signal: 0i32, spawn_error: "", io_error: false },
     }
-}
-
-pub fn run_inherit(
-    program: str,
-    args: Vec<str>,
-    cwd: str,
-    env: Vec<str>,
-    quiet: bool,
-) -> ExitResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
-    run_inherit_io(program, args, cwd, env, quiet, false, false)
 }
 
 pub fn run_capture_shell_io(
@@ -383,16 +364,6 @@ pub fn run_capture_shell_io(
     run_capture_io(shell.program, args, cwd, env, quiet, capture_io)
 }
 
-pub fn run_capture_shell(
-    shell: Shell,
-    command: str,
-    cwd: str,
-    env: Vec<str>,
-    quiet: bool,
-) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, SignalBus } {
-    run_capture_shell_io(shell, command, cwd, env, quiet, false)
-}
-
 pub fn split_shebang(line: str) -> Option<(str, Option<str>)> {
     if !startswith(line, "#!") { return .None }
     let rest = trim(line[2u64..line.len()].clone())
@@ -407,17 +378,6 @@ pub fn split_shebang(line: str) -> Option<(str, Option<str>)> {
     if arg.len() == 0u64 { return .Some((interp, Option.None)) }
     // Preserve interior whitespace; only trailing whitespace was trimmed by just's splitn.
     .Some((interp, Option.Some(arg)))
-}
-
-pub fn temp_script_path(recipe: str, extension: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { JustError } {
-    let pid = std.sys.Process.pid()
-    let dir = path_join(std.sys.temp_dir(), "blood-just-$pid")
-    if !fs_exists(dir) {
-        fs_make_dir_all(dir)?
-    }
-    let safe = recipe.replace("::", "-")
-    let ext = if extension.len() == 0u64 { "" } else { extension.clone() }
-    path_join(dir, "${safe}${ext}")
 }
 
 pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recipe: str, extension: str) -> (str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { JustError } {

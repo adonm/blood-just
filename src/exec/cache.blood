@@ -93,14 +93,6 @@ pub fn cache_hash_hex(text: str) -> str {
     std.enc.hex_str(digest)
 }
 
-pub fn cache_file_hash_hex(path: str) -> str needs { std.sys.Fs } fails { JustError } {
-    let bytes = try { std.sys.Fs.read(path)? } catch {
-        std.sys.IoError { kind, .. } => fail err_runtime("failed to read cache file `$path`: ${kind.message()}"),
-    }
-    let digest = blake3_digest(bytes)
-    std.enc.hex_str(digest)
-}
-
 pub fn json_pretty_insert(mut tab: std.bytes.Bytes, level: u64) {
     let i = 0u64
     while i < level { tab.push_str("  "); i += 1u64 }

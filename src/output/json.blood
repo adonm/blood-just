@@ -47,28 +47,6 @@ priv fn jw_opt_u64(mut out: std.bytes.Bytes, o: Option<u64>) {
     }
 }
 
-priv fn jw_jarray_raw(mut out: std.bytes.Bytes, items: Vec<str>) {
-    out.push_byte(91u8)
-    let i = 0u64
-    for it in items {
-        if i > 0u64 { out.push_byte(44u8) }
-        out.push_str(it)
-        i += 1u64
-    }
-    out.push_byte(93u8)
-}
-
-priv fn jw_jmap_raw(mut out: std.bytes.Bytes, keys: Vec<str>, vals: Vec<str>) {
-    out.push_byte(123u8)
-    for i in 0..keys.len() {
-        if i > 0u64 { out.push_byte(44u8) }
-        jw_str(mut out, keys[i])
-        out.push_byte(58u8)
-        out.push_str(vals[i])
-    }
-    out.push_byte(125u8)
-}
-
 priv fn jw_joined_path(mut out: std.bytes.Bytes, parts: Vec<str>, sep: str) {
     out.push_byte(34u8)
     let i = 0u64
@@ -93,34 +71,6 @@ priv fn jw_namepath(mut out: std.bytes.Bytes, module_path: Vec<str>, name: str) 
 pub fn jstr(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len() + 2u64)
     jw_str(mut out, s)
-    bytes_to_str(move out)
-}
-
-pub fn jopt_str(o: Option<str>) -> str {
-    let out = std.bytes.Bytes.with_capacity(8u64)
-    jw_opt_str(mut out, o)
-    bytes_to_str(move out)
-}
-
-pub fn jbool(b: bool) -> str {
-    if b { "true" } else { "false" }
-}
-
-pub fn jopt_u64(o: Option<u64>) -> str {
-    let out = std.bytes.Bytes.with_capacity(8u64)
-    jw_opt_u64(mut out, o)
-    bytes_to_str(move out)
-}
-
-pub fn jarray(items: Vec<str>) -> str {
-    let out = std.bytes.Bytes.with_capacity(items.len() * 8u64 + 2u64)
-    jw_jarray_raw(mut out, items)
-    bytes_to_str(move out)
-}
-
-pub fn jmap(keys: Vec<str>, vals: Vec<str>) -> str {
-    let out = std.bytes.Bytes.with_capacity(keys.len() * 16u64 + 2u64)
-    jw_jmap_raw(mut out, keys, vals)
     bytes_to_str(move out)
 }
 
@@ -248,12 +198,6 @@ priv fn jexpr_into(mut out: std.bytes.Bytes, e: Expr) {
     }
 }
 
-pub fn jexpr(e: Expr) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    jexpr_into(mut out, e)
-    bytes_to_str(move out)
-}
-
 priv fn jw_patterns(mut out: std.bytes.Bytes, pats: Vec<str>) {
     if pats.len() == 0u64 {
         out.push_str("null")
@@ -306,12 +250,6 @@ priv fn jparam_into(mut out: std.bytes.Bytes, p: Param) {
     out.push_byte(125u8)
 }
 
-pub fn jparam(p: Param) -> str {
-    let out = std.bytes.Bytes.with_capacity(128u64)
-    jparam_into(mut out, p)
-    bytes_to_str(move out)
-}
-
 priv fn jdep_into(mut out: std.bytes.Bytes, d: Dependency) {
     let star_idx: Option<u64> = .None
     let ai = 0u64
@@ -332,12 +270,6 @@ priv fn jdep_into(mut out: std.bytes.Bytes, d: Dependency) {
     out.push_str(",\"star\":")
     jw_opt_u64(mut out, star_idx)
     out.push_byte(125u8)
-}
-
-pub fn jdep(d: Dependency) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    jdep_into(mut out, d)
-    bytes_to_str(move out)
 }
 
 pub fn jattr_unit(name: str) -> bool {
@@ -548,14 +480,8 @@ priv fn jattr_into(mut out: std.bytes.Bytes, a: Attr, recipe: Recipe) {
     out.push_byte(125u8)
 }
 
-pub fn jattr(a: Attr, recipe: Recipe) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    jattr_into(mut out, a, recipe)
-    bytes_to_str(move out)
-}
-
 pub fn dummy_param() -> Param {
-    Param { name: "", default: .None, export: false, kind: .Singular, flag: false, long: .None, short: .None, help: .None, value_name: .None, min: .None, max: .None, multiple: false, patterns: Vec.new(), value_expr: .None, line: 0u64, col: 0u64 }
+    Param { name: "", default: .None, export: false, kind: .Singular, flag: false, long: .None, short: .None, help: .None, min: .None, max: .None, multiple: false, patterns: Vec.new(), value_expr: .None, line: 0u64, col: 0u64 }
 }
 
 priv fn jw_recipe_doc(mut out: std.bytes.Bytes, r: Recipe) {
@@ -640,21 +566,6 @@ pub fn jrecipe(r: Recipe, jf: Justfile) -> str {
     bytes_to_str(move out)
 }
 
-pub fn json_recipe_doc(r: Recipe) -> Option<str> {
-    for a in r.attributes {
-        if a.name == "doc" {
-            if a.positional.len() > 0u64 {
-                match a.positional[0] {
-                    .Str { value, .. } => return .Some(value.clone()),
-                    _ => return .None,
-                }
-            }
-            return .None
-        }
-    }
-    r.doc.clone()
-}
-
 priv fn jalias_into(mut out: std.bytes.Bytes, a: Alias) {
     out.push_str("{\"attributes\":[")
     if a.attributes.len() > 0u64 {
@@ -722,12 +633,6 @@ priv fn jinterp_into(mut out: std.bytes.Bytes, parts: Vec<str>) {
     out.push_str("]}")
 }
 
-pub fn jinterp(parts: Vec<str>) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    jinterp_into(mut out, parts)
-    bytes_to_str(move out)
-}
-
 priv fn jdotenv_val_into(mut out: std.bytes.Bytes, list: Option<Vec<str>>) {
     match list {
         .Some(v) => {
@@ -744,12 +649,6 @@ priv fn jdotenv_val_into(mut out: std.bytes.Bytes, list: Option<Vec<str>>) {
         },
         .None => out.push_str("null"),
     }
-}
-
-pub fn jdotenv_val(list: Option<Vec<str>>) -> str {
-    let out = std.bytes.Bytes.with_capacity(32u64)
-    jdotenv_val_into(mut out, list)
-    bytes_to_str(move out)
 }
 
 priv fn jsettings_into(mut out: std.bytes.Bytes, jf: Justfile) {
@@ -832,12 +731,6 @@ priv fn jsettings_into(mut out: std.bytes.Bytes, jf: Justfile) {
     out.push_str(",\"working_directory\":")
     jw_opt_str(mut out, s.working_directory_evaluated)
     out.push_byte(125u8)
-}
-
-pub fn jsettings(jf: Justfile) -> str {
-    let out = std.bytes.Bytes.with_capacity(512u64)
-    jsettings_into(mut out, jf)
-    bytes_to_str(move out)
 }
 
 pub fn jmodule_doc(m: Module, jf: Justfile) -> Option<str> {
@@ -1122,12 +1015,6 @@ priv fn jmodule_into(mut out: std.bytes.Bytes, jf: Justfile, module_doc: Option<
         ui += 1u64
     }
     out.push_str("],\"warnings\":[]}")
-}
-
-pub fn jmodule(jf: Justfile, module_doc: Option<str>, groups: Vec<str>) -> str {
-    let out = std.bytes.Bytes.with_capacity(512u64 + jf.recipes.len() * 512u64)
-    jmodule_into(mut out, jf, module_doc, groups)
-    bytes_to_str(move out)
 }
 
 pub fn json_dump_text(root: Justfile, modules: Vec<ModuleData>, cfg: Config) -> str {

@@ -872,20 +872,6 @@ pub fn choose_and_run(
     ()
 }
 
-pub fn json_escape(s: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(s.len())
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b == 34u8 { out.push_str("\\\"") }
-        else if b == 92u8 { out.push_str("\\\\") }
-        else if b == 10u8 { out.push_str("\\n") }
-        else if b == 13u8 { out.push_str("\\r") }
-        else if b == 9u8 { out.push_str("\\t") }
-        else { out.push_byte(b) }
-    }
-    bytes_to_str(move out)
-}
-
 pub fn handle_request(cfg: Config) -> () needs { std.sys.Env, std.sys.Stdio, std.sys.Signals } fails { JustError } {
     let json = trim(cfg.request_json.clone())
     if json == "\"signal\"" {

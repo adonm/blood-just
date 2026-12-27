@@ -119,17 +119,6 @@ pub fn validate_recipe_attributes(jf: Justfile, r: Recipe) -> () needs { std.sys
     ()
 }
 
-pub fn dep_target_recipe(jf: Justfile, target: Vec<str>) -> Option<Recipe> {
-    if target.len() == 0u64 { return .None }
-    if target.len() == 1u64 { return find_recipe_named(jf, target[0].clone()) }
-    let mods: Vec<str> = Vec.new()
-    for i in 0..target.len() - 1u64 { mods.push(target[i].clone()) }
-    match sub_jf(jf, mods) {
-        .Some(sub) => find_recipe_named(sub, target[target.len() - 1u64].clone()),
-        .None => .None,
-    }
-}
-
 pub fn module_recipe_key(module_path: Vec<str>, name: str) -> str {
     if module_path.len() == 0u64 { return name.clone() }
     let p = join_path_components(module_path, "::")
@@ -351,18 +340,6 @@ pub fn recipe_cycle_dfs_inner(root: Justfile, base_path: Vec<str>, r: Recipe, mu
     let popped = ctx.stack.pop() ?? ""
     let _ = ctx.active.remove(popped)
     if ctx.done.insert(key.clone()) { ctx.order.push(key) }
-    ()
-}
-
-pub fn recipe_cycle_dfs(root: Justfile, base_path: Vec<str>, r: Recipe, stack: Vec<str>, mut done: Vec<str>) -> () needs { std.sys.Fs } fails { JustError } {
-    let ctx = CycleCtx { done: std.Set.new<str>(), order: Vec.new(), stack: Vec.new(), active: std.Map.new<str, u64>(), root_recipes: std.Map.new<str, u64>() }
-    for k in done { ctx.done.insert(k.clone()) }
-    for k in stack {
-        ctx.active.insert(k.clone(), ctx.stack.len())
-        ctx.stack.push(k.clone())
-    }
-    recipe_cycle_dfs_inner(root, base_path, r, mut ctx)?
-    for k in move ctx.order { done.push(k) }
     ()
 }
 
@@ -1023,18 +1000,6 @@ pub fn compute_needed_assignments(jf: Justfile, cfg: Config) -> Option<Vec<str>>
     .Some(needed)
 }
 
-pub fn eval_assignments(
-    jf: Justfile,
-    cfg: Config,
-    search: SearchInfo,
-    env_vars: Vec<str>,
-    dotenv: Vec<(str, str)>,
-    parent: Scope,
-) -> Scope needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let empty = empty_scope()
-    eval_assignments_cached(jf, cfg, search, env_vars, dotenv, parent, mut empty)?
-}
-
 pub fn eval_assignments_cached(
     jf: Justfile,
     cfg: Config,
@@ -1177,18 +1142,6 @@ pub fn resolve_docs(
     jf
 }
 
-pub fn build_root_tree(
-    move jf: Justfile,
-    cfg: Config,
-    search: SearchInfo,
-    env_vars: Vec<str>,
-    parent_scope: Scope,
-    parent_dotenv: Vec<(str, str)>,
-) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let pair = build_root_tree_with_scope(move jf, cfg, search, env_vars, parent_scope, parent_dotenv)?
-    pair.0
-}
-
 pub fn compile_root_tree(
     move jf: Justfile,
     cfg: Config,
@@ -1212,18 +1165,6 @@ pub fn compile_root_tree(
         }
     }
     jf
-}
-
-pub fn build_root_tree_with_scope(
-    move jf: Justfile,
-    cfg: Config,
-    search: SearchInfo,
-    env_vars: Vec<str>,
-    parent_scope: Scope,
-    parent_dotenv: Vec<(str, str)>,
-) -> (Justfile, Scope) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let compiled = compile_root_tree(move jf, cfg, search, env_vars)?
-    evaluate_root_tree_with_scope(compiled, cfg, search, env_vars, parent_scope, parent_dotenv)?
 }
 
 pub fn evaluate_root_tree_with_scope(
@@ -1278,18 +1219,6 @@ pub fn evaluate_modules(
         }
     }
     BuiltTree { jf: jf, modules: out }
-}
-
-pub fn build_modules(
-    move jf: Justfile,
-    cfg: Config,
-    search: SearchInfo,
-    env_vars: Vec<str>,
-    parent_scope: Scope,
-    parent_dotenv: Vec<(str, str)>,
-) -> BuiltTree needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    let compiled = compile_root_tree(move jf, cfg, search, env_vars)?
-    evaluate_modules(compiled, cfg, search, env_vars, parent_scope, parent_dotenv)?
 }
 
 pub fn normalize_overrides(root: Justfile, overrides: Vec<(str, str)>) -> Vec<(str, str)> {
@@ -1384,12 +1313,6 @@ pub fn path_eq(a: Vec<str>, b: Vec<str>) -> bool {
 pub fn name_in_list(names: Vec<str>, name: str) -> bool {
     for n in names { if n == name { return true } }
     false
-}
-
-pub fn validate_expr_vars(e: Expr, names: Vec<str>, path: str, jf: Justfile) -> () needs { std.sys.Fs } fails { JustError } {
-    let set: std.Set<str> = std.Set.new<str>()
-    for n in names { set.insert(n.clone()) }
-    validate_expr_vars_set(e, set, path, jf)?
 }
 
 pub fn validate_expr_vars_set(e: Expr, names: std.Set<str>, path: str, jf: Justfile) -> () needs { std.sys.Fs } fails { JustError } {

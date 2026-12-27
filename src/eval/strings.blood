@@ -48,10 +48,6 @@ pub fn scalar_is_whitespace(cp: u32) -> bool {
     std.text.is_whitespace(std.text.Char(cp))
 }
 
-pub fn ascii_upper(s: str) -> str {
-    std.text.ascii_upper_str(s)
-}
-
 pub fn show_value(v: Value) -> str {
     if v.elements.len() == 1u64 {
         return show_element(v.elements[0].clone())
@@ -357,17 +353,6 @@ pub fn heck_lowercase(word: str) -> str {
     out
 }
 
-pub fn heck_uppercase(word: str) -> str {
-    let out = ""
-    let i = 0u64
-    while i < word.len() {
-        let res = utf8_codepoint(word, i)
-        append_full_upper(mut out, res.0)
-        i += res.1
-    }
-    out
-}
-
 pub fn heck_capitalize(word: str) -> str {
     if word.len() == 0u64 { return "" }
     let out = ""
@@ -388,7 +373,7 @@ pub fn case_separator(kind: str) -> str {
 
 pub fn case_word(kind: str, word: str, first_emitted: bool) -> str {
     if kind == "snakecase" || kind == "kebabcase" { return heck_lowercase(word) }
-    if kind == "shoutysnakecase" || kind == "shoutykebabcase" { return heck_uppercase(word) }
+    if kind == "shoutysnakecase" || kind == "shoutykebabcase" { return uppercase_str(word) }
     if kind == "lowercamelcase" {
         if first_emitted { return heck_lowercase(word) }
         return heck_capitalize(word)

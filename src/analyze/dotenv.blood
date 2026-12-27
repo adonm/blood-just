@@ -14,20 +14,6 @@ pub fn merge_dotenv(parent: Vec<(str, str)>, child: Vec<(str, str)>) -> Vec<(str
     out
 }
 
-pub fn find_dotenv(working_dir: str, filenames: Vec<str>) -> Option<str> needs { std.sys.Fs } {
-    let dir = path_normalize(working_dir)
-    loop {
-        for f in filenames {
-            let p = path_join(dir, f)
-            if fs_is_file(p) { return .Some(p) }
-        }
-        let parent = path_dirname(dir)
-        if parent == dir { break }
-        dir = parent
-    }
-    .None
-}
-
 pub struct DotenvParser {
     text: str,
     i: u64,
@@ -65,12 +51,8 @@ pub fn dp_starts(p: DotenvParser, s: str) -> bool {
     p.text[p.i..p.i + s.len()] == s
 }
 
-pub fn dp_key_start(b: u8) -> bool {
-    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
-}
-
 pub fn dp_key_continue(b: u8) -> bool {
-    dp_key_start(b) || (b >= 48u8 && b <= 57u8) || b == 46u8
+    is_ident_start(b) || (b >= 48u8 && b <= 57u8) || b == 46u8
 }
 
 pub fn DotenvParser.dp_skip_ws(mut p: DotenvParser) -> () {
@@ -126,7 +108,7 @@ pub fn DotenvParser.dp_parse_key(mut p: DotenvParser) -> str fails { JustError }
     if p.i >= p.text.len() {
         fail dotenv_parse_error(p, p.i, "expected variable name")
     }
-    if !dp_key_start(p.text.byte(p.i)) {
+    if !is_ident_start(p.text.byte(p.i)) {
         fail dotenv_parse_error(p, p.i, "expected variable name")
     }
     p.i += 1u64
@@ -254,7 +236,7 @@ pub fn DotenvParser.dp_parse_substitution(mut p: DotenvParser) -> str needs { st
     if dp_starts(p, "$${") {
         p.i += 2u64
         let nstart = p.i
-        if p.i < p.text.len() && dp_key_start(p.text.byte(p.i)) {
+        if p.i < p.text.len() && is_ident_start(p.text.byte(p.i)) {
             p.i += 1u64
             while p.i < p.text.len() && dp_key_continue(p.text.byte(p.i)) {
                 p.i += 1u64
@@ -282,11 +264,11 @@ pub fn DotenvParser.dp_parse_substitution(mut p: DotenvParser) -> str needs { st
     }
     p.i += 1u64
     let start = p.i
-    if p.i < p.text.len() && dp_key_start(p.text.byte(p.i)) {
+    if p.i < p.text.len() && is_ident_start(p.text.byte(p.i)) {
         p.i += 1u64
         while p.i < p.text.len() {
             let b = p.text.byte(p.i)
-            if dp_key_start(b) || (b >= 48u8 && b <= 57u8) || b == 95u8 {
+            if is_ident_start(b) || (b >= 48u8 && b <= 57u8) || b == 95u8 {
                 p.i += 1u64
             } else {
                 break

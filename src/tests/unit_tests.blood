@@ -34,7 +34,7 @@ test "unicode string case and escape helpers stay UTF-8 safe" {
     assert lowercase_str("CAFÉ") == "café"
     assert convert_case("helloWorld_foo", "kebabcase") == "hello-world-foo"
     assert convert_case("helloWorld_foo", "snakecase") == "hello_world_foo"
-    assert json_escape("café \"hi\"\n") == "café \\\"hi\\\"\\n"
+    assert jstr("café \"hi\"\n") == "\"café \\\"hi\\\"\\n\""
     assert uri_encode("café a/b") == "caf%C3%A9%20a%2Fb"
 }
 

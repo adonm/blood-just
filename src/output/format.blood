@@ -26,19 +26,6 @@ pub fn fmt_blank(mut b: FmtBuf) {
     b.pending_blank = true
 }
 
-pub fn fmt_item_sort(items: Vec<FmtItem>) -> Vec<FmtItem> {
-    let out: Vec<FmtItem> = Vec.new()
-    for it in items { out.push(it.clone()) }
-    out.sort_by(|a: FmtItem, b: FmtItem| -> Ordering {
-        if a.start_line < b.start_line { Ordering.Less }
-        else if a.start_line > b.start_line { Ordering.Greater }
-        else if a.order < b.order { Ordering.Less }
-        else if a.order > b.order { Ordering.Greater }
-        else { Ordering.Equal }
-    })
-    out
-}
-
 pub fn first_attr_line(attrs: Vec<Attr>, default_line: u64) -> u64 {
     if attrs.len() == 0u64 { return default_line }
     let m = attrs[0].line
@@ -113,15 +100,6 @@ pub fn collect_fmt_items(jf: Justfile, range_start: u64, range_end: u64) -> Vec<
         else { Ordering.Equal }
     })
     items
-}
-
-pub fn leading_ws_str(s: str) -> str {
-    let i = 0u64
-    while i < s.len() {
-        let b = s.byte(i)
-        if b == 32u8 || b == 9u8 { i += 1u64 } else { break }
-    }
-    s[0u64..i].clone()
 }
 
 pub fn trailing_comment_of(line: str) -> Option<str> {
@@ -651,7 +629,7 @@ pub fn fmt_block_end(lines: Vec<str>, block_start: u64, limit: u64, parent_raw_b
     while li < limit {
         let raw = lines[li]
         if trim(raw).len() == 0u64 { li += 1u64; continue }
-        let ws = leading_ws_str(raw)
+        let ws = line_indentation(raw)
         if ws.len() <= parent_raw_base.len() {
             return li
         }
@@ -677,7 +655,7 @@ pub fn fmt_is_module_body(lines: Vec<str>, header_line: u64, limit: u64, parent_
     while li < limit {
         let raw = lines[li]
         if trim(raw).len() == 0u64 { li += 1u64; continue }
-        let ws = leading_ws_str(raw)
+        let ws = line_indentation(raw)
         return ws.len() > parent_raw_base.len() && startswith(ws, parent_raw_base)
     }
     false
@@ -712,7 +690,7 @@ pub fn format_jf_range(
                     while be > it.line + 1u64 && trim(lines[be - 1u64]).len() == 0u64 { be -= 1u64 }
                     let child_base_idx = fmt_first_indented_line(lines, it.line + 1u64, be)
                     let child_base = match child_base_idx {
-                        .Some(x) => leading_ws_str(lines[x]),
+                        .Some(x) => line_indentation(lines[x]),
                         .None => raw_base.clone(),
                     }
                     let child_prefix = "${prefix}${indentation}"
@@ -785,7 +763,7 @@ pub fn fmt_body_end(lines: Vec<str>, body_start: u64, limit: u64, raw_base: str)
         let raw = lines[li]
         let blank = trim(raw).len() == 0u64
         if !in_interp && !blank {
-            let ws = leading_ws_str(raw)
+            let ws = line_indentation(raw)
             if !(ws.len() > raw_base.len() && startswith(ws, raw_base)) {
                 break
             }

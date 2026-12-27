@@ -201,35 +201,6 @@ pub fn recipe_signature_colored(name: str, recipe: Recipe, cfg: Config) -> str {
     s
 }
 
-pub fn append_doc_colored(mut out: str, doc: str) {
-    let i = 0u64
-    while i < doc.len() {
-        if doc.byte(i) == 96u8 {
-            let start = i
-            let j = i + 1u64
-            let end = doc.len()
-            while j < doc.len() {
-                if doc.byte(j) == 96u8 {
-                    end = j + 1u64
-                    break
-                }
-                j += 1u64
-            }
-            out.push("\x1b[36m")
-            out.push(doc[start..end].clone())
-            out.push("\x1b[0m")
-            i = end
-        } else {
-            let start = i
-            while i < doc.len() && doc.byte(i) != 96u8 { i += 1u64 }
-            out.push("\x1b[34m")
-            out.push(doc[start..i].clone())
-            out.push("\x1b[0m")
-        }
-    }
-    ()
-}
-
 pub fn attr_source(a: Attr) -> str {
     fmt_attr(a)
 }
@@ -418,7 +389,7 @@ pub fn show_in_module(jf: Justfile, root: Justfile, mpath: Vec<str>, last: str, 
                     .Some(a) => {
                         match resolve_recipe_target(root, mpath, a.target, 0u64) {
                             .Some((mp2, r2)) => {
-                                let tp = join_path_components(append_path_keep(mp2, r2.name), "::")
+                                let tp = join_path_components(append_path(mp2, r2.name), "::")
                                 fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `${best_name}`, an alias for `${tp}`?")
                             },
                             .None => fail err_runtime("justfile does not contain recipe `$last`\nDid you mean `$best_name`?"),
@@ -433,18 +404,6 @@ pub fn show_in_module(jf: Justfile, root: Justfile, mpath: Vec<str>, last: str, 
         .None => fail err_runtime("justfile does not contain recipe `$last`"),
     }
 }
-
-pub fn append_path_keep(base: Vec<str>, child: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new()
-    for b in base { out.push(b.clone()) }
-    out.push(child.clone())
-    out
-}
-
-pub fn module_data_for(modules: Vec<ModuleData>, path: Vec<str>) -> i64 {
-    find_module(modules, path)
-}
-
 
 pub fn find_alias_at_path(cur: Justfile, path: Vec<str>, ti: u64, name: str) -> Option<Alias> {
     if ti >= path.len() { return find_alias_named(cur, name) }
@@ -855,12 +814,6 @@ pub fn usage_recipe_detailed(root: Justfile, display_comps: Vec<str>, r: Recipe,
     bytes_to_str(move out)
 }
 
-pub fn usage_header_from_display(display_comps: Vec<str>, r: Recipe, sep: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(96u64)
-    append_usage_header_from_display(mut out, display_comps, r, sep)
-    bytes_to_str(move out)
-}
-
 pub fn usage_header_error(root: Justfile, module_path: Vec<str>, r: Recipe) -> str {
     let _ = root
     let out = std.bytes.Bytes.with_capacity(96u64)
@@ -879,42 +832,6 @@ pub fn usage_header_error(root: Justfile, module_path: Vec<str>, r: Recipe) -> s
         out.push_byte(32u8)
         append_usage_param_text(mut out, p, false)
     }
-    bytes_to_str(move out)
-}
-
-pub fn usage_short_header(root: Justfile, module_path: Vec<str>, r: Recipe) -> str {
-    let _ = root
-    usage_header_from_display(module_path, r, " ")
-}
-
-pub fn usage_param_text(p: Param, long: bool) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    append_usage_param_text(mut out, p, long)
-    bytes_to_str(move out)
-}
-
-pub fn pattern_list_text(pats: Vec<str>) -> str {
-    let out = std.bytes.Bytes.with_capacity(pats.len() * 8u64)
-    let i = 0u64
-    for p in pats {
-        if i > 0u64 { out.push_str(" | ") }
-        out.push_byte(39u8)
-        out.push_str(p)
-        out.push_byte(39u8)
-        i += 1u64
-    }
-    bytes_to_str(move out)
-}
-
-pub fn usage_option_text(p: Param, long: bool) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    append_usage_option_text(mut out, p, long)
-    bytes_to_str(move out)
-}
-
-pub fn usage_param(p: Param, long: bool) -> str {
-    let out = std.bytes.Bytes.with_capacity(64u64)
-    append_usage_param(mut out, p, long)
     bytes_to_str(move out)
 }
 
@@ -1103,22 +1020,6 @@ pub fn find_scope_value(s: Scope, name: str) -> Option<Value> {
         if b.name == name { return .Some(b.value.clone()) }
     }
     .None
-}
-
-pub fn sort_bindings_by_name(mut bs: Vec<Binding>) {
-    if bs.len() <= 1u64 { return }
-    let sorted = true
-    for i in 1..bs.len() {
-        if bs[i].name < bs[i - 1u64].name { sorted = false; break }
-    }
-    if sorted { return }
-    let keys: Vec<NameIdx> = Vec.new()
-    for i in 0..bs.len() { keys.push(NameIdx { name: bs[i].name.clone(), idx: i }) }
-    sort_name_idxs(mut keys)
-    let out: Vec<Binding> = Vec.new()
-    for k in keys { out.push(bs[k.idx].clone()) }
-    bs.clear()
-    for b in move out { bs.push(move b) }
 }
 
 pub fn suggestion_variable_or_submodule(jf: Justfile, input: str) -> Option<str> {

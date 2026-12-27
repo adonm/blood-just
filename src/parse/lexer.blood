@@ -97,22 +97,6 @@ pub fn Lexer.run(mut l: Lexer) -> () fails { JustError } {
     ()
 }
 
-pub fn Lexer.at_eof(l: Lexer) -> bool {
-    l.pos >= l.len
-}
-
-pub fn Lexer.at_eol(l: Lexer) -> bool {
-    if l.pos >= l.len { return true }
-    let b = l.text.byte(l.pos)
-    if b == 10u8 { return true }
-    if b == 13u8 && l.pos + 1u64 < l.len && l.text.byte(l.pos + 1u64) == 10u8 { return true }
-    false
-}
-
-pub fn Lexer.at_eol_or_eof(l: Lexer) -> bool {
-    l.at_eof() || l.at_eol()
-}
-
 pub fn Lexer.starts_at(l: Lexer, s: str) -> bool {
     if l.pos + s.len() > l.len { return false }
     let i = 0u64
@@ -178,12 +162,6 @@ pub fn Lexer.emit_text(mut l: Lexer, kind: TokKind) {
 pub fn Lexer.error_at(l: Lexer, line: u64, col: u64, length: u64, msg: str) -> JustError {
     let lt = source_line(l.text, line + 1u64)
     err_compile(msg, l.path, line + 1u64, col + 1u64, length, lt)
-}
-
-pub fn Lexer.skip_spaces(mut l: Lexer) {
-    while l.pos < l.len && is_ws(l.text.byte(l.pos)) {
-        l.advance()
-    }
 }
 
 pub fn Lexer.lex_line_start(mut l: Lexer) -> () fails { JustError } {
@@ -352,12 +330,6 @@ pub fn Lexer.scan_next_nonblank(l: Lexer, from: u64) -> (Option<str>, u64) {
         return (.Some(l.text[start..q].clone()), start)
     }
     (.None, l.len)
-}
-
-/// Scans forward from a blank line's newline to the next non-blank line and returns its leading
-/// whitespace, if any non-blank line remains.
-pub fn Lexer.next_nonblank_indentation(l: Lexer, from: u64) -> Option<str> {
-    l.scan_next_nonblank(from).0
 }
 
 pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
@@ -538,10 +510,6 @@ pub fn Lexer.lex_normal(mut l: Lexer, first: u8) -> () fails { JustError } {
     }
     fail l.error_at(l.line, l.ts_col, 1u64, msg)
 }
-
-pub fn Lexer.token_start_line(l: Lexer) -> u64 { l.ts_line }
-
-pub fn Lexer.token_start_col(l: Lexer) -> u64 { l.ts_col }
 
 pub fn Lexer.close_delim(mut l: Lexer, open: u8, close: str) -> () fails { JustError } {
     if l.open.len() == 0u64 {

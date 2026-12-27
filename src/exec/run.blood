@@ -57,13 +57,6 @@ pub fn find_alias_index(jf: Justfile, name: str) -> i64 {
     -1i64
 }
 
-pub fn find_module_child(jf: Justfile, name: str) -> Option<Justfile> {
-    let fi = find_first_module_index(jf, name)
-    if fi < 0i64 { return .None }
-    if jf.modules[fi.to_u64()].loaded is .Some(child) { return .Some(child.clone()) }
-    .None
-}
-
 pub fn find_module_decl(jf: Justfile, name: str) -> Option<Module> {
     let mi = find_module_decl_index(jf, name)
     if mi < 0i64 { return .None }
@@ -159,19 +152,6 @@ pub fn recipe_at_path(cur: Justfile, path: Vec<str>, ti: u64, recipe_index: u64)
     .None
 }
 
-pub fn resolve_rt_at_desc(cur: Justfile, cur_path: Vec<str>, target_path: Vec<str>, ti: u64, rest: Vec<str>, depth: u64) -> Option<TargetRecipe> {
-    if ti >= target_path.len() {
-        return resolve_rt_from(cur, cur_path, rest, depth)
-    }
-    let comp = target_path[ti]
-    let fi = find_first_module_index(cur, comp)
-    if fi < 0i64 { return .None }
-    if cur.modules[fi.to_u64()].loaded is .Some(child) {
-        return resolve_rt_at_desc(child, append_path(cur_path, comp), target_path, ti + 1u64, rest, depth)
-    }
-    .None
-}
-
 pub fn resolve_rt_from(cur: Justfile, cur_path: Vec<str>, comps: Vec<str>, depth: u64) -> Option<TargetRecipe> {
     if depth > 8u64 || comps.len() == 0u64 { return .None }
     if comps.len() == 1u64 {
@@ -202,7 +182,7 @@ pub fn resolve_rt_from(cur: Justfile, cur_path: Vec<str>, comps: Vec<str>, depth
     let ai = find_alias_index(cur, first)
     if ai >= 0i64 {
         match resolve_mp_from(cur, cur_path, cur.aliases[ai.to_u64()].target, 0u64, depth + 1u64) {
-            .Some(np) => return resolve_rt_at_desc(cur, cur_path, np, cur_path.len(), rest, depth + 1u64),
+            .Some(np) => return resolve_rt_at_base(cur, cur_path, np, cur_path.len(), rest, depth + 1u64),
             .None => (),
         }
     }
@@ -907,11 +887,6 @@ pub fn attr_find(attrs: Vec<Attr>, name: str) -> Option<Attr> {
     .None
 }
 
-pub fn attr_pos_expr(a: Attr, i: u64) -> Option<Expr> {
-    if a.positional.len() > i { return .Some(a.positional[i].clone()) }
-    .None
-}
-
 pub fn eval_attr_string(a: Attr, i: u64, jf: Justfile, scope: Scope, st: EvalState) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     if a.positional.len() > i {
         let e = a.positional[i].clone()
@@ -972,16 +947,8 @@ pub fn signal_name(sig: i32) -> str {
     s
 }
 
-pub fn stdout_write(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_out(s)?; true } catch { e => false }
-}
-
 pub fn stderr_write(s: str) needs { std.sys.Stdio } {
     let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { e => false }
-}
-
-pub fn eval_recipe_line(line: BodyLine, jf: Justfile, scope: Scope, st: EvalState, continued: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
-    eval_line(line, jf, scope, st, continued)?
 }
 
 pub linear struct RanEntry {
@@ -2080,13 +2047,6 @@ pub fn echo_colored(cfg: Config, command: str) -> str needs { std.sys.Stdio, std
     out
 }
 
-
-pub enum WalkResult {
-    Absent { path: Vec<str> },
-    Recipe { module_path: Vec<str>, recipe: Recipe },
-    Unknown,
-}
-
 pub fn walk_target_outcome(cur: Justfile, cur_path: Vec<str>, comps: Vec<str>, depth: u64) -> TargetOutcome {
     if depth > 12u64 || comps.len() == 0u64 { return .Unknown }
     for idx in 0..comps.len() {
@@ -2154,20 +2114,6 @@ pub fn walk_target_nav(cur: Justfile, cur_path: Vec<str>, base: Vec<str>, bi: u6
 pub fn walk_target_outcome_from(root: Justfile, base_path: Vec<str>, comps: Vec<str>, depth: u64) -> TargetOutcome {
     if depth > 12u64 || comps.len() == 0u64 { return .Unknown }
     walk_target_nav(root, Vec.new(), base_path, 0u64, comps, depth)
-}
-
-pub fn walk_target(move root: Justfile, move base_path: Vec<str>, move comps: Vec<str>, depth: u64) -> WalkResult {
-    match walk_target_outcome_from(root, base_path, comps, depth) {
-        .Absent { path } => .Absent { path },
-        .RecipeRef { target } => {
-            let mp = target.module_path.clone()
-            match recipe_at_path(root, mp, 0u64, target.recipe_index) {
-                .Some(r) => return .Recipe { module_path: mp, recipe: r },
-                .None => return .Unknown,
-            }
-        },
-        .Unknown => .Unknown,
-    }
 }
 
 pub fn dummy_recipe() -> Recipe {
@@ -2248,7 +2194,7 @@ pub fn disabled_dfs_module(cur: Justfile, root: Justfile, cur_path: Vec<str>, re
         match outcome {
             .Absent { path } => {
                 let joined = join_path_components(path, "::")
-                push_unique_str(mut out, joined)
+                push_unique(mut out, joined)
             },
             .RecipeRef { target } => disabled_dfs_from_root(root, target.module_path, target.recipe_index, mut seen, mut out),
             .Unknown => (),
@@ -2350,10 +2296,6 @@ pub fn disabled_recipe_modules(root: Justfile, module_path: Vec<str>, recipe: Re
     out
 }
 
-pub fn disabled_recipe_modules_mut(root: Justfile, module_path: Vec<str>, recipe: Recipe, mut visited: Vec<Vec<str>>) -> Vec<str> {
-    disabled_recipe_modules(root, module_path, recipe, visited)
-}
-
 pub fn disabled_alias_modules(root: Justfile, module_path: Vec<str>, alias: Alias) -> Vec<str> {
     match walk_target_outcome_from(root, module_path, alias.target, 0u64) {
         .Absent { path } => {
@@ -2370,11 +2312,6 @@ pub fn disabled_alias_modules(root: Justfile, module_path: Vec<str>, alias: Alia
         },
         .Unknown => Vec.new(),
     }
-}
-
-pub fn push_unique_str(mut v: Vec<str>, s: str) {
-    for x in v { if x == s { return } }
-    v.push(s.clone())
 }
 
 pub fn absent_modules_message(modules: Vec<str>) -> str {
