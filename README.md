@@ -25,7 +25,7 @@ mise use -g github:adonm/blood-just
 
 Or extract a release archive directly onto your `PATH`.
 
-### From source (requires Blood 0.0.23+)
+### From source (requires Blood 0.0.25+)
 
 ```sh
 scripts/build-release.sh /tmp/blood-just
@@ -38,7 +38,7 @@ and completions for `bash`, `zsh`, `fish`, and `elvish`. Remove with
 
 ### Reproducible offline build (Thorn)
 
-On Linux x86-64, [`thorn.js`](thorn.js) pins Blood 0.0.23 and Clang 19/LLD
+On Linux x86-64, [`thorn.js`](thorn.js) pins Blood 0.0.25 and Clang 19/LLD
 with verified hashes in [`thorn.lock`](thorn.lock):
 
 ```sh
