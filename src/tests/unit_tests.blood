@@ -225,3 +225,29 @@ test "migrated misc: invalid utf8 dotenv, constants not exported, just_executabl
         }
     }
 }
+
+test "format --check diff handles color, UTF-8, attribute swaps, and missing trailing newline" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let td = std.r#test.TempDir.with_prefix("bjust-diff")?
+        defer { std.r#test.TempDir.close_quiet(move td) }
+        let root = std.r#test.TempDir.path(td)
+
+        // UTF-8 + ANSI color
+        test_write_file(root, "justfile", "msg:='café'\nfoo:\n  echo hi\n", false)?
+        let r1 = test_run_just(root, ["--fmt", "--check", "--color", "always"], ".", [], "")?
+        assert r1.rc == 1i32
+        assert r1.stdout == "\u{1b}[31m-msg:='café'\n\u{1b}[0m\u{1b}[32m+msg := 'café'\n\u{1b}[0m foo:\n\u{1b}[31m-  echo hi\n\u{1b}[0m\u{1b}[32m+    echo hi\n\u{1b}[0m"
+
+        // Attribute swap tie-break (insert before delete, matching upstream `similar`)
+        test_write_file(root, "justfile", "[group('g')]\n[doc('d')]\nfoo:\n    echo hi\n", false)?
+        let r2 = test_run_just(root, ["--fmt", "--check"], ".", [], "")?
+        assert r2.rc == 1i32
+        assert r2.stdout == "+[doc('d')]\n [group('g')]\n-[doc('d')]\n foo:\n     echo hi\n"
+
+        // Missing trailing newline on last line
+        test_write_file(root, "justfile", "foo:\n    echo foo", false)?
+        let r3 = test_run_just(root, ["--fmt", "--check"], ".", [], "")?
+        assert r3.rc == 1i32
+        assert r3.stdout == " foo:\n-    echo foo+    echo foo\n"
+    }
+}

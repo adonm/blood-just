@@ -70,7 +70,7 @@ The output tree contains `bin/just`, `bin/blood-just -> just`,
 | `src/analyze/` | Settings, static validation, assignment DAG, `.env` parser |
 | `src/eval/` | Expression evaluator, stdlib-backed builtins (`sha256`, `blake3`, `uuid`, `pkg/regex`, `pkg/semver`) |
 | `src/exec/` | Process execution, `[parallel]`/`--jobs` runner, `SignalBus`, recipe `[cache]` |
-| `src/output/` | `--list`/`--show`/`--usage`/`--evaluate`, formatter, Patience/Myers diff, JSON, Markdown, DEFLATE `--man`/`--changelog` |
+| `src/output/` | `--list`/`--show`/`--usage`/`--evaluate`, formatter, unified diff (`pkg/diff`), JSON, Markdown, DEFLATE `--man`/`--changelog` |
 | `src/tests/` | In-process/binary test harness, diff suite, fuzzers, migrated upstream tests, `blood bench` |
 | `justfile`, `scripts/` | Dogfooded tasks, full-LTO+PGO release builder, pure-Blood benchmark runner |
 

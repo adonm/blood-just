@@ -74,6 +74,7 @@ const bloodPkgs = linux ? thorn.build({
       awk '/^[[:space:]]*batches:[[:space:]]*\\[/{skip=1;next} skip && /^[[:space:]]*\\]/{skip=0;next} !skip' \
         "$src_dir/package.blood" > "$dst_dir/package.blood"
     }
+    stage_pkg pkg/diff   78f42f11e17cc5a738bf775d8b764e3f5320401738c934917e6a644f53b5e74d
     stage_pkg pkg/regex  e872fa29f55fc1729be6d6f2e55ee4ea6b66c0b7a0e097bbde3ee8ccb839b60d
     stage_pkg pkg/semver 0c785693461e40537d9a29dd73f4e84fe4e354cc1fd4ba2a5ddb90d656047ec9
   `,
