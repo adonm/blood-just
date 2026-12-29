@@ -1,5 +1,7 @@
 # blood-just
 
+[![BloodPkg](https://bloodpkg.org/badge/adonm/blood-just.svg)](https://bloodpkg.org/pkg/adonm/blood-just/)
+
 A pure-[Blood](https://github.com/anomalyco/blood) drop-in implementation of
 [`just`](https://github.com/casey/just) **1.60.0**: recipes, `[parallel]`
 dependencies and `--jobs`, POSIX signal supervision and `[continue]`,
