@@ -151,7 +151,7 @@ pub fn DotenvParser.dp_eval_var(mut p: DotenvParser, name: str, has_default: boo
     }
 }
 
-pub fn DotenvParser.dp_parse_escape(mut p: DotenvParser) -> str needs { std.sys.Env } fails { JustError } {
+pub fn DotenvParser.dp_parse_escape(mut p: DotenvParser) -> str fails { JustError } {
     let idx = p.i
     p.i += 1u64
     if p.i >= p.text.len() {
@@ -171,7 +171,7 @@ pub fn DotenvParser.dp_parse_escape(mut p: DotenvParser) -> str needs { std.sys.
     fail dotenv_parse_error(p, idx, "invalid escape sequence")
 }
 
-pub fn DotenvParser.dp_parse_single_quote(mut p: DotenvParser) -> str needs { std.sys.Env } fails { JustError } {
+pub fn DotenvParser.dp_parse_single_quote(mut p: DotenvParser) -> str fails { JustError } {
     let start = p.i
     p.i += 1u64
     let begin = p.i
@@ -303,7 +303,7 @@ pub fn DotenvParser.dp_parse_value(mut p: DotenvParser) -> str needs { std.sys.E
     bytes_to_str(move out)
 }
 
-pub fn DotenvParser.dp_parse_eol(mut p: DotenvParser) -> () needs { std.sys.Env } fails { JustError } {
+pub fn DotenvParser.dp_parse_eol(mut p: DotenvParser) -> () fails { JustError } {
     let idx = p.i
     p.dp_skip_ws()
     if p.i < p.text.len() && p.text.byte(p.i) == 35u8 {
@@ -386,7 +386,7 @@ pub fn load_dotenv(
     search: SearchInfo,
     env_vars: Vec<str>,
     parent: Vec<(str, str)>,
-) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
+) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, SignalBus } fails { JustError } {
     if cfg.no_dotenv { return parent.clone() }
     let s = jf.settings
     let workdir = module_workdir(jf)

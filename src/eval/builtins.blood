@@ -119,7 +119,7 @@ pub fn apply_style_spec(mut st: StyleState, spec: str, cfg: Config) -> StyleStat
     let all_digits = fg_base.len() > 0u64
     for i in 0..fg_base.len() { if !is_digit(fg_base.byte(i)) { all_digits = false } }
     if all_digits {
-        let n: Option<u64> = try { .Some(std.text.parse_u64(fg_base)?) } catch { e => .None }
+        let n: Option<u64> = try { .Some(std.text.parse_u64(fg_base)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
         match n {
             .Some(v) => {
                 let code = if is_bg { "48;5;" } else { "38;5;" }
@@ -534,7 +534,7 @@ priv fn builtin_strings(
     col: u64,
     jf: Justfile,
     st: EvalState,
-) -> Option<Value> needs { std.sys.Clock, std.sys.Process, std.sys.Random, SignalBus } fails { JustError } {
+) -> Option<Value> needs { std.sys.Clock, std.sys.Process, std.sys.Random } fails { JustError } {
     // Boolean/list helpers.
     if name == "bool" {
         count_arity(name, n, 1u64, 1u64)?
@@ -892,7 +892,7 @@ pub fn call_builtin(
 
 
 pub fn cpu_count() -> u64 needs { std.sys.Fs } {
-    let text = try { std.sys.Fs.read_text("/proc/cpuinfo")? } catch { e => return 1u64 }
+    let text = try { std.sys.Fs.read_text("/proc/cpuinfo")? } catch { std.sys.IoError { .. } => return 1u64, std.Malformed { .. } => return 1u64 }
     let count = 0u64
     for line in std.text.split(text, "\n") {
         if startswith(line, "processor") { count += 1u64 }
@@ -959,7 +959,7 @@ pub fn extension_of(base: str) -> Option<str> {
     .None
 }
 
-pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str needs { std.sys.Clock, std.sys.Process, std.sys.Random, SignalBus } fails { JustError } {
+pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str needs { std.sys.Clock, std.sys.Process, std.sys.Random } fails { JustError } {
     if alphabet.len() == 0u64 { fail err_runtime("empty alphabet") }
     // Validate unique characters.
     let chars: Vec<str> = Vec.new()
@@ -975,7 +975,7 @@ pub fn choose_string(count_s: str, alphabet: str, line: u64, col: u64) -> str ne
         chars.push(ch)
         i = bound
     }
-    let count: Option<u64> = try { .Some(std.text.parse_u64(count_s)?) } catch { e => .None }
+    let count: Option<u64> = try { .Some(std.text.parse_u64(count_s)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
     let n = match count {
         .Some(x) => x,
         .None => fail err_runtime("failed to parse `$count_s` as positive integer: invalid digit found in string"),

@@ -311,10 +311,10 @@ pub fn fmt_expr(e: Expr) -> str {
             s.push(fmt_expr(then_expr))
             s.push(" }")
             match else_expr {
-                .Some(e) => {
-                    match e {
-                        .Conditional { .. } => { s.push(" else "); s.push(fmt_expr(e)); },
-                        _ => { s.push(" else { "); s.push(fmt_expr(e)); s.push(" }"); },
+                .Some(el_expr) => {
+                    match el_expr {
+                        .Conditional { .. } => { s.push(" else "); s.push(fmt_expr(el_expr)); },
+                        _ => { s.push(" else { "); s.push(fmt_expr(el_expr)); s.push(" }"); },
                     }
                 },
                 .None => (),
@@ -689,15 +689,23 @@ pub fn format_jf_range(
                     let be = raw_end
                     while be > it.line + 1u64 && trim(lines[be - 1u64]).len() == 0u64 { be -= 1u64 }
                     let child_base_idx = fmt_first_indented_line(lines, it.line + 1u64, be)
-                    let child_base = match child_base_idx {
-                        .Some(x) => line_indentation(lines[x]),
-                        .None => raw_base.clone(),
-                    }
                     let child_prefix = "${prefix}${indentation}"
-                    let sub = if m.inline_jf is .Some(child) {
-                        format_jf_range(child, lines, it.line + 1u64, be, child_prefix, child_base, indentation)?
-                    } else {
-                        format_jf_range(jf, lines, it.line + 1u64, be, child_prefix, child_base, indentation)?
+                    let sub = match child_base_idx {
+                        .Some(x) => {
+                            let child_base = line_indentation(lines[x])
+                            if m.inline_jf is .Some(child) {
+                                format_jf_range(child, lines, it.line + 1u64, be, child_prefix, child_base, indentation)?
+                            } else {
+                                format_jf_range(jf, lines, it.line + 1u64, be, child_prefix, child_base, indentation)?
+                            }
+                        },
+                        .None => {
+                            if m.inline_jf is .Some(child) {
+                                format_jf_range(child, lines, it.line + 1u64, be, child_prefix, raw_base, indentation)?
+                            } else {
+                                format_jf_range(jf, lines, it.line + 1u64, be, child_prefix, raw_base, indentation)?
+                            }
+                        },
                     }
                     // Append sub lines preserving its blank lines.
                     for l in sub {

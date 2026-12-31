@@ -183,7 +183,7 @@ pub fn resolve_recipe_args(
                                         if !valid_uint_literal(value) {
                                             fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "invalid `${kw.name}` value `$value`", "")
                                         }
-                                        let parsed: Option<u64> = try { .Some(std.text.parse_u64(value)?) } catch { er => .None }
+                                        let parsed: Option<u64> = try { .Some(std.text.parse_u64(value)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
                                         match parsed {
                                             .None => fail fix_err(jf, jf.recipes[ri].source_path, vl.line, vl.col, vl.length, "invalid `${kw.name}` value `$value`: number too large to fit in target type", ""),
                                             .Some(v) => {
@@ -436,7 +436,7 @@ pub fn cmp_str_order(a: str, b: str) -> Ordering {
     if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal }
 }
 
-pub fn cmp_bool_order(a: bool, b: bool) -> Ordering {
+priv fn cmp_bool_order(a: bool, b: bool) -> Ordering {
     if !a && b { Ordering.Less } else if a && !b { Ordering.Greater } else { Ordering.Equal }
 }
 

@@ -143,7 +143,7 @@ pub fn resolve_program_in_env(program: str, env: Vec<str>) -> str needs { std.sy
 }
 
 /// Run a child with stdout captured, stderr and stdin inherited (or stderr/stdin captured in-process).
-pub fn run_capture_io(
+priv fn run_capture_io(
     program: str,
     args: Vec<str>,
     cwd: str,
@@ -175,7 +175,7 @@ pub fn run_capture_io(
             },
         }
         if stdin_buf.len() > 0u64 {
-            try { child.write_all(stdin_buf.view_of())? } catch { std.sys.IoError { .. } => () }
+            let _ = try { child.write_all(stdin_buf.view_of())?; true } catch { std.sys.IoError { .. } => false }
         }
         child.close_stdin()
         let output = try {
@@ -233,7 +233,7 @@ pub fn run_capture(
     cwd: str,
     env: Vec<str>,
     quiet: bool,
-) -> CaptureResult needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+) -> CaptureResult needs { std.sys.Process } {
     let cmd = build_command(program, args, cwd, env)
     let opts = std.sys.SpawnOptions {
         stdin: .Inherit,
@@ -264,7 +264,7 @@ pub fn run_capture(
 }
 
 /// Run a child with inherited standard streams (or captured and forwarded to Stdio in-process).
-pub fn run_inherit_io(
+priv fn run_inherit_io(
     program: str,
     args: Vec<str>,
     cwd: str,
@@ -329,7 +329,7 @@ pub fn run_inherit_io(
         },
     }
     if stdin_buf.len() > 0u64 {
-        try { child.write_all(stdin_buf.view_of())? } catch { std.sys.IoError { .. } => () }
+        let _ = try { child.write_all(stdin_buf.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
     child.close_stdin()
     let output = try {
@@ -350,7 +350,7 @@ pub fn run_inherit_io(
     }
 }
 
-pub fn run_capture_shell_io(
+priv fn run_capture_shell_io(
     shell: Shell,
     command: str,
     cwd: str,
@@ -407,5 +407,5 @@ pub fn temp_script_path_for(cfg: Config, jf: Justfile, search: SearchInfo, recip
 }
 
 pub fn fs_remove_tree_quiet(path: str) needs { std.sys.Fs } {
-    try { std.sys.Fs.remove_tree(path)? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.Fs.remove_tree(path)?; true } catch { std.sys.IoError { .. } => false }
 }

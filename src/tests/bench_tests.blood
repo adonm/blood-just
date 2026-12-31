@@ -20,7 +20,7 @@ pub fn bench_lex_large(mut b: std.perf.Bencher) -> u64 {
     let src = bench_make_large_source(300u64)
     let acc = 0u64
     while b.step() {
-        let toks = try { lex(src, "justfile")? } catch { _ => [] }
+        let toks = try { lex(src, "justfile")? } catch { JustError { .. } => [] }
         acc = acc.wrapping_add(toks.len())
     }
     acc
@@ -33,7 +33,7 @@ pub fn bench_parse_large(mut b: std.perf.Bencher) -> u64 {
         let n = try {
             let jf = parse_justfile(src, "justfile", ".", [])?
             jf.recipes.len()
-        } catch { _ => 0u64 }
+        } catch { JustError { .. } => 0u64 }
         acc = acc.wrapping_add(n)
     }
     acc
@@ -41,11 +41,11 @@ pub fn bench_parse_large(mut b: std.perf.Bencher) -> u64 {
 
 pub fn bench_list_large(mut b: std.perf.Bencher) -> u64 {
     let src = bench_make_large_source(300u64)
-    let jf = try { parse_justfile(src, "justfile", ".", [])? } catch { _ => return 0u64 }
+    let jf = try { parse_justfile(src, "justfile", ".", [])? } catch { JustError { .. } => return 0u64 }
     let cfg = Config {}
     let acc = 0u64
     while b.step() {
-        let text = try { list_text(jf, cfg, [], jf)? } catch { _ => "" }
+        let text = try { list_text(jf, cfg, [], jf)? } catch { JustError { .. } => continue }
         acc = acc.wrapping_add(text.len())
     }
     acc
@@ -53,7 +53,7 @@ pub fn bench_list_large(mut b: std.perf.Bencher) -> u64 {
 
 pub fn bench_json_large(mut b: std.perf.Bencher) -> u64 {
     let src = bench_make_large_source(300u64)
-    let jf = try { parse_justfile(src, "justfile", ".", [])? } catch { _ => return 0u64 }
+    let jf = try { parse_justfile(src, "justfile", ".", [])? } catch { JustError { .. } => return 0u64 }
     let cfg = Config {}
     let acc = 0u64
     while b.step() {
@@ -68,7 +68,7 @@ pub fn bench_format_large(mut b: std.perf.Bencher) -> u64 {
     let cfg = Config {}
     let acc = 0u64
     while b.step() {
-        let text = try { format_source(src, "justfile", cfg)? } catch { _ => "" }
+        let text = try { format_source(src, "justfile", cfg)? } catch { JustError { .. } => continue }
         acc = acc.wrapping_add(text.len())
     }
     acc
@@ -81,7 +81,7 @@ pub fn bench_semver_match(mut b: std.perf.Bencher) -> u64 {
             let req = semver_parse_req("^1.2.3, <2.0.0")?
             let ver = semver_parse_version("1.5.0")?
             semver_req_matches(req, ver)
-        } catch { _ => false }
+        } catch { SemverError { .. } => false }
         if ok { acc = acc.wrapping_add(1u64) }
     }
     acc

@@ -189,7 +189,7 @@ pub fn display_width(s: str, end: u64) -> u64 {
     w
 }
 
-pub fn render_error(e: JustError, color: bool) -> str needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+pub fn render_error(e: JustError, color: bool) -> str {
     let out = ""
     if color {
         out.push("\x1b[1;31merror\x1b[0m: \x1b[1m")
@@ -279,18 +279,18 @@ pub fn render_error(e: JustError, color: bool) -> str needs { std.sys.Process, s
 }
 
 pub fn write_stderr(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { e => false }
+    let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { std.sys.IoError { .. } => false }
     let _ = s.len()
 }
 
-pub fn write_error(e: JustError, color: bool) needs { std.sys.Stdio, std.sys.Process, std.sys.Env } {
+pub fn write_error(e: JustError, color: bool) needs { std.sys.Stdio } {
     let text = render_error(e, color)
     write_stderr(text)
     write_stderr("\n")
 }
 
 pub fn write_stdout(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_out(s)?; true } catch { e => false }
+    let _ = try { std.sys.Stdio.write_out(s)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// Whether `sub` occurs in `s` at byte `pos`.
@@ -442,11 +442,11 @@ pub fn contains_replacement_char(s: str) -> bool {
     false
 }
 
-pub fn current_directory() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+pub fn current_directory() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { JustError } {
     cwd()?
 }
 
-pub fn cwd() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { JustError } {
+pub fn cwd() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { JustError } {
     let resolved: Result<str, std.sys.IoError> = try {
         .Ok(std.sys.Fs.resolve(".")?)
     } catch {

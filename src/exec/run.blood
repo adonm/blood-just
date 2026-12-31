@@ -948,7 +948,7 @@ pub fn signal_name(sig: i32) -> str {
 }
 
 pub fn stderr_write(s: str) needs { std.sys.Stdio } {
-    let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { e => false }
+    let _ = try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(s).view_of())?; true } catch { std.sys.IoError { .. } => false }
 }
 
 pub linear struct RanEntry {
@@ -984,12 +984,13 @@ priv fn ran_release(move ran: std.sync.Shared<std.sync.Mutex<Vec<RanEntry>>>) {
                 .Ok(_) => break,
                 .Err(rest) => {
                     let next = move rest
-                    try {
+                    let _ = try {
                         let e = std.Vec.pop_linear(mut next)?
                         let RanEntry { key: _, state: _, failed_err: _, latch } = move e
                         std.sync.Shared.release(move latch)
+                        true
                     } catch {
-                        std.NotFound => (),
+                        std.NotFound => false,
                     }
                     cur = move next
                 },
@@ -1111,7 +1112,6 @@ pub fn run_recipe(
     jobs: view std.sync.Shared<std.sync.Semaphore>,
 ) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus, std.tasks.Tasks } fails { JustError } {
     let md = modules[module_idx.to_u64()]
-    let jf = md.jf
     let mpstr = join_path_components(md.path, "::")
     let key = if md.path.len() == 0u64 { recipe.name.clone() } else { "${mpstr}::${recipe.name}" }
     for s in stack {
@@ -1218,12 +1218,12 @@ priv fn run_recipe_claimed(
             let msg = "list value ${show_value(keyv)} used as `env` attribute name"
             fail err_compile(msg, recipe.source_path, a.line + 1u64, a.col + 1u64, a.name.len(), lt)
         }
-        let key = keyv.elements[0].clone()
+        let env_key = keyv.elements[0].clone()
         let valv = eval_expr(a.positional[1].clone(), jf, scope, st)?
         if valv.elements.len() == 0u64 {
-            scope.recipe_unsets.push(key.clone())
+            scope.recipe_unsets.push(env_key.clone())
         } else {
-            scope.recipe_env.push((key.clone(), valv.join()))
+            scope.recipe_env.push((env_key.clone(), valv.join()))
         }
     }
     let positional: Vec<str> = Vec.new()
@@ -1391,14 +1391,15 @@ priv fn drain_parallel_tasks(move tasks: Vec<std.tasks.Task<(), JustError>>) -> 
             .Ok(_) => break,
             .Err(rest) => {
                 let next = move rest
-                try {
+                let _ = try {
                     let t = std.Vec.pop_linear(mut next)?
                     match std.tasks.Task.join(move t) {
                         .Ok(_) => (),
                         .Err(e) => if first_err is .None { first_err = .Some(e) },
                     }
+                    true
                 } catch {
-                    std.NotFound => (),
+                    std.NotFound => false,
                 }
                 cur = move next
             },
@@ -1604,6 +1605,7 @@ pub fn run_recipe_body(
     let shell = resolve_shell(jf, cfg)
     let skip_recipes = cfg.dry_run
     let timestamp_fmt = timestamp_for(recipe, cfg, jf, scope, st)?
+    let cwd = match wd { .Some(w) => w.clone(), .None => cfg.invocation_directory.clone() }
     let lines = recipe.body.clone()
     let idx = 0u64
     while idx < lines.len() {
@@ -1655,7 +1657,6 @@ pub fn run_recipe_body(
         }
         if skip_recipes { continue }
         let env = build_child_env(jf, scope, st)
-        let cwd = match wd { .Some(w) => w.clone(), .None => cfg.invocation_directory.clone() }
         if cfg.quiet {
             // still run; quiet only suppresses command echo
         }
@@ -1794,7 +1795,7 @@ pub fn format_time_custom(ts: std.time.Timestamp, fmt: str, utc: bool) -> str ne
                     i += 1u64
                 }
                 let ds = fmt[ds_start..i].clone()
-                let parsed: Option<u64> = try { .Some(std.text.parse_u64(ds)?) } catch { e => .None }
+                let parsed: Option<u64> = try { .Some(std.text.parse_u64(ds)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
                 match parsed { .Some(n) => digits = n, .None => () }
             }
             if i >= fmt.len() || fmt.byte(i) != 102u8 || digits < 1u64 || digits > 9u64 {

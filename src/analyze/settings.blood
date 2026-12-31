@@ -73,8 +73,10 @@ pub fn setting_error(
     let lt = if item.source_path == jf.path {
         source_line(jf.text, item.line + 1u64)
     } else {
-        let t = try { fs_read_text(item.source_path)? } catch { e => "" }
-        source_line(t, item.line + 1u64)
+        match try { Option.Some(fs_read_text(item.source_path)?) } catch { JustError { .. } => Option.None<str> } {
+            .Some(t) => source_line(t, item.line + 1u64),
+            .None => "",
+        }
     }
     err_compile(message, item.source_path, item.line + 1u64, item.col + 1u64, item.name.len(), lt)
 }
@@ -126,7 +128,7 @@ pub fn parse_version_parts(s: str) -> Option<(u64, u64, u64)> {
     for p in parts {
         if p.len() == 0u64 { return .None }
         for i in 0..p.len() { if !is_digit(p.byte(i)) { return .None } }
-        let n: Option<u64> = try { .Some(std.text.parse_u64(p)?) } catch { e => .None }
+        let n: Option<u64> = try { .Some(std.text.parse_u64(p)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
         match n { .Some(x) => vals.push(x), .None => return .None }
     }
     .Some((vals[0], vals[1], vals[2]))
@@ -404,8 +406,10 @@ pub fn apply_bool_setting(mut s: Settings, name: str, value: bool) {
 
 pub fn setting_arg_text(jf: Justfile, item: SettingItem) -> str needs { std.sys.Fs } {
     if item.source_path == jf.path { return source_line(jf.text, item.arg_line + 1u64) }
-    let t = try { fs_read_text(item.source_path)? } catch { e => "" }
-    source_line(t, item.arg_line + 1u64)
+    match try { Option.Some(fs_read_text(item.source_path)?) } catch { JustError { .. } => Option.None<str> } {
+        .Some(t) => source_line(t, item.arg_line + 1u64),
+        .None => "",
+    }
 }
 
 pub fn validate_indentation(jf: Justfile, item: SettingItem, s: str) -> () needs { std.sys.Fs } fails { JustError } {
@@ -444,7 +448,9 @@ pub fn feature_message(kind: str) -> str {
 
 pub fn line_text_for(path: str, line0: u64, jf: Justfile) -> str needs { std.sys.Fs } {
     if path == jf.path { return source_line(jf.text, line0 + 1u64) }
-    let t = try { fs_read_text(path)? } catch { e => "" }
-    source_line(t, line0 + 1u64)
+    match try { Option.Some(fs_read_text(path)?) } catch { JustError { .. } => Option.None<str> } {
+        .Some(t) => source_line(t, line0 + 1u64),
+        .None => "",
+    }
 }
 

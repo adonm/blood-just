@@ -117,7 +117,7 @@ pub fn test_run_binary(
     }
     let child = std.sys.spawn_io(cmd, opts)?
     if stdin_text.len() > 0u64 {
-        try { child.write_all(std.bytes.of_str(stdin_text).view_of())? } catch { std.sys.IoError { .. } => () }
+        let _ = try { child.write_all(std.bytes.of_str(stdin_text).view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
     child.close_stdin()
     let out = child.close()?
@@ -216,7 +216,7 @@ pub fn test_normalize_timestamps(s: str) -> str {
     bytes_to_str(move out)
 }
 
-pub fn test_normalize(text: str, root: str, bin_path: str, norm_uuid: bool, norm_ts: bool, norm_bin: bool) -> str {
+priv fn test_normalize(text: str, root: str, bin_path: str, norm_uuid: bool, norm_ts: bool, norm_bin: bool) -> str {
     let s = replace_all(text, root, "<ROOT>")
     if norm_bin && bin_path.len() > 0u64 {
         s = replace_all(s, bin_path, "<JUST>")
@@ -253,9 +253,12 @@ pub fn run_diff_case(c: DiffCase) needs { std.sys.Fs, std.sys.Env, std.sys.Proce
             let u_tmp = path_join(work_u, "tmp")
             std.sys.Fs.make_dir_all(u_home)?
             std.sys.Fs.make_dir_all(u_tmp)?
-            let u_cwd = if iv.cwd.len() == 0u64 || iv.cwd == "." { work_u.clone() } else { path_join(work_u, iv.cwd) }
             let u_env = test_base_env_pairs(work_u, host_path, iv.env)
-            let up = test_run_binary(upstream_bin, iv.args, u_cwd, u_env, iv.stdin)?
+            let up = if iv.cwd.len() == 0u64 || iv.cwd == "." {
+                test_run_binary(upstream_bin, iv.args, work_u, u_env, iv.stdin)?
+            } else {
+                test_run_binary(upstream_bin, iv.args, path_join(work_u, iv.cwd), u_env, iv.stdin)?
+            }
             let up_out = test_normalize(up.stdout, work_u, upstream_bin, iv.norm_uuid, iv.norm_ts, iv.norm_bin)
             let up_err = test_normalize(up.stderr, work_u, upstream_bin, iv.norm_uuid, iv.norm_ts, iv.norm_bin)
             std.test.assert_eq("${c.name}[$idx] rc vs upstream", got.rc, up.rc)
@@ -373,10 +376,11 @@ pub fn run_int_case(c: IntCase) needs { std.sys.Fs, std.sys.Env, std.sys.Process
         std.test.assert_eq("${c.name} stderr", got.stderr, int_expand(c.want_stderr, resolved))
     }
     for ef in c.expect_files {
-        let actual = try { std.sys.Fs.read_text(path_join(resolved, ef.0))? } catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
+        let actual_opt: Option<str> = try { .Some(std.sys.Fs.read_text(path_join(resolved, ef.0))?) } catch {
+            std.sys.IoError { .. } => .None,
+            std.Malformed { .. } => .None,
         }
+        let actual = match actual_opt { .Some(s) => s, .None => "" }
         std.test.assert_eq("${c.name} file ${ef.0}", actual, int_expand(ef.1, resolved))
     }
 }

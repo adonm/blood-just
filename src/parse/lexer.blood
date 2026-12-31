@@ -81,7 +81,7 @@ pub fn Lexer.run(mut l: Lexer) -> () fails { JustError } {
         if l.interp_depth > 0u64 {
             l.lex_interpolation(first)?
         } else if l.recipe_body {
-            l.lex_body()?
+            l.lex_body()
         } else {
             l.lex_normal(first)?
         }
@@ -537,7 +537,7 @@ pub fn Lexer.lex_interpolation(mut l: Lexer, first: u8) -> () fails { JustError 
     l.lex_normal(first)?
 }
 
-pub fn Lexer.lex_body(mut l: Lexer) -> () fails { JustError } {
+pub fn Lexer.lex_body(mut l: Lexer) -> () {
     while l.pos < l.len {
         let b = l.text.byte(l.pos)
         if b == 123u8 {

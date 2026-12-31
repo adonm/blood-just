@@ -32,7 +32,7 @@ pub fn scope_bind_local(mut s: Scope, name: str, value: Value) {
     ()
 }
 
-pub fn scope_bind_new_moved(mut s: Scope, name: str, move value: Value, export: bool, private: bool) {
+priv fn scope_bind_new_moved(mut s: Scope, name: str, move value: Value, export: bool, private: bool) {
     s.bindings.push(Binding { name: name.clone(), value, export, private })
     ()
 }
@@ -48,7 +48,7 @@ pub fn index_bindings(s: Scope) -> std.Map<str, u64> {
     index
 }
 
-pub fn scope_bind_tracked(
+priv fn scope_bind_tracked(
     mut s: Scope,
     mut index: std.Map<str, u64>,
     move name: str,

@@ -600,7 +600,7 @@ pub fn Parser.parse_alias(mut p: Parser, mut jf: Justfile, move attrs: Vec<Attr>
     ()
 }
 
-pub fn Parser.parse_assignment(mut p: Parser, mut jf: Justfile, attr_public: bool, move attrs: Vec<Attr>, export: bool, eager: bool) -> () fails { JustError } {
+priv fn Parser.parse_assignment(mut p: Parser, mut jf: Justfile, attr_public: bool, move attrs: Vec<Attr>, export: bool, eager: bool) -> () fails { JustError } {
     let _ = attr_public
     let name_tok = p.expect(.Identifier, "identifier")?
     for a in attrs {

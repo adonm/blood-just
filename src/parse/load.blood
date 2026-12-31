@@ -62,7 +62,7 @@ pub fn find_justfile(cfg: Config) -> SearchInfo needs { std.sys.Fs, std.sys.Env,
     }
     if cfg.global_justfile {
         let gf = find_global_justfile()?
-        let wd = project_root(invn)?
+        let wd = project_root(invn)
         return SearchInfo { justfile: gf, working_directory: wd, invocation_directory: invn, stdin_temp: "" }
     }
     if forced is .Some(path) {
@@ -162,7 +162,7 @@ pub fn find_global_justfile() -> str needs { std.sys.Fs, std.sys.Env } fails { J
     for pair in dirs {
         let dir = pair.0.clone()
         let want = pair.1.clone()
-        let entries = try { fs_list_names(dir)? } catch { e => Vec.new() }
+        let entries = try { fs_list_names(dir)? } catch { JustError { .. } => Vec.new() }
         for e in entries {
             if ascii_lower(e) == ascii_lower(want) {
                 return path_join(dir, e)
@@ -175,14 +175,14 @@ pub fn find_global_justfile() -> str needs { std.sys.Fs, std.sys.Env } fails { J
 pub fn search_upward(start: str, names: Option<Vec<str>>, ceiling: Option<str>) -> str needs { std.sys.Fs } fails { JustError } {
     let dir = path_normalize_fast(start)
     loop {
-        let matches: Vec<str> = match_justfile_names(dir, names)?
+        let matches: Vec<str> = match_justfile_names(dir, names)
         if matches.len() == 1u64 {
             return matches[0].clone()
         }
         if matches.len() > 1u64 {
-            let names: Vec<str> = Vec.new()
-            for m in matches { names.push(path_basename(m)) }
-            let list = and_ticked(names)
+            let matched_names: Vec<str> = Vec.new()
+            for m in matches { matched_names.push(path_basename(m)) }
+            let list = and_ticked(matched_names)
             fail err_runtime("multiple candidate justfiles found in `$dir`: $list")
         }
         if ceiling is .Some(c) {
@@ -195,7 +195,7 @@ pub fn search_upward(start: str, names: Option<Vec<str>>, ceiling: Option<str>) 
     fail err_runtime("no justfile found")
 }
 
-pub fn match_justfile_names(dir: str, names: Option<Vec<str>>) -> Vec<str> needs { std.sys.Fs } fails { JustError } {
+pub fn match_justfile_names(dir: str, names: Option<Vec<str>>) -> Vec<str> needs { std.sys.Fs } {
     let wanted: Vec<str> = Vec.new()
     match names {
         .Some(ns) => { for n in ns { wanted.push(n.clone()) } },
@@ -208,7 +208,7 @@ pub fn match_justfile_names(dir: str, names: Option<Vec<str>>) -> Vec<str> needs
     let entries = try {
         fs_list_names(dir)?
     } catch {
-        e => {
+        JustError { .. } => {
             // Missing directories are not an error during upward search.
             return out
         },
@@ -339,8 +339,7 @@ pub fn finish_loading(move jf: Justfile, stack: Vec<str>, unstable_ok: bool) -> 
                     child_fixed.features.push(FeatureItem { kind: "unstable_inline", line: 0u64, col: 0u64, length: 1u64, path: jf.path.clone() })
                 }
             }
-            let child_stack: Vec<str> = stack.clone()
-            let finished = finish_loading(move child_fixed.clone(), child_stack, unstable_u)?
+            let finished = finish_loading(move child_fixed.clone(), stack, unstable_u)?
             finished.module_path = append_path(jf.module_path, m.name)
             let nm = m
             nm.loaded = .Some(finished)
@@ -587,7 +586,7 @@ pub fn load_import(
             fail err_compile("failed to parse glob: `**` is reserved", source_file, imp.line + 1u64, imp.col + 1u64, imp.length, line)
         }
         let full_pat = path_normalize(path_join(base_dir, expanded_pat))
-        let matches = expand_glob(full_pat)?
+        let matches = expand_glob(full_pat)
         if matches.len() == 0u64 {
             if imp.optional {
                 return blank_justfile(source_file, "", working_dir, module_path)
@@ -637,7 +636,7 @@ pub fn load_import_target(
     load_file(base, working_dir, module_path, next, unstable_ok)?
 }
 
-pub fn expand_glob(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { JustError } {
+pub fn expand_glob(pattern: str) -> Vec<str> needs { std.sys.Fs } {
     let absolute = pattern.len() > 0u64 && pattern.byte(0u64) == 47u8
     let parts = pattern.split("/")
     let candidates: Vec<str> = Vec.new()
@@ -648,7 +647,7 @@ pub fn expand_glob(pattern: str) -> Vec<str> needs { std.sys.Fs } fails { JustEr
         if contains_byte(comp, 42u8) || contains_byte(comp, 63u8) || contains_byte(comp, 91u8) {
             for c in candidates {
                 if !fs_is_dir(c) { continue }
-                let names = try { fs_list_names(c)? } catch { e => Vec.new() }
+                let names = try { fs_list_names(c)? } catch { JustError { .. } => Vec.new() }
                 for n in names {
                     if n.len() > 0u64 && n.byte(0u64) == 46u8 && (comp.len() == 0u64 || comp.byte(0u64) != 46u8) { continue }
                     if glob_match(comp, n) {
@@ -702,14 +701,14 @@ pub fn find_module_file(parent: str, name: str, relative: Option<str>, context_p
     if relative is .Some(rel) {
         let full = path_normalize(path_join(parent, rel))
         if fs_is_file(full) { return .Some(full) }
-        add_module_matches(mut found, parent, path_join(rel, "mod.just"), true)?
-        add_module_matches(mut found, parent, path_join(rel, "justfile"), false)?
-        add_module_matches(mut found, parent, path_join(rel, ".justfile"), false)?
+        add_module_matches(mut found, parent, path_join(rel, "mod.just"), true)
+        add_module_matches(mut found, parent, path_join(rel, "justfile"), false)
+        add_module_matches(mut found, parent, path_join(rel, ".justfile"), false)
     } else {
-        add_module_matches(mut found, parent, "${name}.just", true)?
-        add_module_matches(mut found, parent, path_join(name, "mod.just"), true)?
-        add_module_matches(mut found, parent, path_join(name, "justfile"), false)?
-        add_module_matches(mut found, parent, path_join(name, ".justfile"), false)?
+        add_module_matches(mut found, parent, "${name}.just", true)
+        add_module_matches(mut found, parent, path_join(name, "mod.just"), true)
+        add_module_matches(mut found, parent, path_join(name, "justfile"), false)
+        add_module_matches(mut found, parent, path_join(name, ".justfile"), false)
     }
     if found.len() == 0u64 { return .None }
     if found.len() > 1u64 {
@@ -725,8 +724,10 @@ pub fn find_module_file(parent: str, name: str, relative: Option<str>, context_p
             display.push(rel)
         }
         let lt = if context_path == current_path { source_line(current_text, context_line + 1u64) } else {
-            let t = try { fs_read_text(context_path)? } catch { e => "" }
-            source_line(t, context_line + 1u64)
+            match try { Option.Some(fs_read_text(context_path)?) } catch { JustError { .. } => Option.None<str> } {
+                .Some(t) => source_line(t, context_line + 1u64),
+                .None => "",
+            }
         }
         fail err_compile("found multiple source files for module `$name`: ${and_ticked(display)}", context_path, context_line + 1u64, context_col + 1u64, context_len, lt)
     }
@@ -775,7 +776,7 @@ pub fn add_module_matches(
     parent: str,
     rel: str,
     case_sensitive: bool,
-) -> () needs { std.sys.Fs } fails { JustError } {
+) -> () needs { std.sys.Fs } {
     let full = path_normalize(path_join(parent, rel))
     let dir = path_dirname(full)
     let base = path_basename(full)
@@ -784,7 +785,7 @@ pub fn add_module_matches(
         return
     }
     // Case-insensitive: list the directory if it exists.
-    let names = try { fs_list_names(dir)? } catch { e => return }
+    let names = try { fs_list_names(dir)? } catch { JustError { .. } => return }
     for n in names {
         if ascii_lower(n) == ascii_lower(base) {
             let p = path_join(dir, n)

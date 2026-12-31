@@ -175,7 +175,7 @@ pub fn cache_outputs_config(value: Value, wd: str) -> Vec<(str, str)> {
     out
 }
 
-pub fn cache_output_status(path: str) -> (str, str) needs { std.sys.Fs } fails { JustError } {
+pub fn cache_output_status(path: str) -> (str, str) needs { std.sys.Fs } {
     if fs_is_dir(path) { return ("directory", "") }
     let bytes_res: Result<Vec<u8>, std.sys.IoKind> = try {
         .Ok(std.sys.Fs.read(path)?)
@@ -200,10 +200,10 @@ pub fn cache_output_status(path: str) -> (str, str) needs { std.sys.Fs } fails {
     }
 }
 
-pub fn cache_outputs_match(outputs: Vec<(str, str)>, entry_outputs: Vec<(str, str, str)>) -> bool needs { std.sys.Fs } fails { JustError } {
+pub fn cache_outputs_match(outputs: Vec<(str, str)>, entry_outputs: Vec<(str, str, str)>) -> bool needs { std.sys.Fs } {
     if outputs.len() != entry_outputs.len() { return false }
     for pair in outputs {
-        let st = cache_output_status(pair.1)?
+        let st = cache_output_status(pair.1)
         if st.0 == "missing" { return false }
         let found = false
         for eo in entry_outputs {
@@ -567,7 +567,7 @@ pub fn cache_prepare(
         let text = fs_read_text(entry_path)?
         if text.len() > 0u64 {
             let parsed = cache_parse_entry(text, entry_path)?
-            if cache_outputs_match(outputs, parsed.outputs)? {
+            if cache_outputs_match(outputs, parsed.outputs) {
                 if cfg.verbosity >= 2u64 && !cfg.quiet {
                     stderr_write("===> cache hit, skipping invocation\n")
                 }
@@ -590,7 +590,7 @@ pub fn cache_finalize(state: CacheState, recipe: Recipe) needs { std.sys.Fs } fa
     if !state.active { return }
     let entries: Vec<(str, str, str)> = Vec.new()
     for pair in state.outputs {
-        let st = cache_output_status(pair.1)?
+        let st = cache_output_status(pair.1)
         if st.0 == "missing" {
             fail err_runtime("recipe `${recipe.name}` failed to create cache output `${pair.0}`")
         }
@@ -678,11 +678,12 @@ pub fn cache_clean(search: SearchInfo, cfg: Config) -> () needs { std.sys.Fs, st
             }
         }
         if remove_it {
-            try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
-            removed += 1u64
+            if try { std.sys.Fs.remove(path)?; true } catch { std.sys.IoError { .. } => false } {
+                removed += 1u64
+            }
         }
     }
-    try { std.sys.Fs.remove(cache_dir)? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.Fs.remove(cache_dir)?; true } catch { std.sys.IoError { .. } => false }
     if !cfg.quiet {
         if removed == 1u64 { stderr_write("removed 1 cache entry\n") }
         else { stderr_write("removed $removed cache entries\n".clone()) }

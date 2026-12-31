@@ -288,7 +288,7 @@ pub fn check_enum_value(opt: str, value: str) fails { JustError } {
 }
 
 pub fn parse_jobs_value(value: str) -> u64 fails { JustError } {
-    let parsed: Option<u64> = try { .Some(std.text.parse_u64(value)?) } catch { e => .None }
+    let parsed: Option<u64> = try { .Some(std.text.parse_u64(value)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
     match parsed {
         .None => fail err_runtime("invalid value '$value' for '--jobs <N>': invalid digit found in string\n\nFor more information, try '--help'."),
         .Some(0u64) => fail err_runtime("invalid value '0' for '--jobs <N>': number would be zero for non-zero type\n\nFor more information, try '--help'."),

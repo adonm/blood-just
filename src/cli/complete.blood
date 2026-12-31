@@ -268,7 +268,7 @@ pub fn comp_candidate_recipes_and_modules(root: Justfile, jf: Justfile, cfg: Con
 pub fn comp_paths(base_dir: str, current: str, files_only: bool) -> Vec<str> needs { std.sys.Fs } {
     let dir = if base_dir.len() > 0u64 { base_dir } else { "." }
     let out: Vec<str> = Vec.new()
-    let entries = try { fs_list_names(dir)? } catch { e => Vec.new() }
+    let entries = try { fs_list_names(dir)? } catch { JustError { .. } => Vec.new() }
     entries.sort()
     if !files_only && startswith(".", current) {
         out.push(".")
@@ -364,7 +364,7 @@ pub fn is_completion_multi_option(w: str) -> bool {
     w == "--list" || w == "--usage" || w == "--clean" || w == "--show" || w == "--fmt-files"
 }
 
-pub fn complete_run_in_dir(shell: str, args: Vec<str>, cwd_dir: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } {
+pub fn complete_run_in_dir(shell: str, args: Vec<str>, cwd_dir: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let sh = ascii_lower(shell)
     if !(sh == "bash" || sh == "elvish" || sh == "fish" || sh == "powershell" || sh == "zsh") {
         write_stderr("error: unknown shell `$shell`, expected one of `bash`, `elvish`, `fish`, `powershell`, `zsh`")
@@ -377,7 +377,7 @@ pub fn complete_run_in_dir(shell: str, args: Vec<str>, cwd_dir: str) -> u8 needs
     match std.sys.Env.var("_CLAP_COMPLETE_INDEX") {
         .Some(v) => {
             if needs_index {
-                let parsed: Option<u64> = try { .Some(std.text.parse_u64(v)?) } catch { e => .None }
+                let parsed: Option<u64> = try { .Some(std.text.parse_u64(v)?) } catch { std.Malformed { .. } => .None, std.Overflow => .None }
                 match parsed {
                     .Some(k) => {
                         cur_idx = 1u64 + k

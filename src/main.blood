@@ -687,7 +687,7 @@ pub fn run_arbitrary_command(
     modules: Vec<ModuleData>,
     search: SearchInfo,
     cfg: Config,
-) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
+) -> () needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, SignalBus } fails { JustError } {
     if cfg.command.len() == 0u64 {
         fail err_runtime("a value is required for '--command <COMMAND>...' but none was supplied\n\nFor more information, try '--help'.")
     }
@@ -824,7 +824,7 @@ pub fn choose_and_run(
         input.push(replace_all(n, "::", " "))
         input.push("\n")
     }
-    try { child.write_all(std.bytes.of_str(input).view_of())? } catch { std.sys.IoError { .. } => () }
+    let _ = try { child.write_all(std.bytes.of_str(input).view_of())?; true } catch { std.sys.IoError { .. } => false }
     child.close_stdin()
     let output = try { child.close()? } catch { std.sys.IoError { .. } => fail err_runtime("failed to read output from chooser `$chooser`") }
     let code: i32 = 0i32
@@ -873,7 +873,7 @@ pub fn choose_and_run(
 }
 
 pub fn handle_request(cfg: Config) -> () needs { std.sys.Env, std.sys.Stdio, std.sys.Signals } fails { JustError } {
-    let json = trim(cfg.request_json.clone())
+    let json = trim(cfg.request_json)
     if json == "\"signal\"" {
         let watcher = try {
             std.sys.Signals.open([.Int, .Quit, .Hup, .Term])?

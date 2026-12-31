@@ -21,11 +21,11 @@ test "uuid_random produces distinct valid RFC 4122 v4 UUIDs" {
 }
 
 test "semver parsing and requirement matching" {
-    let v = try { semver_parse_version("1.2.3")? } catch { _ => semver.Version.new(0u64, 0u64, 0u64) }
+    let v = semver_parse_version("1.2.3")?
     assert v.major == 1u64 && v.minor == 2u64 && v.patch == 3u64
-    let r1 = try { semver_parse_req("^1.0.0")? } catch { _ => semver.VersionReq.STAR }
+    let r1 = semver_parse_req("^1.0.0")?
     assert semver_req_matches(r1, v)
-    let r2 = try { semver_parse_req(">=2.0.0")? } catch { _ => semver.VersionReq.STAR }
+    let r2 = semver_parse_req(">=2.0.0")?
     assert !semver_req_matches(r2, v)
 }
 

@@ -329,7 +329,7 @@ test "integration/cache_multi/clean_corrupt_and_truncate" {
             test_write_file(root, "justfile", "[cache]\n[script]\nfoo:\n  echo bar\n", false)?
             cache_step(root, [], ".", [], 0i32, "bar\n", "", "clean_dir_1")?
             let entry = cache_first_entry(root)?
-            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            let txt = std.sys.Fs.read_text(entry)?
             std.test.assert_eq("entry json", txt, "{\"outputs\":{},\"recipe\":\"foo\"}")
             cache_step(root, ["--clean"], ".", [], 0i32, "", "removed 1 cache entry\n", "clean_dir_2")?
             assert !fs_exists(path_join(root, ".justcache"))
@@ -382,7 +382,7 @@ test "integration/cache_multi/clean_corrupt_and_truncate" {
             cache_step(root, ["foo", "baz"], ".", [], 0i32, "baz\n", "", "sub_2")?
             cache_step(root, ["--clean", "foo"], ".", [], 0i32, "", "removed 1 cache entry\n", "sub_3")?
             let entry = cache_first_entry(root)?
-            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            let txt = std.sys.Fs.read_text(entry)?
             std.test.assert_eq("subtree remaining", txt, "{\"outputs\":{},\"recipe\":\"bar\"}")
         }
 
@@ -397,7 +397,7 @@ test "integration/cache_multi/clean_corrupt_and_truncate" {
             cache_step(root, ["foo", "baz"], ".", [], 0i32, "baz\n", "", "exact_2")?
             cache_step(root, ["--clean", "foo::baz"], ".", [], 0i32, "", "removed 1 cache entry\n", "exact_3")?
             let entry = cache_first_entry(root)?
-            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            let txt = std.sys.Fs.read_text(entry)?
             std.test.assert_eq("exact remaining", txt, "{\"outputs\":{},\"recipe\":\"bar\"}")
         }
 
@@ -424,7 +424,7 @@ test "integration/cache_multi/clean_corrupt_and_truncate" {
             let pad = "{\"recipe\":\"bar\"}                                                                                                    "
             std.sys.Fs.write_atomic(entry, std.bytes.of_str(pad).view_of())?
             cache_step(root, [], ".", [], 0i32, "", "", "trunc_2")?
-            let txt = try { std.sys.Fs.read_text(entry)? } catch { _ => "" }
+            let txt = std.sys.Fs.read_text(entry)?
             std.test.assert_eq("truncated entry", txt, "{\"outputs\":{\"foo\":{\"file\":\"af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262\"}},\"recipe\":\"bar\"}")
         }
 

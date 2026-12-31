@@ -75,20 +75,17 @@ priv fn sig_run_live(
 test "integration/signals/in_process_continue_bus_and_request" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         // Verify [continue] attribute matching semantics.
-        let r_none_ok = try { let jf = parse_justfile("default:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 2i32) } catch { _ => true }
-        std.test.assert_eq("no [continue] rejects SIGINT", r_none_ok, false)
-        let def_int = try { let jf = parse_justfile("[continue]\ndefault:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 2i32) } catch { _ => false }
-        let def_quit = try { let jf = parse_justfile("[continue]\ndefault:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 3i32) } catch { _ => true }
-        let def_hup = try { let jf = parse_justfile("[continue]\ndefault:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 1i32) } catch { _ => true }
-        std.test.assert_eq("default [continue] allows SIGINT", def_int, true)
-        std.test.assert_eq("default [continue] excludes SIGQUIT", def_quit, false)
-        std.test.assert_eq("default [continue] excludes SIGHUP", def_hup, false)
-        let hup_ok = try { let jf = parse_justfile("[continue('SIGHUP')]\ndefault:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 1i32) } catch { _ => false }
-        let hup_int = try { let jf = parse_justfile("[continue('SIGHUP')]\ndefault:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 2i32) } catch { _ => true }
-        std.test.assert_eq("[continue('SIGHUP')] allows SIGHUP", hup_ok, true)
-        std.test.assert_eq("[continue('SIGHUP')] excludes SIGINT", hup_int, false)
-        let int_quit = try { let jf = parse_justfile("[continue('SIGINT')]\ndefault:\n  @echo hi\n", "justfile", ".", [])?; recipe_continue_on(jf.recipes[0], 3i32) } catch { _ => true }
-        std.test.assert_eq("[continue('SIGINT')] excludes SIGQUIT", int_quit, false)
+        let jf_none = parse_justfile("default:\n  @echo hi\n", "justfile", ".", [])?
+        std.test.assert_eq("no [continue] rejects SIGINT", recipe_continue_on(jf_none.recipes[0], 2i32), false)
+        let jf_def = parse_justfile("[continue]\ndefault:\n  @echo hi\n", "justfile", ".", [])?
+        std.test.assert_eq("default [continue] allows SIGINT", recipe_continue_on(jf_def.recipes[0], 2i32), true)
+        std.test.assert_eq("default [continue] excludes SIGQUIT", recipe_continue_on(jf_def.recipes[0], 3i32), false)
+        std.test.assert_eq("default [continue] excludes SIGHUP", recipe_continue_on(jf_def.recipes[0], 1i32), false)
+        let jf_hup = parse_justfile("[continue('SIGHUP')]\ndefault:\n  @echo hi\n", "justfile", ".", [])?
+        std.test.assert_eq("[continue('SIGHUP')] allows SIGHUP", recipe_continue_on(jf_hup.recipes[0], 1i32), true)
+        std.test.assert_eq("[continue('SIGHUP')] excludes SIGINT", recipe_continue_on(jf_hup.recipes[0], 2i32), false)
+        let jf_int = parse_justfile("[continue('SIGINT')]\ndefault:\n  @echo hi\n", "justfile", ".", [])?
+        std.test.assert_eq("[continue('SIGINT')] excludes SIGQUIT", recipe_continue_on(jf_int.recipes[0], 3i32), false)
 
         // Verify SignalBus.Live first-signal-wins, no-children exit flag, and clear_caught.
         provide { SignalBus.Live } {
@@ -241,6 +238,43 @@ test "integration/signals/interrupts_and_continue_live" {
     }
 }
 
+priv fn sig_run_forwarding_live(
+    bin: str,
+    sig: i32,
+    sig_name: str,
+) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.test.Asserts } fails { std.sys.IoError } {
+    let td = std.r#test.TempDir.with_prefix("bjust-sig-fwd")?
+    defer { std.r#test.TempDir.close_quiet(move td) }
+    let root = std.r#test.TempDir.path(td)
+    let resolved = try { std.sys.Fs.resolve(root)? } catch { std.sys.IoError { .. } => root.clone() }
+    let child = sig_spawn_case(
+        bin,
+        resolved,
+        "foo:\n  @touch ready; exec {{just_executable()}} --request '\"signal\"'\n",
+        [],
+    )?
+    let pid = child.pid().to_u64()
+    std.test.assert_eq("forwarding $sig_name ready", sig_wait_ready(path_join(resolved, "ready"), 3000u64), true)
+    // Allow exec'd child to install its signal watcher before delivering signals.
+    std.time.sleep(std.time.millis(80i64))
+    // Send non-forwarded signal: parent holds it and child must stay alive.
+    let _ = try { std.sys.Process.kill(pid, sig)?; true } catch { std.os.Errno { .. } => false }
+    std.time.sleep(std.time.millis(80i64))
+    let early: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+    std.test.assert_eq("forwarding $sig_name did not exit early", early is .None, true)
+    // Send SIGTERM: parent forwards it to child; child reports SIGTERM and exits.
+    let _ = try { std.sys.Process.kill(pid, 15i32)?; true } catch { std.os.Errno { .. } => false }
+    let out = child.close()?
+    let rc = match out.status {
+        .Code { code } => code.to_i32(),
+        .Signal { number } => 128i32 + number.to_i32(),
+        .Unknown => -1i32,
+    }
+    std.test.assert_eq("forwarding $sig_name rc", rc, 128i32 + sig)
+    std.test.assert_eq("forwarding $sig_name stderr", out.stderr, "error: interrupted by $sig_name\n")
+    std.test.assert_eq("forwarding $sig_name stdout", out.stdout, "{\"signal\":\"SIGTERM\"}")
+}
+
 test "integration/signals/forwarding_live" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let bin = std.sys.Env.var("JUST_BIN") ?? ""
@@ -248,36 +282,7 @@ test "integration/signals/forwarding_live" {
 
         let sigs: Vec<(i32, str)> = [(2i32, "SIGINT"), (3i32, "SIGQUIT"), (1i32, "SIGHUP")]
         for pair in sigs {
-            let td = std.r#test.TempDir.with_prefix("bjust-sig-fwd")?
-            defer { std.r#test.TempDir.close_quiet(move td) }
-            let root = std.r#test.TempDir.path(td)
-            let resolved = try { std.sys.Fs.resolve(root)? } catch { std.sys.IoError { .. } => root.clone() }
-            let child = sig_spawn_case(
-                bin,
-                resolved,
-                "foo:\n  @touch ready; exec {{just_executable()}} --request '\"signal\"'\n",
-                [],
-            )?
-            let pid = child.pid().to_u64()
-            std.test.assert_eq("forwarding ${pair.1} ready", sig_wait_ready(path_join(resolved, "ready"), 3000u64), true)
-            // Allow exec'd child to install its signal watcher before delivering signals.
-            std.time.sleep(std.time.millis(80i64))
-            // Send non-forwarded signal: parent holds it and child must stay alive.
-            let _ = try { std.sys.Process.kill(pid, pair.0)?; true } catch { std.os.Errno { .. } => false }
-            std.time.sleep(std.time.millis(80i64))
-            let early: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
-            std.test.assert_eq("forwarding ${pair.1} did not exit early", early is .None, true)
-            // Send SIGTERM: parent forwards it to child; child reports SIGTERM and exits.
-            let _ = try { std.sys.Process.kill(pid, 15i32)?; true } catch { std.os.Errno { .. } => false }
-            let out = child.close()?
-            let rc = match out.status {
-                .Code { code } => code.to_i32(),
-                .Signal { number } => 128i32 + number.to_i32(),
-                .Unknown => -1i32,
-            }
-            std.test.assert_eq("forwarding ${pair.1} rc", rc, 128i32 + pair.0)
-            std.test.assert_eq("forwarding ${pair.1} stderr", out.stderr, "error: interrupted by ${pair.1}\n")
-            std.test.assert_eq("forwarding ${pair.1} stdout", out.stdout, "{\"signal\":\"SIGTERM\"}")
+            sig_run_forwarding_live(bin, pair.0, pair.1)?
         }
     }
 }

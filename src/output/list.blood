@@ -107,10 +107,9 @@ pub fn resolve_module_for_list(root: Justfile, comps: Vec<str>, original: str) -
 }
 
 pub fn fast_disabled_flags(root: Justfile, module_path: Vec<str>, jf: Justfile) -> Vec<bool> {
-    let any_dep = false
-    for r in jf.recipes {
-        if r.deps.len() > 0u64 { any_dep = true; break }
-    }
+    let any_dep = for r in jf.recipes {
+        if r.deps.len() > 0u64 { break true }
+    } else { false }
     if !any_dep { return Vec.new() }
     let names: Map<str, u64> = Map.new()
     for i in 0..jf.recipes.len() {
@@ -215,20 +214,19 @@ pub fn build_list_alias_data(root: Justfile, module_path: Vec<str>, jf: Justfile
         }
         if !dup_recipe {
             let direct: Vec<AliasPair> = Vec.new()
-            let fast_ok = true
-            for ai in 0..jf.aliases.len() {
+            let fast_ok = for ai in 0..jf.aliases.len() {
                 let a = jf.aliases[ai]
                 if !cfg.include_private && (a.private || a.name.byte(0u64) == 95u8) { continue }
-                if a.target.len() != 1u64 { fast_ok = false; break }
+                if a.target.len() != 1u64 { break false }
                 let tn = a.target[0]
                 match recipe_map.lookup_str(tn) {
                     .Some(ri) => {
-                        if jf.recipes[ri].deps.len() > 0u64 { fast_ok = false; break }
+                        if jf.recipes[ri].deps.len() > 0u64 { break false }
                         direct.push(AliasPair { recipe: tn.clone(), alias: a.name.clone() })
                     },
-                    .None => { fast_ok = false; break },
+                    .None => break false,
                 }
-            }
+            } else { true }
             if fast_ok {
                 sort_alias_pairs(mut direct)
                 return ListAliasData { direct, cross_names: Vec.new(), cross_docs: Vec.new(), cross_recipes: Vec.new() }
@@ -304,20 +302,18 @@ pub fn module_groups(m: Module) -> Vec<str> {
 
 priv fn sort_recipe_positions(mut idxs: Vec<u64>, jf: Justfile) {
     if idxs.len() <= 1u64 { return }
-    let sorted = true
-    for i in 1..idxs.len() {
-        if jf.recipes[idxs[i]].name < jf.recipes[idxs[i - 1u64]].name { sorted = false; break }
-    }
+    let sorted = for i in 1..idxs.len() {
+        if jf.recipes[idxs[i]].name < jf.recipes[idxs[i - 1u64]].name { break false }
+    } else { true }
     if sorted { return }
     idxs.sort_by { a, b => if jf.recipes[a].name != jf.recipes[b].name { jf.recipes[a].name.cmp(jf.recipes[b].name) } else { a.cmp(b) } }
 }
 
 priv fn sort_module_positions(mut idxs: Vec<u64>, jf: Justfile) {
     if idxs.len() <= 1u64 { return }
-    let sorted = true
-    for i in 1..idxs.len() {
-        if jf.modules[idxs[i]].name < jf.modules[idxs[i - 1u64]].name { sorted = false; break }
-    }
+    let sorted = for i in 1..idxs.len() {
+        if jf.modules[idxs[i]].name < jf.modules[idxs[i - 1u64]].name { break false }
+    } else { true }
     if sorted { return }
     idxs.sort_by { a, b => if jf.modules[a].name != jf.modules[b].name { jf.modules[a].name.cmp(jf.modules[b].name) } else { a.cmp(b) } }
 }
@@ -549,14 +545,13 @@ priv fn append_list_entries(
     let mgroup_list: Vec<Vec<str>> = Vec.new()
     for mi in 0..module_idxs.len() { mgroup_list.push(module_groups(jf.modules[module_idxs[mi]])) }
 
-    let has_ungrouped = false
-    for ri in 0..rgroup_list.len() {
-        if rgroup_list[ri].len() == 0u64 { has_ungrouped = true; break }
-    }
+    let has_ungrouped = for ri in 0..rgroup_list.len() {
+        if rgroup_list[ri].len() == 0u64 { break true }
+    } else { false }
     if !has_ungrouped {
-        for mi in 0..mgroup_list.len() {
-            if mgroup_list[mi].len() == 0u64 { has_ungrouped = true; break }
-        }
+        has_ungrouped = for mi in 0..mgroup_list.len() {
+            if mgroup_list[mi].len() == 0u64 { break true }
+        } else { false }
     }
     if cross_has { has_ungrouped = true }
 
@@ -706,10 +701,9 @@ pub fn sort_name_idxs(mut ks: Vec<NameIdx>) {
 
 pub fn sort_modules_by_name(mut subs: Vec<Module>) {
     if subs.len() <= 1u64 { return }
-    let sorted = true
-    for i in 1..subs.len() {
-        if subs[i].name < subs[i - 1u64].name { sorted = false; break }
-    }
+    let sorted = for i in 1..subs.len() {
+        if subs[i].name < subs[i - 1u64].name { break false }
+    } else { true }
     if sorted { return }
     let keys: Vec<NameIdx> = Vec.new()
     for i in 0..subs.len() { keys.push(NameIdx { name: subs[i].name.clone(), idx: i }) }
@@ -722,10 +716,9 @@ pub fn sort_modules_by_name(mut subs: Vec<Module>) {
 
 pub fn sort_recipes_by_name(mut rs: Vec<Recipe>) {
     if rs.len() <= 1u64 { return }
-    let sorted = true
-    for i in 1..rs.len() {
-        if rs[i].name < rs[i - 1u64].name { sorted = false; break }
-    }
+    let sorted = for i in 1..rs.len() {
+        if rs[i].name < rs[i - 1u64].name { break false }
+    } else { true }
     if sorted { return }
     let keys: Vec<NameIdx> = Vec.new()
     for i in 0..rs.len() { keys.push(NameIdx { name: rs[i].name.clone(), idx: i }) }
@@ -835,10 +828,9 @@ pub fn variables_text(root: Justfile) -> str {
         idxs.push(i)
     }
     if idxs.len() > 1u64 {
-        let sorted = true
-        for i in 1..idxs.len() {
-            if root.assignments[idxs[i]].name < root.assignments[idxs[i - 1u64]].name { sorted = false; break }
-        }
+        let sorted = for i in 1..idxs.len() {
+            if root.assignments[idxs[i]].name < root.assignments[idxs[i - 1u64]].name { break false }
+        } else { true }
         if !sorted {
             idxs.sort_by { a, b => if root.assignments[a].name != root.assignments[b].name { root.assignments[a].name.cmp(root.assignments[b].name) } else { a.cmp(b) } }
         }

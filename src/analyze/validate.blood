@@ -735,8 +735,10 @@ pub fn recipe_compile_error(jf: Justfile, r: Recipe, msg: str) -> JustError need
     let lt = if r.source_path == jf.path {
         source_line(jf.text, r.line + 1u64)
     } else {
-        let t = try { fs_read_text(r.source_path)? } catch { e => "" }
-        source_line(t, r.line + 1u64)
+        match try { Option.Some(fs_read_text(r.source_path)?) } catch { JustError { .. } => Option.None<str> } {
+            .Some(t) => source_line(t, r.line + 1u64),
+            .None => "",
+        }
     }
     err_compile(msg, r.source_path, r.line + 1u64, r.col + 1u64, r.name.len(), lt)
 }
@@ -1149,22 +1151,22 @@ pub fn compile_root_tree(
     env_vars: Vec<str>,
 ) -> Justfile needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, SignalBus } fails { JustError } {
     let cscope = eval_const_assignments_with_env(jf, cfg, search, env_vars)?
-    let jf = eval_settings(move jf, cfg, search, env_vars, cscope)?
-    if jf.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut jf) }
-    validate_jf(jf, cfg)?
-    let jf = resolve_recipe_args(jf, cfg, search, env_vars, cscope)?
-    let jf = resolve_docs(jf, cscope, cfg, search, env_vars)?
-    for i in 0..jf.modules.len() {
-        let child: Option<Justfile> = std.mem.take(mut jf.modules[i].loaded)
+    let cur = eval_settings(move jf, cfg, search, env_vars, cscope)?
+    if cur.settings.allow_duplicate_recipes { dedupe_allowed_recipes(mut cur) }
+    validate_jf(cur, cfg)?
+    cur = resolve_recipe_args(cur, cfg, search, env_vars, cscope)?
+    cur = resolve_docs(cur, cscope, cfg, search, env_vars)?
+    for i in 0..cur.modules.len() {
+        let child: Option<Justfile> = std.mem.take(mut cur.modules[i].loaded)
         match child {
             .Some(c) => {
                 let sub = compile_root_tree(move c, cfg, search, env_vars)?
-                jf.modules[i].loaded = .Some(move sub)
+                cur.modules[i].loaded = .Some(move sub)
             },
             .None => (),
         }
     }
-    jf
+    cur
 }
 
 pub fn evaluate_root_tree_with_scope(
