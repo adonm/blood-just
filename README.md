@@ -27,7 +27,7 @@ mise use -g github:adonm/blood-just
 
 Or extract a release archive directly onto your `PATH`.
 
-### From source (requires Blood 0.0.25+)
+### From source (requires Blood 0.0.28+)
 
 ```sh
 scripts/build-release.sh /tmp/blood-just
